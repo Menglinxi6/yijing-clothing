@@ -17,6 +17,8 @@ const scripts = [
   "migrate-comments.js",
   "migrate-conv-hide.js",
   "migrate-platform-fees.js",
+  "migrate-chat-media.js",
+  "migrate-addresses.js",
 ];
 
 let failed = 0;

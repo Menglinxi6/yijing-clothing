@@ -122,11 +122,25 @@
       `;
       document.getElementById("amount").textContent = `¥${Number(order.amount || 0).toFixed(2)}`;
 
-      // 预填用户常用地址
+      // 预填默认收货地址
       try {
-        const me = await api("/api/me");
-        if (me.location) document.getElementById("address").value = me.location;
-      } catch (_) {}
+        const list = await api("/api/addresses");
+        const def = (list || []).find((a) => Number(a.is_default) === 1) || list?.[0];
+        if (def?.address) {
+          document.getElementById("address").value = def.address;
+          if (def.lng != null && def.lat != null) {
+            coords = { lng: Number(def.lng), lat: Number(def.lat) };
+          }
+        } else {
+          const me = await api("/api/me");
+          if (me.location) document.getElementById("address").value = me.location;
+        }
+      } catch (_) {
+        try {
+          const me = await api("/api/me");
+          if (me.location) document.getElementById("address").value = me.location;
+        } catch (__) {}
+      }
 
       document.getElementById("service_date").value = tomorrowStr();
       if (order.address) document.getElementById("address").value = order.address;

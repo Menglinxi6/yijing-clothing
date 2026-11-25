@@ -52,6 +52,32 @@
       return status;
     }
 
+    function actionsHtml(o) {
+      const status = normalizeStatus(o.status);
+      if (status === "退款中") {
+        return `
+          <div class="order-card__actions">
+            <button class="order-action order-action--primary" data-act="approve_refund" data-id="${o.id}">同意退款</button>
+            <button class="order-action" data-act="chat" data-uid="${o.user_id}" data-name="${String(o.customer_name || "买家").replace(/"/g, "&quot;")}">沟通买家</button>
+          </div>`;
+      }
+      if (status === "已退款") {
+        return `
+          <div class="order-card__actions">
+            <span class="muted">退款已完成</span>
+            <button class="order-action" data-act="chat" data-uid="${o.user_id}" data-name="${String(o.customer_name || "买家").replace(/"/g, "&quot;")}">沟通买家</button>
+          </div>`;
+      }
+      // 其他状态也可沟通买家
+      if (o.user_id) {
+        return `
+          <div class="order-card__actions">
+            <button class="order-action" data-act="chat" data-uid="${o.user_id}" data-name="${String(o.customer_name || "买家").replace(/"/g, "&quot;")}">沟通买家</button>
+          </div>`;
+      }
+      return "";
+    }
+
     function renderOrders(rows) {
       const box = document.getElementById("list");
       if (!rows.length) {
@@ -65,7 +91,7 @@
             ? `${String(o.service_date).slice(0, 10)} ${o.time_start || ""}-${o.time_end || ""}`
             : "未填上门时间";
           return `
-          <article class="card order-card">
+          <article class="card order-card" data-id="${o.id}">
             <div class="order-card__main">
               ${o.image_url ? `<img src="${o.image_url}" class="order-card__img" alt="">` : ""}
               <div class="order-card__info">
@@ -75,11 +101,13 @@
                 <div class="muted">地址：${o.address || "—"}</div>
                 <div class="muted">时间：${dateLine}</div>
               </div>
+              <span class="order-status">${status}</span>
             </div>
             <div class="order-card__foot">
               <span class="muted">${formatTime(o.created_at)}</span>
               ${o.rating ? `<span class="muted">${o.rating} 星评价</span>` : ""}
             </div>
+            ${actionsHtml(o)}
           </article>`;
         })
         .join("");
@@ -102,6 +130,46 @@
         el.classList.toggle("is-active", el === btn);
       });
       loadOrders();
+    });
+
+    document.getElementById("list").addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-act]");
+      if (!btn) return;
+      const act = btn.dataset.act;
+
+      if (act === "chat") {
+        const uid = Number(btn.dataset.uid);
+        if (!uid) return toast("无法联系该买家");
+        try {
+          btn.disabled = true;
+          const conv = await api("/api/conversations", {
+            method: "POST",
+            body: { peer_id: uid },
+          });
+          location.href = `/pages/chat-room.html?id=${conv.id}&name=${encodeURIComponent(btn.dataset.name || "买家")}`;
+        } catch (err) {
+          toast(err.message || "打开聊天失败");
+          btn.disabled = false;
+        }
+        return;
+      }
+
+      if (act === "approve_refund") {
+        const id = btn.dataset.id;
+        if (!confirm("确认同意该买家的退款申请？同意后订单将变为「已退款」。")) return;
+        try {
+          btn.disabled = true;
+          await api(`/api/orders/${id}/merchant-action`, {
+            method: "POST",
+            body: { action: "approve_refund" },
+          });
+          toast("已同意退款");
+          loadOrders();
+        } catch (err) {
+          toast(err.message || "操作失败");
+          btn.disabled = false;
+        }
+      }
     });
 
     loadOrders();

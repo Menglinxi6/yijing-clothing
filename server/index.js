@@ -179,6 +179,193 @@ app.post("/api/profile/update", async (req, res) => {
   }
 });
 
+async function syncUserDefaultLocation(userId) {
+  const [rows] = await pool.query(
+    `SELECT address FROM user_addresses
+     WHERE user_id=?
+     ORDER BY is_default DESC, id DESC
+     LIMIT 1`,
+    [userId]
+  );
+  const loc = rows[0]?.address || "";
+  await pool.query("UPDATE users SET location=? WHERE id=?", [loc, userId]);
+  return loc;
+}
+
+async function clearOtherDefaults(userId, keepId = null) {
+  if (keepId) {
+    await pool.query(
+      "UPDATE user_addresses SET is_default=0 WHERE user_id=? AND id<>?",
+      [userId, keepId]
+    );
+  } else {
+    await pool.query("UPDATE user_addresses SET is_default=0 WHERE user_id=?", [userId]);
+  }
+}
+
+// 收货地址列表
+app.get("/api/addresses", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const [rows] = await pool.query(
+      `SELECT * FROM user_addresses WHERE user_id=?
+       ORDER BY is_default DESC, id DESC`,
+      [user.id]
+    );
+    ok(res, rows);
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取地址失败");
+  }
+});
+
+// 新增收货地址
+app.post("/api/addresses", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const label = String(req.body?.label || "家").trim() || "家";
+    const contact_name = String(req.body?.contact_name || "").trim();
+    const phone = String(req.body?.phone || "").trim();
+    const address = String(req.body?.address || "").trim();
+    const lng = req.body?.lng != null && req.body.lng !== "" ? Number(req.body.lng) : null;
+    const lat = req.body?.lat != null && req.body.lat !== "" ? Number(req.body.lat) : null;
+    let is_default = Number(req.body?.is_default) === 1 ? 1 : 0;
+    if (!address) return fail(res, "请填写详细地址");
+
+    const [cnt] = await pool.query(
+      "SELECT COUNT(*) AS c FROM user_addresses WHERE user_id=?",
+      [user.id]
+    );
+    if (Number(cnt[0].c) === 0) is_default = 1;
+    if (is_default) await clearOtherDefaults(user.id);
+
+    const [result] = await pool.query(
+      `INSERT INTO user_addresses
+       (user_id, label, contact_name, phone, address, lng, lat, is_default)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [user.id, label, contact_name, phone, address, lng, lat, is_default]
+    );
+    await syncUserDefaultLocation(user.id);
+    const [rows] = await pool.query("SELECT * FROM user_addresses WHERE id=?", [
+      result.insertId,
+    ]);
+    ok(res, rows[0], "地址已添加");
+  } catch (e) {
+    console.error(e);
+    fail(res, "添加失败");
+  }
+});
+
+// 更新收货地址
+app.put("/api/addresses/:id", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const id = Number(req.params.id);
+    const [exist] = await pool.query(
+      "SELECT * FROM user_addresses WHERE id=? AND user_id=?",
+      [id, user.id]
+    );
+    if (!exist.length) return fail(res, "地址不存在");
+
+    const label = String(req.body?.label ?? exist[0].label).trim() || "家";
+    const contact_name = String(req.body?.contact_name ?? exist[0].contact_name ?? "").trim();
+    const phone = String(req.body?.phone ?? exist[0].phone ?? "").trim();
+    const address = String(req.body?.address ?? exist[0].address ?? "").trim();
+    const lng =
+      req.body?.lng != null && req.body.lng !== ""
+        ? Number(req.body.lng)
+        : exist[0].lng;
+    const lat =
+      req.body?.lat != null && req.body.lat !== ""
+        ? Number(req.body.lat)
+        : exist[0].lat;
+    let is_default =
+      req.body?.is_default != null
+        ? Number(req.body.is_default) === 1
+          ? 1
+          : 0
+        : Number(exist[0].is_default);
+
+    if (!address) return fail(res, "请填写详细地址");
+    if (is_default) await clearOtherDefaults(user.id, id);
+
+    await pool.query(
+      `UPDATE user_addresses
+       SET label=?, contact_name=?, phone=?, address=?, lng=?, lat=?, is_default=?
+       WHERE id=? AND user_id=?`,
+      [label, contact_name, phone, address, lng, lat, is_default, id, user.id]
+    );
+    await syncUserDefaultLocation(user.id);
+    const [rows] = await pool.query("SELECT * FROM user_addresses WHERE id=?", [id]);
+    ok(res, rows[0], "已保存");
+  } catch (e) {
+    console.error(e);
+    fail(res, "保存失败");
+  }
+});
+
+// 设为默认地址
+app.post("/api/addresses/:id/default", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const id = Number(req.params.id);
+    const [exist] = await pool.query(
+      "SELECT id FROM user_addresses WHERE id=? AND user_id=?",
+      [id, user.id]
+    );
+    if (!exist.length) return fail(res, "地址不存在");
+    await clearOtherDefaults(user.id, id);
+    await pool.query(
+      "UPDATE user_addresses SET is_default=1 WHERE id=? AND user_id=?",
+      [id, user.id]
+    );
+    const loc = await syncUserDefaultLocation(user.id);
+    ok(res, { id, is_default: 1, location: loc }, "已设为默认地址");
+  } catch (e) {
+    console.error(e);
+    fail(res, "设置失败");
+  }
+});
+
+// 删除收货地址
+app.delete("/api/addresses/:id", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const id = Number(req.params.id);
+    const [exist] = await pool.query(
+      "SELECT * FROM user_addresses WHERE id=? AND user_id=?",
+      [id, user.id]
+    );
+    if (!exist.length) return fail(res, "地址不存在");
+    const wasDefault = Number(exist[0].is_default) === 1;
+    await pool.query("DELETE FROM user_addresses WHERE id=? AND user_id=?", [
+      id,
+      user.id,
+    ]);
+    if (wasDefault) {
+      const [rest] = await pool.query(
+        "SELECT id FROM user_addresses WHERE user_id=? ORDER BY id DESC LIMIT 1",
+        [user.id]
+      );
+      if (rest.length) {
+        await pool.query("UPDATE user_addresses SET is_default=1 WHERE id=?", [
+          rest[0].id,
+        ]);
+      }
+    }
+    await syncUserDefaultLocation(user.id);
+    ok(res, { deleted: true }, "已删除");
+  } catch (e) {
+    console.error(e);
+    fail(res, "删除失败");
+  }
+});
+
 // 点击头像选择并上传
 app.post("/api/profile/avatar", upload.single("avatar"), async (req, res) => {
   try {
@@ -204,6 +391,25 @@ app.post("/api/profile/avatar", upload.single("avatar"), async (req, res) => {
 
 const UPGRADE_FEE = 10;
 const ORDER_COMMISSION = 5;
+
+const BUTLER_WELCOME =
+  "您好～方便先告诉我：您喜欢/适合什么妆容类型？一般什么场合穿、有什么具体要求吗？也可以说下喜欢的风格，我这边可以拍照发给您参考看看～";
+
+async function ensureButlerWelcome(convId, butlerUserId, merchantName) {
+  const [cnt] = await pool.query(
+    "SELECT COUNT(*) AS c FROM messages WHERE conversation_id=?",
+    [convId]
+  );
+  if (Number(cnt[0].c) > 0) return false;
+  const name = merchantName ? `${merchantName}，` : "";
+  const text = `您好，我是${name}您的上门管家。${BUTLER_WELCOME}`;
+  await pool.query(
+    "INSERT INTO messages (conversation_id, sender_id, content, msg_type, is_read) VALUES (?, ?, ?, 'text', 0)",
+    [convId, butlerUserId, text]
+  );
+  await pool.query("UPDATE conversations SET updated_at=NOW() WHERE id=?", [convId]);
+  return true;
+}
 
 app.post("/api/merchant/upgrade", async (req, res) => {
   try {
@@ -412,29 +618,8 @@ app.post("/api/merchants/:id/consult", async (req, res) => {
       convId = result.insertId;
     }
 
-    const [msgCount] = await pool.query(
-      "SELECT COUNT(*) AS c FROM messages WHERE conversation_id=?",
-      [convId]
-    );
-    if (Number(msgCount[0].c) === 0) {
-      await pool.query(
-        "INSERT INTO messages (conversation_id, sender_id, content, is_read) VALUES (?, ?, ?, 0)",
-        [
-          convId,
-          user.id,
-          `你好，我对「${merchant.name}·${merchant.title || "上门管家"}」服务感兴趣，想先了解一下。`,
-        ]
-      );
-      await pool.query(
-        "INSERT INTO messages (conversation_id, sender_id, content, is_read) VALUES (?, ?, ?, 0)",
-        [
-          convId,
-          peerId,
-          `你好，我是${merchant.name}（${merchant.title || "上门管家"}）。可以先聊聊你的需求和档期～参考价一般在 ¥99-199，具体可按服务内容沟通，谈妥价格后再下单付款。`,
-        ]
-      );
-      await pool.query("UPDATE conversations SET updated_at=NOW() WHERE id=?", [convId]);
-    }
+    // 管家首句自动问候（妆容/场合/要求，并可拍照分享）
+    await ensureButlerWelcome(convId, peerId, merchant.name);
 
     ok(res, {
       conversation_id: convId,
@@ -562,6 +747,41 @@ app.get("/api/orders/:id", async (req, res) => {
     ok(res, rows[0]);
   } catch (e) {
     fail(res, "获取订单失败");
+  }
+});
+
+// 管家处理客户订单（同意退款等）
+app.post("/api/orders/:id/merchant-action", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!Number(user.is_merchant)) return fail(res, "仅管家可操作", 403);
+
+    const orderId = Number(req.params.id);
+    const action = String(req.body?.action || "");
+    const [merchants] = await pool.query(
+      "SELECT id FROM merchants WHERE user_id=? AND status=1 LIMIT 1",
+      [user.id]
+    );
+    if (!merchants.length) return fail(res, "未找到管家资料");
+
+    const [rows] = await pool.query("SELECT * FROM orders WHERE id=? AND merchant_id=?", [
+      orderId,
+      merchants[0].id,
+    ]);
+    if (!rows.length) return fail(res, "订单不存在或无权处理");
+    const order = rows[0];
+
+    if (action === "approve_refund") {
+      if (order.status !== "退款中") return fail(res, "当前不是退款中状态");
+      await pool.query("UPDATE orders SET status=? WHERE id=?", ["已退款", orderId]);
+      return ok(res, { id: orderId, status: "已退款" }, "已同意退款");
+    }
+
+    return fail(res, "未知操作");
+  } catch (e) {
+    console.error(e);
+    fail(res, "处理失败");
   }
 });
 
@@ -1563,13 +1783,37 @@ app.post("/api/conversations", async (req, res) => {
       "SELECT id FROM conversations WHERE user_a=? AND user_b=?",
       [a, b]
     );
-    if (exist.length) return ok(res, { id: exist[0].id });
+    let convId;
+    if (exist.length) {
+      convId = exist[0].id;
+    } else {
+      const [result] = await pool.query(
+        "INSERT INTO conversations (user_a, user_b) VALUES (?, ?)",
+        [a, b]
+      );
+      convId = result.insertId;
+    }
 
-    const [result] = await pool.query(
-      "INSERT INTO conversations (user_a, user_b) VALUES (?, ?)",
-      [a, b]
+    // 若对方是管家，首句自动回复欢迎语
+    const [peerUser] = await pool.query(
+      "SELECT id, nickname, is_merchant FROM users WHERE id=?",
+      [peerId]
     );
-    ok(res, { id: result.insertId });
+    if (peerUser.length && Number(peerUser[0].is_merchant) === 1) {
+      const [m] = await pool.query(
+        "SELECT id, name FROM merchants WHERE user_id=? AND status=1 LIMIT 1",
+        [peerId]
+      );
+      if (m.length) {
+        await pool.query("UPDATE conversations SET merchant_id=? WHERE id=?", [
+          m[0].id,
+          convId,
+        ]);
+        await ensureButlerWelcome(convId, peerId, m[0].name);
+      }
+    }
+
+    ok(res, { id: convId });
   } catch (e) {
     fail(res, "创建会话失败");
   }
@@ -1633,6 +1877,11 @@ app.get("/api/conversations/:id", async (req, res) => {
     // 只有对方是管家、且我不是该管家本人时，才显示预约下单
     const isButlerChat = Boolean(merchant) && Number(merchant.user_id) !== Number(user.id);
 
+    // 打开与管家的会话时，若还没有消息则补发首句欢迎语
+    if (isButlerChat && merchant?.user_id) {
+      await ensureButlerWelcome(convId, merchant.user_id, merchant.name);
+    }
+
     ok(res, {
       ...conv,
       merchant_id: merchant?.id || conv.merchant_id || null,
@@ -1680,13 +1929,17 @@ app.get("/api/conversations/:id/messages", async (req, res) => {
   }
 });
 
-app.post("/api/conversations/:id/messages", async (req, res) => {
+app.post("/api/conversations/:id/messages", (req, res, next) => {
+  const ct = String(req.headers["content-type"] || "");
+  if (ct.includes("multipart/form-data")) {
+    return upload.single("image")(req, res, next);
+  }
+  next();
+}, async (req, res) => {
   try {
     const user = await getUser(req);
     if (!user) return fail(res, "请先登录", 401);
     const convId = Number(req.params.id);
-    const content = (req.body.content || "").trim();
-    if (!content) return fail(res, "消息不能为空");
 
     const [convRows] = await pool.query("SELECT * FROM conversations WHERE id=?", [convId]);
     if (!convRows.length || (convRows[0].user_a !== user.id && convRows[0].user_b !== user.id)) {
@@ -1694,44 +1947,57 @@ app.post("/api/conversations/:id/messages", async (req, res) => {
     }
     const conv = convRows[0];
 
+    let content = String(req.body?.content || "").trim();
+    let msgType = "text";
+    let mediaUrl = null;
+    if (req.file) {
+      msgType = "image";
+      mediaUrl = `/uploads/${req.file.filename}`;
+      if (!content) content = "[图片]";
+    }
+    if (!content && !mediaUrl) return fail(res, "消息不能为空");
+    if (content.length > 1000) return fail(res, "消息过长");
+
     const [result] = await pool.query(
-      "INSERT INTO messages (conversation_id, sender_id, content, is_read) VALUES (?, ?, ?, 0)",
-      [convId, user.id, content]
+      `INSERT INTO messages (conversation_id, sender_id, content, msg_type, media_url, is_read)
+       VALUES (?, ?, ?, ?, ?, 0)`,
+      [convId, user.id, content || "[图片]", msgType, mediaUrl]
     );
     await pool.query("UPDATE conversations SET updated_at=NOW() WHERE id=?", [convId]);
-    // 新消息时取消双方隐藏，会话重新出现在列表
     await pool.query("DELETE FROM conversation_hides WHERE conversation_id=?", [convId]);
 
-    // 若对方是管家账号，自动回复价格沟通话术
+    // 对方是管家时：仅对价格类问题自动回复（首句欢迎语在建会话时已发）
     const peerId = conv.user_a === user.id ? conv.user_b : conv.user_a;
     const [merchantRows] = await pool.query(
       "SELECT * FROM merchants WHERE user_id=? LIMIT 1",
       [peerId]
     );
-    if (merchantRows.length && peerId !== user.id) {
+    if (merchantRows.length && peerId !== user.id && msgType === "text") {
       const keywords = /价格|多少钱|费用|收费|报价|便宜|贵/;
-      let reply =
-        "好的，我这边先记下你的需求。你可以继续告诉我服务时间、地址和衣柜情况，我们先把细节聊清楚。";
       if (keywords.test(content)) {
-        reply =
+        const reply =
           "关于价格：基础上门咨询一般 ¥99，深度衣橱整理约 ¥149-199。你说一下预算和服务时长，我们按你的情况定个合适报价，谈妥后再去下单付款。";
+        await pool.query(
+          `INSERT INTO messages (conversation_id, sender_id, content, msg_type, is_read)
+           VALUES (?, ?, ?, 'text', 0)`,
+          [convId, peerId, reply]
+        );
+        await pool.query("UPDATE conversations SET updated_at=NOW() WHERE id=?", [convId]);
       }
-      await pool.query(
-        "INSERT INTO messages (conversation_id, sender_id, content, is_read) VALUES (?, ?, ?, 0)",
-        [convId, peerId, reply]
-      );
-      await pool.query("UPDATE conversations SET updated_at=NOW() WHERE id=?", [convId]);
     }
 
     ok(res, {
       id: result.insertId,
       conversation_id: convId,
       sender_id: user.id,
-      content,
+      content: content || "[图片]",
+      msg_type: msgType,
+      media_url: mediaUrl,
       is_read: 0,
       nickname: user.nickname,
     });
   } catch (e) {
+    console.error(e);
     fail(res, "发送失败");
   }
 });

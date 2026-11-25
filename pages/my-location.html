@@ -3,53 +3,365 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>衣境 · 我的位置</title>
+  <title>衣境 · 收货地址</title>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/css/app.css" />
+  <style>
+    .addr-card {
+      position: relative;
+      margin-bottom: 10px;
+    }
+    .addr-card.is-default {
+      border: 1px solid #f0d2b4;
+      background: #fffaf4;
+    }
+    .addr-badge {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: #fff1e4;
+      color: #c45c26;
+      font-size: 0.7rem;
+      font-weight: 600;
+      vertical-align: middle;
+    }
+    .addr-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .addr-actions .order-action {
+      width: auto;
+    }
+    .addr-form-mask {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      background: rgba(20, 18, 14, 0.45);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 12px;
+    }
+    .addr-form-sheet {
+      width: 100%;
+      max-width: 480px;
+      background: #fff;
+      border-radius: 16px 16px 12px 12px;
+      padding: 16px;
+      max-height: 88vh;
+      overflow: auto;
+    }
+    .addr-form-sheet h3 {
+      margin: 0 0 12px;
+      font-size: 1rem;
+    }
+    .label-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    .label-pill {
+      border: 1px solid #ece7df;
+      background: #fff;
+      border-radius: 999px;
+      padding: 6px 12px;
+      font: inherit;
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+    .label-pill.is-on {
+      border-color: #f0d2b4;
+      background: #fff1e4;
+      color: #c45c26;
+      font-weight: 600;
+    }
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 8px 0 14px;
+      font-size: 0.88rem;
+    }
+  </style>
 </head>
 <body>
   <div class="app-shell" style="padding-bottom:24px">
     <header class="topbar">
       <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/mine.html'">←</button>
-      <h1>我的位置</h1>
-      <span style="width:36px"></span>
+      <h1>收货地址</h1>
+      <button class="history-btn" id="add-btn" type="button">添加</button>
     </header>
+
     <section class="section">
-      <div class="card">
-        <div class="field">
-          <label>常用地址</label>
-          <textarea id="location" placeholder="例如：上海市徐汇区某某路 88 号"></textarea>
-        </div>
-        <button class="btn" id="save">保存位置</button>
-        <p class="muted" style="margin-top:10px;text-align:center">上门管家会参考此地址提供服务</p>
-      </div>
+      <p class="muted" style="margin:0 0 10px">可添加多个地址，并设置默认收货地址（付款时优先使用）</p>
+      <div id="list"><div class="empty">加载中...</div></div>
     </section>
   </div>
+
   <div class="toast" id="toast"></div>
+
   <script src="/js/common.js"></script>
+  <script src="/js/amap-config.js"></script>
+  <script src="/js/amap.js"></script>
   <script>
     requireLogin();
+    let addresses = [];
+    let editingId = null;
+    let formCoords = { lng: null, lat: null };
+
     function toast(msg) {
       const el = document.getElementById("toast");
       el.textContent = msg;
       el.classList.add("show");
       setTimeout(() => el.classList.remove("show"), 1600);
     }
-    api("/api/me").then((me) => {
-      document.getElementById("location").value = me.location || "";
-    });
-    document.getElementById("save").onclick = async () => {
-      try {
-        const data = await api("/api/profile/update", {
-          method: "POST",
-          body: { location: document.getElementById("location").value.trim() },
-        });
-        setUser({ ...getUser(), ...data });
-        toast("位置已保存");
-      } catch (e) {
-        toast(e.message);
+
+    function escapeHtml(s) {
+      return String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderList() {
+      const box = document.getElementById("list");
+      if (!addresses.length) {
+        box.innerHTML = `<div class="empty">还没有收货地址<br/>点击右上角「添加」</div>`;
+        return;
       }
-    };
+      box.innerHTML = addresses
+        .map((a) => {
+          const isDef = Number(a.is_default) === 1;
+          return `
+          <div class="card addr-card ${isDef ? "is-default" : ""}" data-id="${a.id}">
+            <div>
+              <strong>${escapeHtml(a.label || "地址")}${
+                isDef ? `<span class="addr-badge">默认</span>` : ""
+              }</strong>
+              <div class="muted" style="margin-top:4px">${escapeHtml(
+                [a.contact_name, a.phone].filter(Boolean).join(" · ") || "未填联系人"
+              )}</div>
+              <div style="margin-top:6px;font-size:0.9rem;line-height:1.45">${escapeHtml(
+                a.address
+              )}</div>
+            </div>
+            <div class="addr-actions">
+              ${
+                isDef
+                  ? ""
+                  : `<button type="button" class="order-action order-action--primary" data-act="default">设为默认</button>`
+              }
+              <button type="button" class="order-action" data-act="edit">编辑</button>
+              <button type="button" class="order-action" data-act="delete">删除</button>
+            </div>
+          </div>`;
+        })
+        .join("");
+    }
+
+    async function loadList() {
+      try {
+        addresses = await api("/api/addresses");
+        renderList();
+      } catch (e) {
+        document.getElementById("list").innerHTML = `<div class="empty">${e.message}</div>`;
+      }
+    }
+
+    function closeForm() {
+      document.getElementById("addr-mask")?.remove();
+      editingId = null;
+      formCoords = { lng: null, lat: null };
+    }
+
+    function openForm(addr = null) {
+      closeForm();
+      editingId = addr?.id || null;
+      formCoords = {
+        lng: addr?.lng != null ? Number(addr.lng) : null,
+        lat: addr?.lat != null ? Number(addr.lat) : null,
+      };
+      const mask = document.createElement("div");
+      mask.id = "addr-mask";
+      mask.className = "addr-form-mask";
+      mask.innerHTML = `
+        <div class="addr-form-sheet">
+          <h3>${editingId ? "编辑地址" : "新增收货地址"}</h3>
+          <div class="field">
+            <label>标签</label>
+            <div class="label-pills" id="label-pills">
+              ${["家", "公司", "学校", "其他"]
+                .map(
+                  (l) =>
+                    `<button type="button" class="label-pill ${(addr?.label || "家") === l ? "is-on" : ""}" data-label="${l}">${l}</button>`
+                )
+                .join("")}
+            </div>
+            <input id="f-label" type="hidden" value="${escapeHtml(addr?.label || "家")}" />
+          </div>
+          <div class="field">
+            <label>联系人</label>
+            <input id="f-name" placeholder="姓名" value="${escapeHtml(addr?.contact_name || "")}" />
+          </div>
+          <div class="field">
+            <label>手机号</label>
+            <input id="f-phone" placeholder="手机号" value="${escapeHtml(addr?.phone || "")}" />
+          </div>
+          <div class="field">
+            <label>详细地址</label>
+            <textarea id="f-address" placeholder="省市区 + 街道门牌 / 小区楼栋">${escapeHtml(
+              addr?.address || ""
+            )}</textarea>
+            <div class="pay-locate-row" style="margin-top:8px">
+              <button type="button" class="btn" id="f-pick" style="width:auto;padding:8px 14px">地图选点</button>
+            </div>
+          </div>
+          <label class="check-row">
+            <input type="checkbox" id="f-default" ${
+              Number(addr?.is_default) === 1 || !addresses.length ? "checked" : ""
+            } />
+            <span>设为默认收货地址</span>
+          </label>
+          <button class="btn" id="f-save">${editingId ? "保存修改" : "添加地址"}</button>
+          <button class="btn btn--ghost" id="f-cancel" style="margin-top:8px">取消</button>
+        </div>`;
+      document.body.appendChild(mask);
+
+      mask.querySelector("#label-pills").onclick = (e) => {
+        const btn = e.target.closest("[data-label]");
+        if (!btn) return;
+        mask.querySelectorAll(".label-pill").forEach((el) => el.classList.remove("is-on"));
+        btn.classList.add("is-on");
+        mask.querySelector("#f-label").value = btn.dataset.label;
+      };
+      mask.querySelector("#f-cancel").onclick = closeForm;
+      mask.addEventListener("click", (e) => {
+        if (e.target === mask) closeForm();
+      });
+      mask.querySelector("#f-pick").onclick = () => {
+        const q = new URLSearchParams({
+          return: "/pages/my-location.html",
+          orderId: "addr-edit",
+        });
+        // 暂存表单，选点回来再打开
+        const draft = {
+          id: editingId,
+          label: mask.querySelector("#f-label").value,
+          contact_name: mask.querySelector("#f-name").value.trim(),
+          phone: mask.querySelector("#f-phone").value.trim(),
+          address: mask.querySelector("#f-address").value.trim(),
+          is_default: mask.querySelector("#f-default").checked ? 1 : 0,
+        };
+        localStorage.setItem("yijing_addr_draft", JSON.stringify(draft));
+        location.href = `/pages/map-picker.html?${q.toString()}`;
+      };
+      mask.querySelector("#f-save").onclick = async () => {
+        const body = {
+          label: mask.querySelector("#f-label").value || "家",
+          contact_name: mask.querySelector("#f-name").value.trim(),
+          phone: mask.querySelector("#f-phone").value.trim(),
+          address: mask.querySelector("#f-address").value.trim(),
+          is_default: mask.querySelector("#f-default").checked ? 1 : 0,
+          lng: formCoords.lng,
+          lat: formCoords.lat,
+        };
+        if (!body.address) return toast("请填写详细地址");
+        try {
+          if (editingId) {
+            await api(`/api/addresses/${editingId}`, { method: "PUT", body });
+            toast("已保存");
+          } else {
+            await api("/api/addresses", { method: "POST", body });
+            toast("已添加");
+          }
+          closeForm();
+          const me = await api("/api/me");
+          setUser({ ...getUser(), ...me });
+          loadList();
+        } catch (e) {
+          toast(e.message || "保存失败");
+        }
+      };
+    }
+
+    document.getElementById("add-btn").onclick = () => openForm();
+
+    document.getElementById("list").addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-act]");
+      if (!btn) return;
+      const card = btn.closest("[data-id]");
+      const id = Number(card?.dataset.id);
+      const addr = addresses.find((a) => Number(a.id) === id);
+      const act = btn.dataset.act;
+      if (act === "edit") return openForm(addr);
+      if (act === "default") {
+        try {
+          await api(`/api/addresses/${id}/default`, { method: "POST", body: {} });
+          toast("已设为默认");
+          const me = await api("/api/me");
+          setUser({ ...getUser(), ...me });
+          loadList();
+        } catch (err) {
+          toast(err.message);
+        }
+        return;
+      }
+      if (act === "delete") {
+        if (!confirm("确定删除该地址？")) return;
+        try {
+          await api(`/api/addresses/${id}`, { method: "DELETE" });
+          toast("已删除");
+          const me = await api("/api/me");
+          setUser({ ...getUser(), ...me });
+          loadList();
+        } catch (err) {
+          toast(err.message);
+        }
+      }
+    });
+
+    // 从地图选点返回
+    (async () => {
+      const params = new URLSearchParams(location.search);
+      let draft = null;
+      try {
+        draft = JSON.parse(localStorage.getItem("yijing_addr_draft") || "null");
+      } catch (_) {}
+      if (params.get("picked") === "1") {
+        try {
+          const picked = JSON.parse(localStorage.getItem("yijing_picked_address") || "null");
+          if (picked && String(picked.orderId) === "addr-edit") {
+            draft = draft || {};
+            draft.address = picked.address || draft.address || "";
+            draft.lng = picked.lng;
+            draft.lat = picked.lat;
+          }
+        } catch (_) {}
+        localStorage.removeItem("yijing_picked_address");
+        history.replaceState({}, "", "/pages/my-location.html");
+      }
+      await loadList();
+      if (draft && (draft.address || draft.id || draft.contact_name || draft.phone)) {
+        localStorage.removeItem("yijing_addr_draft");
+        openForm({
+          id: draft.id || null,
+          label: draft.label || "家",
+          contact_name: draft.contact_name || "",
+          phone: draft.phone || "",
+          address: draft.address || "",
+          is_default: draft.is_default,
+          lng: draft.lng,
+          lat: draft.lat,
+        });
+        if (draft.lng != null) formCoords.lng = Number(draft.lng);
+        if (draft.lat != null) formCoords.lat = Number(draft.lat);
+      }
+    })();
   </script>
 </body>
 </html>

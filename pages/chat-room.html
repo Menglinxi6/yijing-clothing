@@ -6,6 +6,39 @@
   <title>衣境 · 聊天室</title>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/css/app.css" />
+  <style>
+    .chat-tools {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .chat-tool-btn {
+      border: 1px solid #ece7df;
+      background: #fff;
+      border-radius: 10px;
+      width: 40px;
+      height: 40px;
+      font-size: 1.05rem;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .bubble-img {
+      max-width: 100%;
+      max-height: 220px;
+      border-radius: 10px;
+      display: block;
+      margin-top: 4px;
+      cursor: zoom-in;
+      object-fit: cover;
+    }
+    .bubble.has-img {
+      max-width: 70%;
+      padding: 8px;
+    }
+  </style>
 </head>
 <body>
   <header class="topbar" style="max-width:480px;margin:0 auto">
@@ -16,13 +49,19 @@
 
   <div class="chat-room">
     <div class="consult-bar" id="consult-bar" hidden>
-      <div class="consult-bar__text">先沟通需求与价格，谈妥后再下单付款</div>
+      <div class="consult-bar__text">先沟通需求与价格，谈妥后再下单付款；双方都可拍照发图分享</div>
       <button type="button" class="consult-bar__btn" id="order-btn">谈妥了，去下单</button>
     </div>
     <div class="chat-messages" id="messages"></div>
     <div class="chat-input">
+      <div class="chat-tools">
+        <button type="button" class="chat-tool-btn" id="camera-btn" title="拍照">📷</button>
+        <button type="button" class="chat-tool-btn" id="album-btn" title="相册">🖼</button>
+      </div>
       <input id="input" placeholder="聊聊需求、档期或价格..." />
       <button id="send">发送</button>
+      <input type="file" id="file-camera" accept="image/*" capture="environment" hidden />
+      <input type="file" id="file-album" accept="image/*" hidden />
     </div>
   </div>
   <div class="toast" id="toast"></div>
@@ -46,10 +85,17 @@
       setTimeout(() => el.classList.remove("show"), 1600);
     }
 
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
     async function loadConv() {
       convInfo = await api(`/api/conversations/${convId}`);
       const bar = document.getElementById("consult-bar");
-      // 对方是认证管家 → 可预约下单；对方是普通人 → 纯聊天
       const isButler = Boolean(
         convInfo.is_butler_chat && convInfo.merchant && convInfo.merchant.id
       );
@@ -61,8 +107,8 @@
         bar.setAttribute("hidden", "");
       }
       document.getElementById("input").placeholder = isButler
-        ? "聊聊需求、档期或价格..."
-        : "输入消息...";
+        ? "说说妆容、场合、要求，也可拍照发图..."
+        : "输入消息，也可拍照发图...";
       if (isButler && convInfo.merchant.name) {
         document.getElementById("title").textContent = convInfo.merchant.name;
       } else if (convInfo.peer?.nickname) {
@@ -78,9 +124,14 @@
         const readText = mine
           ? (Number(m.is_read) ? `<span class="msg-read is-read">已读</span>` : `<span class="msg-read">未读</span>`)
           : "";
+        const isImg = m.msg_type === "image" || m.media_url;
+        const body = isImg
+          ? `${m.content && m.content !== "[图片]" ? `<div>${escapeHtml(m.content)}</div>` : ""}
+             <img class="bubble-img" src="${m.media_url}" alt="聊天图片" loading="lazy">`
+          : escapeHtml(m.content);
         return `
-          <div class="bubble ${mine ? "is-me" : ""}">
-            ${m.content}
+          <div class="bubble ${mine ? "is-me" : ""} ${isImg ? "has-img" : ""}">
+            ${body}
             <div class="bubble__meta">
               <span>${formatTime(m.created_at)}</span>
               ${readText}
@@ -103,10 +154,49 @@
       await loadMessages();
     }
 
+    async function sendImage(file) {
+      if (!file) return;
+      if (!String(file.type || "").startsWith("image/")) {
+        return toast("请选择图片");
+      }
+      const fd = new FormData();
+      fd.append("image", file);
+      const caption = document.getElementById("input").value.trim();
+      if (caption) fd.append("content", caption);
+      try {
+        toast("发送中...");
+        await api(`/api/conversations/${convId}/messages`, {
+          method: "POST",
+          body: fd,
+        });
+        document.getElementById("input").value = "";
+        await loadMessages();
+      } catch (e) {
+        toast(e.message || "发送失败");
+      }
+    }
+
     document.getElementById("send").onclick = send;
     document.getElementById("input").addEventListener("keydown", (e) => {
       if (e.key === "Enter") send();
     });
+
+    document.getElementById("camera-btn").onclick = () => {
+      document.getElementById("file-camera").click();
+    };
+    document.getElementById("album-btn").onclick = () => {
+      document.getElementById("file-album").click();
+    };
+    document.getElementById("file-camera").onchange = (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = "";
+      sendImage(f);
+    };
+    document.getElementById("file-album").onchange = (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = "";
+      sendImage(f);
+    };
 
     document.getElementById("order-btn").onclick = async () => {
       if (!convInfo?.merchant) {
