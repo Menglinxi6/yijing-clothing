@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 客户订单</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/mine.html'">←</button>
+      <h1>客户订单</h1>
+      <span style="width:36px"></span>
+    </header>
+
+    <div class="order-tabs" id="tabs">
+      <button class="order-tab is-active" data-tab="全部">全部</button>
+      <button class="order-tab" data-tab="待付款">待付款</button>
+      <button class="order-tab" data-tab="待收货">服务中</button>
+      <button class="order-tab" data-tab="退款详情">退款</button>
+      <button class="order-tab" data-tab="评价">评价</button>
+    </div>
+
+    <div class="post-list" id="list"><div class="empty">加载中...</div></div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    const me = requireLogin();
+    if (me && !Number(me.is_merchant)) {
+      location.href = "/pages/mine.html";
+    }
+
+    const urlTab = new URLSearchParams(location.search).get("tab");
+    let currentTab = urlTab || "全部";
+    document.querySelectorAll(".order-tab").forEach((el) => {
+      el.classList.toggle("is-active", el.dataset.tab === currentTab);
+    });
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1600);
+    }
+
+    function normalizeStatus(status) {
+      if (status === "待确认") return "待付款";
+      return status;
+    }
+
+    function renderOrders(rows) {
+      const box = document.getElementById("list");
+      if (!rows.length) {
+        box.innerHTML = `<div class="empty">暂无客户订单<br/>客户从上门预约下单后会出现在这里</div>`;
+        return;
+      }
+      box.innerHTML = rows
+        .map((o) => {
+          const status = normalizeStatus(o.status);
+          const dateLine = o.service_date
+            ? `${String(o.service_date).slice(0, 10)} ${o.time_start || ""}-${o.time_end || ""}`
+            : "未填上门时间";
+          return `
+          <article class="card order-card">
+            <div class="order-card__main">
+              ${o.image_url ? `<img src="${o.image_url}" class="order-card__img" alt="">` : ""}
+              <div class="order-card__info">
+                <strong>${o.title || "上门服务"}</strong>
+                <div class="muted">客户：${o.customer_name || "用户"} · ¥${Number(o.amount || 0).toFixed(2)}</div>
+                <div class="muted">状态：${status}</div>
+                <div class="muted">地址：${o.address || "—"}</div>
+                <div class="muted">时间：${dateLine}</div>
+              </div>
+            </div>
+            <div class="order-card__foot">
+              <span class="muted">${formatTime(o.created_at)}</span>
+              ${o.rating ? `<span class="muted">${o.rating} 星评价</span>` : ""}
+            </div>
+          </article>`;
+        })
+        .join("");
+    }
+
+    async function loadOrders() {
+      try {
+        const rows = await api(`/api/orders/clients?tab=${encodeURIComponent(currentTab)}`);
+        renderOrders(rows);
+      } catch (e) {
+        document.getElementById("list").innerHTML = `<div class="empty">${e.message}</div>`;
+      }
+    }
+
+    document.getElementById("tabs").addEventListener("click", (e) => {
+      const btn = e.target.closest(".order-tab");
+      if (!btn) return;
+      currentTab = btn.dataset.tab;
+      document.querySelectorAll(".order-tab").forEach((el) => {
+        el.classList.toggle("is-active", el === btn);
+      });
+      loadOrders();
+    });
+
+    loadOrders();
+  </script>
+</body>
+</html>

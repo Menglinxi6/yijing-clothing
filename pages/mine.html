@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 我的</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <h1>我的</h1>
+      <button class="upgrade-btn" id="upgrade-btn" type="button">升级为管家</button>
+    </header>
+
+    <section class="section">
+      <div class="card profile-card" id="profile-entry">
+        <div class="avatar profile-card__avatar" id="avatar">?</div>
+        <div class="profile-card__info">
+          <strong id="nickname">—</strong>
+          <div class="muted" id="signature">点击完善签名与资料</div>
+          <div class="muted" id="merchant-tag" hidden>已认证管家</div>
+        </div>
+        <span class="profile-card__arrow">›</span>
+      </div>
+    </section>
+
+    <section class="section" style="margin-top:12px">
+      <div class="card menu-card">
+        <a class="menu-item" href="/pages/my-orders.html">
+          <div class="list-item__meta"><strong>我的订单</strong><span>我预约的上门服务</span></div>
+        </a>
+        <a class="menu-item" href="/pages/customer-orders.html" id="client-orders" hidden>
+          <div class="list-item__meta"><strong>客户订单</strong><span>客户预约我的服务单</span></div>
+        </a>
+
+        <a class="menu-item" href="/pages/publish.html" id="publish-entry">
+          <div class="list-item__meta">
+            <strong id="publish-title">管家分享</strong>
+            <span id="publish-desc">发布图片或视频</span>
+          </div>
+        </a>
+        <a class="menu-item" href="/pages/analyze.html">
+          <div class="list-item__meta"><strong>智能方案分析</strong><span>身高体重 · 身型脸型 · AI匹配</span></div>
+        </a>
+        <a class="menu-item" href="/pages/image-manage.html">
+          <div class="list-item__meta"><strong>我的衣柜</strong><span>衣橱管理 · 形象档案</span></div>
+        </a>
+        <a class="menu-item" href="/pages/my-location.html">
+          <div class="list-item__meta"><strong>常用地址</strong><span>付款时快速填写上门地址</span></div>
+        </a>
+        <a class="menu-item" href="/pages/admin.html" id="admin-entry" hidden>
+          <div class="list-item__meta"><strong>管理后台</strong><span>管理用户、内容、订单与管家</span></div>
+        </a>
+      </div>
+      <button class="btn btn--ghost" style="margin-top:16px" id="logout">退出登录</button>
+    </section>
+
+    <div id="tabbar"></div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    const localUser = requireLogin();
+    if (localUser) {
+      mountBottomNav("mine");
+      loadMe();
+    }
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1600);
+    }
+
+    async function loadMe() {
+      try {
+        const me = await api("/api/me");
+        setUser({ ...getUser(), ...me });
+        document.getElementById("nickname").textContent = me.nickname || "用户";
+        document.getElementById("signature").textContent = me.signature || "这个人很懒，还没有签名";
+        const av = document.getElementById("avatar");
+        if (me.avatar) {
+          av.innerHTML = `<img src="${me.avatar}" alt="头像" />`;
+        } else {
+          av.textContent = (me.nickname || "?").slice(0, 1);
+        }
+
+        const tag = document.getElementById("merchant-tag");
+        const upgradeBtn = document.getElementById("upgrade-btn");
+        const clientOrders = document.getElementById("client-orders");
+        const adminEntry = document.getElementById("admin-entry");
+        const isButler = Number(me.is_merchant) === 1;
+        const isAdmin = Number(me.is_admin) === 1;
+
+        adminEntry.hidden = !isAdmin;
+        document.getElementById("publish-title").textContent = "管家分享";
+
+        if (isButler) {
+          tag.hidden = false;
+          tag.classList.add("is-show");
+          upgradeBtn.hidden = true;
+          clientOrders.hidden = false;
+          document.getElementById("publish-desc").textContent = "发布后会出现在「管家」页";
+        } else {
+          tag.hidden = true;
+          tag.classList.remove("is-show");
+          upgradeBtn.hidden = isAdmin;
+          if (!isAdmin) upgradeBtn.textContent = "升级为管家";
+          clientOrders.hidden = true;
+          document.getElementById("publish-desc").textContent = "发布后会出现在「分享」页";
+        }
+      } catch (e) {
+        toast(e.message);
+      }
+    }
+
+    document.getElementById("profile-entry").addEventListener("click", () => {
+      location.href = "/pages/profile.html";
+    });
+
+    document.getElementById("upgrade-btn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      location.href = "/pages/upgrade-butler.html";
+    });
+
+    document.getElementById("logout").onclick = () => {
+      clearUser();
+      location.href = "/index.html";
+    };
+  </script>
+</body>
+</html>

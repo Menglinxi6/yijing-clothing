@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 管家作品</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <div class="app-shell" style="padding-bottom:24px">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" onclick="history.back()">←</button>
+      <h1>作品集</h1>
+      <span style="width:36px"></span>
+    </header>
+
+    <section class="section" id="head"><div class="muted">加载中...</div></section>
+    <section class="section" id="list" style="margin-top:8px"></section>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    requireLogin();
+    const id = new URLSearchParams(location.search).get("id");
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1600);
+    }
+
+    async function load() {
+      if (!id) return toast("缺少管家信息");
+      const data = await api(`/api/merchants/${id}/works`);
+      const m = data.merchant;
+      const works = data.works || [];
+
+      document.getElementById("head").innerHTML = `
+        <div class="card merchant-mini">
+          <img src="${m.image_url}" alt="${m.name}" />
+          <div class="merchant-mini__info">
+            <strong>${m.name}</strong>
+            <div class="muted">${m.category || ""} · ${m.title || "上门管家"}</div>
+            <p>${m.info || ""}</p>
+          </div>
+          <button class="merchant-mini__chat" id="chat-btn" type="button">私聊</button>
+        </div>
+      `;
+
+      document.getElementById("chat-btn").onclick = async () => {
+        const btn = document.getElementById("chat-btn");
+        btn.disabled = true;
+        btn.textContent = "连接中...";
+        try {
+          const data = await api(`/api/merchants/${id}/consult`, { method: "POST" });
+          location.href =
+            `/pages/chat-room.html?id=${data.conversation_id}` +
+            `&name=${encodeURIComponent(data.merchant_name || m.name)}` +
+            `&merchant=1`;
+        } catch (err) {
+          toast(err.message);
+          btn.disabled = false;
+          btn.textContent = "私聊";
+        }
+      };
+
+      const box = document.getElementById("list");
+      if (!works.length) {
+        box.innerHTML = `<div class="card"><div class="empty">暂无作品</div></div>`;
+        return;
+      }
+
+      box.innerHTML = `
+        <div class="works-grid">
+          ${works
+            .map(
+              (w) => `
+            <article class="work-card">
+              <img src="${w.image_url}" alt="${w.title}" />
+              <div class="work-card__body">
+                <strong>${w.title}</strong>
+                <p>${w.description || ""}</p>
+              </div>
+            </article>`
+            )
+            .join("")}
+        </div>
+      `;
+    }
+
+    load().catch((e) => toast(e.message));
+  </script>
+</body>
+</html>

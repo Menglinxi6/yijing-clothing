@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 升级为管家</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+  <style>
+    .notice-box {
+      background: #fff8f1;
+      border: 1px solid #f0d2b4;
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 16px;
+    }
+    .notice-box h3 {
+      margin: 0 0 10px;
+      font-size: 0.98rem;
+      color: #c45c26;
+    }
+    .notice-box ol {
+      margin: 0;
+      padding-left: 18px;
+      color: #4a433a;
+      font-size: 0.88rem;
+      line-height: 1.65;
+    }
+    .notice-box li { margin-bottom: 6px; }
+    .notice-box strong { color: #c45c26; }
+    .agree-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      margin: 4px 0 16px;
+      font-size: 0.88rem;
+      line-height: 1.45;
+      color: #4a433a;
+    }
+    .agree-row input {
+      margin-top: 3px;
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+    }
+    .fee-line {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      padding: 10px 12px;
+      background: #f7f4ef;
+      border-radius: 12px;
+      font-size: 0.9rem;
+    }
+    .fee-line em {
+      font-style: normal;
+      font-weight: 700;
+      color: #c45c26;
+      font-size: 1.05rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell" style="padding-bottom:24px">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/mine.html'">←</button>
+      <h1>升级为管家</h1>
+      <span style="width:36px"></span>
+    </header>
+
+    <section class="section">
+      <div class="card">
+        <div class="notice-box">
+          <h3>管家须知（请仔细阅读）</h3>
+          <ol>
+            <li>升级为平台认证管家，需缴纳一次性平台费 <strong>¥10</strong>。无论选择妆造管理、资深形象还是衣橱管理，费用相同。</li>
+            <li>每一笔<strong>成功完成</strong>的订单（客户确认收货后），平台将抽取 <strong>¥5</strong> 作为服务抽成。</li>
+            <li>成为管家后可发布内容至「管家」页，接收客户预约与咨询，并查看客户订单。</li>
+            <li>请如实填写服务类型与职责说明，虚假宣传可能被取消认证资格。</li>
+            <li>提交即表示你已理解上述收费规则，并同意按平台规则提供上门服务。</li>
+          </ol>
+        </div>
+
+        <p class="muted" style="margin:0 0 14px">填写你的管家类型和主要负责内容，客户预约时会看到这些信息。</p>
+
+        <div class="field">
+          <label>管家类型</label>
+          <div class="option-grid" id="category-grid">
+            <div class="option" data-value="妆造管理"><span class="option__mark">✓</span><div class="option__emoji">💄</div><div class="option__label">妆造管理</div></div>
+            <div class="option" data-value="资深形象"><span class="option__mark">✓</span><div class="option__emoji">👗</div><div class="option__label">资深形象</div></div>
+            <div class="option" data-value="衣橱管理"><span class="option__mark">✓</span><div class="option__emoji">🗄</div><div class="option__label">衣橱管理</div></div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>职称称呼</label>
+          <input id="title" placeholder="例如：衣橱收纳师 / 形象管家 / 妆造造型师" />
+        </div>
+
+        <div class="field">
+          <label>主要负责什么</label>
+          <textarea id="info" placeholder="例如：擅长换季收纳、通勤穿搭方案，提供上门整理与搭配建议"></textarea>
+        </div>
+
+        <label class="agree-row">
+          <input type="checkbox" id="agree" />
+          <span>我已阅读并同意《管家须知》：升级费 ¥10（所有类型相同），每单成功抽成 ¥5。</span>
+        </label>
+
+        <div class="fee-line">
+          <span>应付升级费</span>
+          <em>¥10.00</em>
+        </div>
+
+        <button class="btn" id="submit">同意并支付 ¥10 成为管家</button>
+      </div>
+    </section>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js"></script>
+  <script src="/js/pay-config.js"></script>
+  <script src="/js/alipay-pay.js"></script>
+  <script>
+    const user = requireLogin();
+    let category = "衣橱管理";
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1800);
+    }
+
+    function renderCat() {
+      document.querySelectorAll("#category-grid .option").forEach((el) => {
+        el.classList.toggle("is-active", el.dataset.value === category);
+      });
+    }
+
+    document.getElementById("category-grid").addEventListener("click", (e) => {
+      const opt = e.target.closest(".option");
+      if (!opt) return;
+      category = opt.dataset.value;
+      renderCat();
+    });
+    renderCat();
+
+    if (user && Number(user.is_merchant) === 1) {
+      toast("你已经是管家了");
+      setTimeout(() => (location.href = "/pages/mine.html"), 600);
+    }
+
+    document.getElementById("submit").onclick = async () => {
+      const title = document.getElementById("title").value.trim();
+      const info = document.getElementById("info").value.trim();
+      const agreed = document.getElementById("agree").checked;
+      if (!category) return toast("请选择管家类型");
+      if (!title) return toast("请填写职称称呼");
+      if (!info || info.length < 6) return toast("请简单写一下主要负责什么");
+      if (!agreed) return toast("请先勾选同意《管家须知》");
+
+      const paidOk = await showAlipayPay({
+        amount: 10,
+        reason: "升级为管家 · 平台费（各类型均为 ¥10）",
+      });
+      if (!paidOk) return;
+
+      const btn = document.getElementById("submit");
+      btn.disabled = true;
+      btn.textContent = "确认中...";
+      try {
+        const data = await api("/api/merchant/upgrade", {
+          method: "POST",
+          body: { category, title, info, agreed: true, paid: true },
+        });
+        setUser({ ...getUser(), ...data, is_merchant: 1 });
+        toast("已支付 ¥10，升级成功");
+        setTimeout(() => (location.href = "/pages/mine.html"), 700);
+      } catch (e) {
+        toast(e.message);
+        btn.disabled = false;
+        btn.textContent = "同意并支付 ¥10 成为管家";
+      }
+    };
+  </script>
+</body>
+</html>

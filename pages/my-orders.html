@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 我的订单</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/mine.html'">←</button>
+      <h1>我的订单</h1>
+      <span style="width:36px"></span>
+    </header>
+
+    <div class="order-tabs" id="tabs">
+      <button class="order-tab is-active" data-tab="全部">全部</button>
+      <button class="order-tab" data-tab="待付款">待付款</button>
+      <button class="order-tab" data-tab="待收货">待收货</button>
+      <button class="order-tab" data-tab="退款详情">退款详情</button>
+      <button class="order-tab" data-tab="评价">评价</button>
+    </div>
+
+    <div class="post-list" id="list"><div class="empty">加载中...</div></div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    requireLogin();
+    const urlTab = new URLSearchParams(location.search).get("tab");
+    let currentTab = urlTab || "全部";
+    document.querySelectorAll(".order-tab").forEach((el) => {
+      el.classList.toggle("is-active", el.dataset.tab === currentTab);
+    });
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1600);
+    }
+
+    function normalizeStatus(status) {
+      if (status === "待确认") return "待付款";
+      return status;
+    }
+
+    function actionsHtml(o) {
+      const status = normalizeStatus(o.status);
+      if (status === "待付款") {
+        return `
+          <button class="order-action order-action--primary" data-act="pay">去付款</button>
+          <button class="order-action" data-act="refund">申请退款</button>
+        `;
+      }
+      if (status === "待收货") {
+        return `
+          <button class="order-action order-action--primary" data-act="receive">确认收货</button>
+          <button class="order-action" data-act="refund">申请退款</button>
+        `;
+      }
+      if (status === "退款中") {
+        return `<button class="order-action order-action--primary" data-act="refund_done">查看退款进度</button>`;
+      }
+      if (status === "已退款") {
+        return `<span class="muted">退款已完成</span>`;
+      }
+      if (status === "待评价") {
+        return `<button class="order-action order-action--primary" data-act="review">去评价</button>`;
+      }
+      if (status === "已评价") {
+        return `<button class="order-action" data-act="view-review">查看评价</button>`;
+      }
+      return "";
+    }
+
+    function renderOrders(rows) {
+      const list = document.getElementById("list");
+      if (!rows.length) {
+        list.innerHTML = `<div class="empty">该分类暂无订单</div>`;
+        return;
+      }
+      list.innerHTML = rows.map((o) => {
+        const status = normalizeStatus(o.status);
+        return `
+          <div class="card order-card" data-id="${o.id}" style="cursor:pointer">
+            <div class="order-card__main" data-open-detail>
+              ${o.image_url ? `<img src="${o.image_url}" alt="" class="order-card__img">` : ""}
+              <div class="order-card__info">
+                <strong>${o.title}</strong>
+                <div class="muted">${o.merchant_name || ""} · ¥${o.amount}</div>
+                <div class="muted">${formatTime(o.created_at)}</div>
+              </div>
+              <span class="order-status">${status}</span>
+            </div>
+            <div class="order-card__actions">${actionsHtml(o)}</div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function loadOrders() {
+      const list = document.getElementById("list");
+      list.innerHTML = `<div class="empty">加载中...</div>`;
+      try {
+        const rows = await api(`/api/orders?tab=${encodeURIComponent(currentTab)}`);
+        renderOrders(rows);
+      } catch (e) {
+        list.innerHTML = `<div class="empty">${e.message}</div>`;
+      }
+    }
+
+    document.getElementById("tabs").addEventListener("click", (e) => {
+      const btn = e.target.closest(".order-tab");
+      if (!btn) return;
+      currentTab = btn.dataset.tab;
+      document.querySelectorAll(".order-tab").forEach((el) => {
+        el.classList.toggle("is-active", el === btn);
+      });
+      loadOrders();
+    });
+
+    document.getElementById("list").addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-act]");
+      const card = e.target.closest(".order-card");
+      if (!card) return;
+      const id = card.dataset.id;
+
+      // 点卡片主体进详情；点底部按钮仍做原操作
+      if (!btn) {
+        if (e.target.closest("[data-open-detail]") || e.target.closest(".order-card__main")) {
+          location.href = `/pages/order-detail.html?id=${id}`;
+        }
+        return;
+      }
+      const action = btn.dataset.act;
+
+      if (action === "pay") {
+        location.href = `/pages/pay.html?id=${id}`;
+        return;
+      }
+      if (action === "review" || action === "view-review") {
+        location.href = `/pages/review.html?id=${id}`;
+        return;
+      }
+      if (action === "receive" && !confirm("确认已完成上门服务并收货？")) return;
+      if (action === "refund" && !confirm("确认申请退款？")) return;
+      if (action === "refund_done") {
+        toast("退款处理中，稍后将到账");
+      }
+
+      try {
+        await api(`/api/orders/${id}/status`, {
+          method: "POST",
+          body: { action },
+        });
+        const tips = {
+          receive: "已确认收货",
+          refund: "已提交退款",
+          refund_done: "退款已完成",
+        };
+        toast(tips[action] || "操作成功");
+        loadOrders();
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    // 兼容旧状态
+    api("/api/orders?tab=全部").then(() => loadOrders()).catch(() => loadOrders());
+  </script>
+</body>
+</html>

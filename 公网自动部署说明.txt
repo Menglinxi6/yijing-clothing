@@ -1,0 +1,107 @@
+衣境 · 真正公网自动部署（GitHub → Render）
+==========================================
+
+完成后你会得到类似：
+  https://yijing-clothing.onrender.com
+老师、同学用手机打开就能访问。
+以后你每次把代码 push 到 GitHub，网站会自动重新部署。
+
+
+════════════════════════════════════
+第 1 步：免费云数据库（只要做一次）
+════════════════════════════════════
+1. 打开 https://tidbcloud.com 注册登录
+2. 创建 Serverless / 免费集群（区域选靠近新加坡或日本）
+3. 创建数据库名：yijing_clothing
+4. 在连接信息里复制：
+   - Host（主机）
+   - Port（一般 4000）
+   - User（用户名）
+   - Password（密码）
+5. 把 Host 加入「允许访问」/ 公网访问（Allow all 或 0.0.0.0/0，毕业演示可用）
+
+
+════════════════════════════════════
+第 2 步：把代码推到 GitHub（只要做一次）
+════════════════════════════════════
+1. 打开 https://github.com 注册/登录
+2. 右上角 + → New repository
+   - Repository name: yijing-clothing
+   - 选 Public（老师才方便看仓库；不想公开就 Private）
+   - 不要勾选 Add README
+   - Create repository
+3. 复制仓库地址，例如：
+   https://github.com/你的用户名/yijing-clothing.git
+
+4. 在本项目根目录打开 PowerShell，执行（把地址换成你的）：
+
+   git remote add origin https://github.com/你的用户名/yijing-clothing.git
+   git push -u origin main
+
+   若提示登录：用浏览器登录 GitHub，或使用 Personal Access Token 当密码。
+
+
+════════════════════════════════════
+第 3 步：Render 自动部署（核心）
+════════════════════════════════════
+1. 打开 https://render.com ，用 GitHub 账号登录
+2. Dashboard → New → Web Service
+3. 选择仓库 yijing-clothing → Connect
+4. 配置：
+   Name: yijing-clothing
+   Language: Node
+   Branch: main
+   Region: Singapore（推荐）
+   Root Directory: （留空）
+   Build Command:
+     cd server && npm install
+   Start Command:
+     cd server && node init-db.js && node migrate-all.js && node index.js
+   Instance type: Free
+5. 点 Advanced → Add Environment Variable，添加：
+
+   DB_HOST=（TiDB 的 Host）
+   DB_PORT=（TiDB 的 Port，常为 4000）
+   DB_USER=（TiDB 用户名）
+   DB_PASSWORD=（TiDB 密码）
+   DB_NAME=yijing_clothing
+   DB_SSL=true
+   NODE_ENV=production
+
+6. Create Web Service
+7. 等待 Deploy 变成 Live（约 3～8 分钟）
+8. 页面顶部会出现公网地址：
+   https://yijing-clothing-xxxx.onrender.com
+
+把这个地址发给老师即可。
+
+
+════════════════════════════════════
+第 4 步：以后怎么「自动」更新
+════════════════════════════════════
+改完代码后在项目目录执行：
+
+  git add .
+  git commit -m "更新功能"
+  git push
+
+Render 检测到 main 分支有新提交，会自动重新构建部署。
+这就是老师说的「自动部署」。
+
+
+════════════════════════════════════
+注意
+════════════════════════════════════
+- Render 免费版约 15 分钟没人访问会休眠，下次打开可能要等约 1 分钟醒过来
+- 上传的图片在免费实例重启后可能丢失，答辩用已有素材更稳
+- 支付宝收款码图片已随仓库发布；若不想公开，部署前可换成演示图
+- 本机开发仍用「一键启动.bat」+ phpStudy，互不影响
+
+
+════════════════════════════════════
+检查清单（给老师看前）
+════════════════════════════════════
+□ 公网链接能打开登录页
+□ 能用演示账号登录
+□ 首页 / 管家 / 分享 / 消息 / 我的 都能进
+□ 订单支付能弹出收款码

@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 个人信息</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <div class="app-shell" style="padding-bottom:24px">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/mine.html'">←</button>
+      <h1>个人信息</h1>
+      <span style="width:36px"></span>
+    </header>
+
+    <section class="section">
+      <div class="card" style="text-align:center;margin-bottom:12px">
+        <input type="file" id="avatar-input" accept="image/*" hidden />
+        <button type="button" class="avatar avatar--editable" id="avatar" title="点击选择头像">?</button>
+        <div class="muted" id="avatar-tip">点击头像可选择图片</div>
+      </div>
+
+      <div class="card">
+        <div class="field">
+          <label>昵称</label>
+          <input id="nickname" placeholder="怎么称呼你" />
+        </div>
+        <div class="field">
+          <label>个性签名</label>
+          <textarea id="signature" placeholder="写一句你的穿搭态度..."></textarea>
+        </div>
+        <div class="field">
+          <label>身高 (cm)</label>
+          <input type="number" id="height" placeholder="例如 165" />
+        </div>
+        <div class="field">
+          <label>体重 (kg)</label>
+          <input type="number" id="weight" placeholder="例如 52" step="0.1" />
+        </div>
+        <div class="field">
+          <label>年龄</label>
+          <input type="number" id="age" placeholder="例如 22" />
+        </div>
+        <div class="field">
+          <label>身份</label>
+          <div class="option-grid" id="occupation-grid">
+            <div class="option" data-value="学生"><span class="option__mark">✓</span><div class="option__emoji">📚</div><div class="option__label">学生</div></div>
+            <div class="option" data-value="工作"><span class="option__mark">✓</span><div class="option__emoji">💼</div><div class="option__label">工作</div></div>
+            <div class="option" data-value="其他"><span class="option__mark">✓</span><div class="option__emoji">✨</div><div class="option__label">其他</div></div>
+          </div>
+        </div>
+        <button class="btn" id="save">保存资料</button>
+      </div>
+    </section>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    requireLogin();
+    let occupation = "";
+    let currentUser = null;
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1600);
+    }
+
+    function renderAvatar(me) {
+      const el = document.getElementById("avatar");
+      if (me.avatar) {
+        el.innerHTML = `<img src="${me.avatar}" alt="头像" />`;
+        el.classList.add("has-img");
+      } else {
+        el.classList.remove("has-img");
+        el.textContent = (me.nickname || "?").slice(0, 1);
+      }
+    }
+
+    function renderOccupation() {
+      document.querySelectorAll("#occupation-grid .option").forEach((el) => {
+        el.classList.toggle("is-active", el.dataset.value === occupation);
+      });
+    }
+
+    document.getElementById("occupation-grid").addEventListener("click", (e) => {
+      const opt = e.target.closest(".option");
+      if (!opt) return;
+      occupation = opt.dataset.value;
+      renderOccupation();
+    });
+
+    document.getElementById("avatar").onclick = () => {
+      document.getElementById("avatar-input").click();
+    };
+
+    document.getElementById("avatar-input").onchange = async (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      if (!file.type.startsWith("image/")) return toast("请选择图片文件");
+
+      const tip = document.getElementById("avatar-tip");
+      tip.textContent = "上传中...";
+      const fd = new FormData();
+      fd.append("avatar", file);
+      try {
+        const data = await api("/api/profile/avatar", { method: "POST", body: fd });
+        currentUser = data;
+        setUser({ ...getUser(), ...data });
+        renderAvatar(data);
+        tip.textContent = "头像已更新，可继续填写资料";
+        toast("头像已更新");
+      } catch (err) {
+        tip.textContent = "点击头像可选择图片";
+        toast(err.message);
+      }
+    };
+
+    async function load() {
+      const me = await api("/api/me");
+      currentUser = me;
+      renderAvatar(me);
+      document.getElementById("nickname").value = me.nickname || "";
+      document.getElementById("signature").value = me.signature || "";
+      document.getElementById("height").value = me.height || "";
+      document.getElementById("weight").value = me.weight || "";
+      document.getElementById("age").value = me.age || "";
+      occupation = me.occupation || "";
+      renderOccupation();
+    }
+
+    document.getElementById("save").addEventListener("click", async () => {
+      try {
+        const data = await api("/api/profile/update", {
+          method: "POST",
+          body: {
+            nickname: document.getElementById("nickname").value.trim(),
+            signature: document.getElementById("signature").value.trim(),
+            height: document.getElementById("height").value,
+            weight: document.getElementById("weight").value,
+            age: document.getElementById("age").value,
+            occupation,
+          },
+        });
+        setUser({ ...getUser(), ...data });
+        toast("已保存");
+        setTimeout(() => (location.href = "/pages/mine.html"), 500);
+      } catch (e) {
+        toast(e.message);
+      }
+    });
+
+    load().catch((e) => toast(e.message));
+  </script>
+</body>
+</html>

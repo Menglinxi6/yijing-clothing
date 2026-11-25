@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 形象管理</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/home.html'">←</button>
+      <h1>我的衣柜和搭配</h1>
+      <span style="width:36px"></span>
+    </header>
+
+    <section class="section">
+      <div class="card" id="profile-card"><div class="muted">加载档案...</div></div>
+    </section>
+
+    <section class="section" style="margin-top:12px">
+      <div class="card">
+        <h3 style="margin:0 0 12px;font-size:1rem">添加衣物到衣橱</h3>
+        <div class="field">
+          <label>名称</label>
+          <input id="name" placeholder="例如 驼色大衣" />
+        </div>
+        <div class="field">
+          <label>分类</label>
+          <select id="category"></select>
+        </div>
+        <div class="field">
+          <label>颜色 / 季节</label>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <input id="color" placeholder="颜色" />
+            <input id="season" placeholder="季节" />
+          </div>
+        </div>
+        <div class="field">
+          <label>图片（可选）</label>
+          <input type="file" id="image" accept="image/*" hidden />
+          <div class="upload-box upload-box--sm" id="upload-box" role="button" tabindex="0" aria-label="选择图片">
+            <div class="upload-box__plus" id="upload-plus">+</div>
+            <p class="upload-box__tip" id="upload-tip">点击添加图片</p>
+            <div class="upload-box__preview" id="preview" hidden></div>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="btn" id="add-btn">加入衣橱</button>
+          <button class="btn btn--blue" id="butler-btn" type="button">隔夜预约上门管家</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="recommend">—— 我的衣橱 ——</div>
+    <div class="clothes-grid" id="clothes"></div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    requireLogin();
+    const imageInput = document.getElementById("image");
+    const uploadBox = document.getElementById("upload-box");
+    const preview = document.getElementById("preview");
+    const uploadPlus = document.getElementById("upload-plus");
+    const uploadTip = document.getElementById("upload-tip");
+    let objectUrl = null;
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1600);
+    }
+
+    function openPicker() {
+      imageInput.click();
+    }
+
+    uploadBox.addEventListener("click", (e) => {
+      if (e.target.closest("img")) return;
+      openPicker();
+    });
+
+    imageInput.addEventListener("change", () => {
+      const file = imageInput.files[0];
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+        objectUrl = null;
+      }
+      if (!file) {
+        preview.hidden = true;
+        preview.classList.remove("is-show");
+        preview.innerHTML = "";
+        uploadPlus.hidden = false;
+        uploadTip.hidden = false;
+        uploadBox.classList.remove("has-media");
+        return;
+      }
+      objectUrl = URL.createObjectURL(file);
+      uploadPlus.hidden = true;
+      uploadTip.hidden = true;
+      preview.hidden = false;
+      preview.classList.add("is-show");
+      uploadBox.classList.add("has-media");
+      preview.innerHTML = `
+        <img src="${objectUrl}" alt="预览" />
+        <button type="button" class="upload-box__change" id="change-media">重新选择</button>
+      `;
+      document.getElementById("change-media").addEventListener("click", (e) => {
+        e.stopPropagation();
+        openPicker();
+      });
+    });
+
+    async function loadProfile() {
+      const profile = await api("/api/profile");
+      const card = document.getElementById("profile-card");
+      if (!profile) {
+        card.innerHTML = `
+          <h3 style="margin:0 0 8px;font-size:1rem">形象档案</h3>
+          <p class="muted">还没有分析记录，去完成智能方案分析吧</p>
+          <div class="profile-actions">
+            <button class="btn btn--soft" onclick="location.href='/pages/analyze.html'">开始分析</button>
+            <button class="btn btn--blue" onclick="location.href='/pages/analyze.html'">智能方案</button>
+          </div>
+        `;
+        return;
+      }
+      card.innerHTML = `
+        <h3 style="margin:0 0 8px;font-size:1rem">形象档案</h3>
+        <p style="margin:0;line-height:1.8">
+          身高 <strong>${profile.height}cm</strong> · 体重 <strong>${profile.weight}kg</strong><br/>
+          身型 <strong>${profile.body_shape}</strong> · 脸型 <strong>${profile.face_shape}</strong><br/>
+          肤色 <strong>${profile.skin_tone}</strong>
+        </p>
+        <div class="profile-actions">
+          <button class="btn btn--soft" onclick="location.href='/pages/analyze.html'">重新分析</button>
+          <button class="btn btn--blue" onclick="location.href='/pages/analyze.html'">更新方案</button>
+        </div>
+      `;
+    }
+
+    async function loadCategories() {
+      const cats = await api("/api/categories");
+      document.getElementById("category").innerHTML = cats
+        .map((c) => `<option value="${c.id}">${c.name}</option>`)
+        .join("");
+    }
+
+    async function loadClothes() {
+      const list = await api("/api/clothes");
+      const box = document.getElementById("clothes");
+      if (!list.length) {
+        box.innerHTML = `<div class="empty" style="grid-column:1/-1">衣橱还是空的，添加第一件衣服吧</div>`;
+        return;
+      }
+      box.innerHTML = list.map((c) => `
+        <div class="clothes-item">
+          ${c.image ? `<img src="${c.image}" alt="${c.name}" />` : `<div style="height:120px;background:#eee;display:grid;place-items:center;color:#999">暂无图</div>`}
+          <div class="info">
+            <strong>${c.name}</strong>
+            <span>${c.category_name || "未分类"} · ${c.color || "—"} · ${c.season || "—"}</span>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function resetUpload() {
+      imageInput.value = "";
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+        objectUrl = null;
+      }
+      preview.hidden = true;
+      preview.classList.remove("is-show");
+      preview.innerHTML = "";
+      uploadPlus.hidden = false;
+      uploadTip.hidden = false;
+      uploadBox.classList.remove("has-media");
+    }
+
+    document.getElementById("add-btn").addEventListener("click", async () => {
+      const name = document.getElementById("name").value.trim();
+      if (!name) return toast("请填写名称");
+      const fd = new FormData();
+      fd.append("name", name);
+      fd.append("category_id", document.getElementById("category").value);
+      fd.append("color", document.getElementById("color").value.trim());
+      fd.append("season", document.getElementById("season").value.trim());
+      const file = imageInput.files[0];
+      if (file) fd.append("image", file);
+      try {
+        await api("/api/clothes", { method: "POST", body: fd });
+        toast("已加入衣橱");
+        document.getElementById("name").value = "";
+        document.getElementById("color").value = "";
+        document.getElementById("season").value = "";
+        resetUpload();
+        loadClothes();
+      } catch (e) {
+        toast(e.message);
+      }
+    });
+
+    document.getElementById("butler-btn").addEventListener("click", async () => {
+      const remark = prompt("隔夜预约上门管家\n可填写备注（地址/时间偏好）：", "希望明天上门整理衣橱");
+      if (remark === null) return;
+      try {
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        const date = tomorrow.toISOString().slice(0, 10);
+        await api("/api/butler", {
+          method: "POST",
+          body: { appoint_date: date, remark: remark || "隔夜预约上门管家" },
+        });
+        toast("预约已提交，可在 Navicat 查看");
+      } catch (e) {
+        toast(e.message);
+      }
+    });
+
+    Promise.all([loadProfile(), loadCategories(), loadClothes()]).catch((e) => toast(e.message));
+  </script>
+</body>
+</html>

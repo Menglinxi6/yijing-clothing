@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 上门管家</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/share.html'">←</button>
+      <h1>上门预约</h1>
+      <span class="muted">先聊再约</span>
+    </header>
+
+    <div class="section">
+      <p class="muted" style="margin:0 0 10px">请先选择服务分类，再找对应管家沟通价格</p>
+      <div class="merchant-cats" id="cats">
+        <button class="merchant-cat is-active" data-cat="全部">全部</button>
+        <button class="merchant-cat" data-cat="妆造管理">妆造管理</button>
+        <button class="merchant-cat" data-cat="资深形象">资深形象</button>
+        <button class="merchant-cat" data-cat="衣橱管理">衣橱管理</button>
+      </div>
+    </div>
+
+    <div class="merchant-list" id="list"><div class="empty">加载中...</div></div>
+
+    <div id="tabbar"></div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    const user = requireLogin();
+    let currentCat = "全部";
+
+    if (user) {
+      mountBottomNav("butler");
+      loadMerchants();
+    }
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1600);
+    }
+
+    async function loadMerchants() {
+      const box = document.getElementById("list");
+      box.innerHTML = `<div class="empty">加载中...</div>`;
+      try {
+        const list = await api(`/api/merchants?category=${encodeURIComponent(currentCat)}`);
+        if (!list.length) {
+          box.innerHTML = `<div class="empty">该分类暂无管家<br/>可切换其他分类看看</div>`;
+          return;
+        }
+        box.innerHTML = list.map((m) => `
+          <article class="merchant-card" data-id="${m.id}" data-name="${m.name}">
+            <img class="merchant-card__img" data-act="reviews" src="${m.image_url}" alt="${m.name}" title="查看用户评价" />
+            <div class="merchant-card__body">
+              <div class="merchant-card__text">
+                <div class="merchant-card__tags">
+                  <span class="merchant-card__cat">${m.category || "服务"}</span>
+                  <span class="merchant-card__title">${m.title || "上门管家"}</span>
+                </div>
+                <strong class="merchant-card__name" data-act="works" title="查看作品">${m.name}</strong>
+                <p>${m.info || ""}</p>
+              </div>
+              <button class="merchant-card__btn" data-act="consult">立刻预约了解</button>
+            </div>
+          </article>
+        `).join("");
+      } catch (e) {
+        box.innerHTML = `<div class="empty">${e.message}</div>`;
+      }
+    }
+
+    document.getElementById("cats").addEventListener("click", (e) => {
+      const btn = e.target.closest(".merchant-cat");
+      if (!btn) return;
+      currentCat = btn.dataset.cat;
+      document.querySelectorAll(".merchant-cat").forEach((el) => {
+        el.classList.toggle("is-active", el === btn);
+      });
+      loadMerchants();
+    });
+
+    document.getElementById("list").addEventListener("click", async (e) => {
+      const actEl = e.target.closest("[data-act]");
+      if (!actEl) return;
+      const card = actEl.closest(".merchant-card");
+      if (!card) return;
+      const id = Number(card.dataset.id);
+      const name = card.dataset.name;
+      const act = actEl.dataset.act;
+
+      if (act === "reviews") {
+        location.href = `/pages/merchant-reviews.html?id=${id}`;
+        return;
+      }
+      if (act === "works") {
+        location.href = `/pages/merchant-works.html?id=${id}`;
+        return;
+      }
+      if (act !== "consult") return;
+
+      actEl.disabled = true;
+      actEl.textContent = "连接中...";
+      try {
+        const data = await api(`/api/merchants/${id}/consult`, { method: "POST" });
+        location.href =
+          `/pages/chat-room.html?id=${data.conversation_id}` +
+          `&name=${encodeURIComponent(data.merchant_name || name)}` +
+          `&merchant=1`;
+      } catch (err) {
+        toast(err.message);
+        actEl.disabled = false;
+        actEl.textContent = "立刻预约了解";
+      }
+    });
+  </script>
+</body>
+</html>

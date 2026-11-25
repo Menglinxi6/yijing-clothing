@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 管家</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <h1>管家</h1>
+      <div class="topbar__right">
+        <a class="history-btn" href="/pages/butler-book.html">上门预约</a>
+        <a class="icon-btn" href="/pages/publish.html" title="发布">+</a>
+      </div>
+    </header>
+
+    <div class="section" style="padding-bottom:0">
+      <p class="muted" style="margin:0">认证管家发布的内容；点右上角 + 也可分享（按身份进入对应页）</p>
+    </div>
+
+    <div class="post-list" id="list"><div class="empty">加载中...</div></div>
+    <div id="tabbar"></div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    const user = requireLogin();
+    if (user) {
+      mountBottomNav("butler");
+      loadPosts();
+    }
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1600);
+    }
+
+    function renderPost(p) {
+      const isMine = Number(p.user_id) === Number(user.id);
+      return `
+        <article class="post-card" data-id="${p.id}" data-url="${p.media_url}" data-content="${(p.content || "").replace(/"/g, "&quot;")}">
+          <div class="post-card__head">
+            <div class="avatar">${p.avatar ? `<img src="${p.avatar}" alt="">` : (p.nickname || "?").slice(0, 1)}</div>
+            <div class="post-card__head-main">
+              <div>
+                <strong>${p.nickname || "管家"}</strong>
+                <div class="muted">${formatTime(p.created_at)} · 认证管家 · ♥ ${p.like_count || 0}</div>
+              </div>
+              ${isMine ? "" : `
+                <div class="follow-actions">
+                  <button class="follow-btn ${Number(p.followed) ? "is-on" : ""}" data-act="follow" data-uid="${p.user_id}">
+                    ${Number(p.followed) ? "已关注" : "+ 关注"}
+                  </button>
+                  ${Number(p.followed) ? `
+                    <button class="follow-btn follow-btn--chat" data-act="chat" data-uid="${p.user_id}" data-name="${(p.nickname || "").replace(/"/g, "&quot;")}">私聊</button>
+                  ` : ""}
+                </div>
+              `}
+            </div>
+          </div>
+          <div class="post-card__media">
+            ${p.media_type === "video"
+              ? `<video src="${p.media_url}" controls playsinline preload="metadata"></video>`
+              : `<img src="${p.media_url}" alt="管家作品" />`}
+          </div>
+          <div class="post-card__body">
+            <div>${p.content || "管家分享了一套穿搭"}</div>
+            <div class="post-card__actions">
+              <button class="action-btn ${Number(p.liked) ? "is-on" : ""}" data-act="like">
+                <span class="action-ico">${Number(p.liked) ? "❤️" : "🤍"}</span> ${p.like_count || 0}
+              </button>
+              <button class="action-btn ${Number(p.favorited) ? "is-on" : ""}" data-act="favorite">
+                <span class="action-ico star">${Number(p.favorited) ? "⭐" : "☆"}</span> ${p.favorite_count || 0}
+              </button>
+              <button class="action-btn" data-act="share">分享</button>
+              ${commentBlockHtml(p.id, p.comment_count)}
+            </div>
+          </div>
+        </article>
+      `;
+    }
+
+    async function loadPosts() {
+      const box = document.getElementById("list");
+      try {
+        const posts = await api("/api/posts?scope=butler");
+        if (!posts.length) {
+          box.innerHTML = `<div class="empty">暂无管家发布内容<br/>升级为管家后，发布会出现在这里</div>`;
+          return;
+        }
+        box.innerHTML = posts.map(renderPost).join("");
+      } catch (e) {
+        box.innerHTML = `<div class="empty">${e.message}</div>`;
+      }
+    }
+
+    document.getElementById("list").addEventListener("click", async (e) => {
+      try {
+        if (await handlePostCommentAction(e)) return;
+      } catch (err) {
+        return toast(err.message || "评论失败");
+      }
+      const btn = e.target.closest("[data-act]");
+      if (!btn) return;
+      const card = btn.closest(".post-card");
+      const id = card.dataset.id;
+      const act = btn.dataset.act;
+      try {
+        if (act === "like") {
+          await api(`/api/posts/${id}/like`, { method: "POST" });
+          loadPosts();
+        } else if (act === "favorite") {
+          await api(`/api/posts/${id}/favorite`, { method: "POST" });
+          loadPosts();
+        } else if (act === "follow") {
+          const data = await api(`/api/follow/${btn.dataset.uid}`, { method: "POST" });
+          toast(data?.followed ? "已关注，可以私聊了" : "已取消关注");
+          loadPosts();
+        } else if (act === "chat") {
+          const conv = await api("/api/conversations", {
+            method: "POST",
+            body: { peer_id: Number(btn.dataset.uid) },
+          });
+          location.href = `/pages/chat-room.html?id=${conv.id}&name=${encodeURIComponent(btn.dataset.name || "聊天")}`;
+        } else if (act === "share") {
+          const shareUrl = `${location.origin}/pages/share.html#post-${id}`;
+          const text = card.dataset.content || "来自衣境管家的穿搭";
+          if (navigator.share) {
+            await navigator.share({ title: "衣境管家", text, url: shareUrl });
+          } else {
+            await navigator.clipboard.writeText(`${text}\n${shareUrl}`);
+            toast("分享链接已复制");
+          }
+        }
+      } catch (err) {
+        if (err?.name !== "AbortError") toast(err.message || "操作失败");
+      }
+    });
+
+    document.getElementById("list").addEventListener("keydown", async (e) => {
+      if (e.key !== "Enter") return;
+      const input = e.target.closest(".comment-input");
+      if (!input) return;
+      const sendBtn = input.parentElement?.querySelector('[data-act="send-comment"]');
+      if (sendBtn) sendBtn.click();
+    });
+  </script>
+</body>
+</html>

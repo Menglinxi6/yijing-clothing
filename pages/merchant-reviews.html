@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 用户评价</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <div class="app-shell" style="padding-bottom:24px">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" onclick="history.back()">←</button>
+      <h1>用户评价</h1>
+      <span style="width:36px"></span>
+    </header>
+
+    <section class="section" id="head"><div class="muted">加载中...</div></section>
+    <section class="section" id="list" style="margin-top:8px"></section>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    requireLogin();
+    const id = new URLSearchParams(location.search).get("id");
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1600);
+    }
+
+    function stars(n) {
+      const v = Number(n) || 0;
+      return `<span class="review-stars">${"★".repeat(v)}${"☆".repeat(5 - v)}</span>`;
+    }
+
+    async function load() {
+      if (!id) return toast("缺少管家信息");
+      const data = await api(`/api/merchants/${id}/reviews`);
+      const m = data.merchant;
+      const reviews = data.reviews || [];
+
+      document.getElementById("head").innerHTML = `
+        <div class="card merchant-mini">
+          <img src="${m.image_url}" alt="${m.name}" />
+          <div class="merchant-mini__info">
+            <strong>${m.name}</strong>
+            <div class="muted">${m.category || ""} · ${m.title || "上门管家"}</div>
+            <div class="muted" style="margin-top:4px">共 ${reviews.length} 条评价</div>
+          </div>
+          <button class="merchant-mini__chat" id="chat-btn" type="button">私聊</button>
+        </div>
+      `;
+
+      document.getElementById("chat-btn").onclick = async () => {
+        const btn = document.getElementById("chat-btn");
+        btn.disabled = true;
+        btn.textContent = "连接中...";
+        try {
+          const data = await api(`/api/merchants/${id}/consult`, { method: "POST" });
+          location.href =
+            `/pages/chat-room.html?id=${data.conversation_id}` +
+            `&name=${encodeURIComponent(data.merchant_name || m.name)}` +
+            `&merchant=1`;
+        } catch (err) {
+          toast(err.message);
+          btn.disabled = false;
+          btn.textContent = "私聊";
+        }
+      };
+
+      const box = document.getElementById("list");
+      if (!reviews.length) {
+        box.innerHTML = `<div class="card"><div class="empty">暂无评价</div></div>`;
+        return;
+      }
+
+      box.innerHTML = reviews
+        .map((r) => {
+          const imgs = (r.images || [])
+            .map((src) => `<img src="${src}" alt="评价图" />`)
+            .join("");
+          return `
+            <article class="card review-item">
+              <div class="review-item__head">
+                <strong>${r.user_name || "用户"}</strong>
+                ${stars(r.rating)}
+              </div>
+              <p>${r.content || ""}</p>
+              ${imgs ? `<div class="review-item__imgs">${imgs}</div>` : ""}
+              <div class="muted">${formatTime(r.created_at)}</div>
+            </article>
+          `;
+        })
+        .join("");
+    }
+
+    load().catch((e) => toast(e.message));
+  </script>
+</body>
+</html>

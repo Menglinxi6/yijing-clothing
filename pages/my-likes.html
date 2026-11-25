@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 我喜欢的</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/mine.html'">←</button>
+      <h1>我喜欢的</h1>
+      <span style="width:36px"></span>
+    </header>
+    <div class="post-list" id="list"><div class="empty">加载中...</div></div>
+  </div>
+  <script src="/js/common.js"></script>
+  <script>
+    requireLogin();
+    api("/api/posts/liked").then((posts) => {
+      const list = document.getElementById("list");
+      if (!posts.length) {
+        list.innerHTML = `<div class="empty">还没有点赞内容<br/>去首页推荐区点个 ❤️ 吧</div>`;
+        return;
+      }
+      list.innerHTML = posts.map((p) => `
+        <article class="post-card">
+          <div class="post-card__head">
+            <div class="avatar">${(p.nickname || "?").slice(0, 1)}</div>
+            <div><strong>${p.nickname || "用户"}</strong><div class="muted">${formatTime(p.created_at)}</div></div>
+          </div>
+          <div class="post-card__media">
+            ${p.media_type === "video"
+              ? `<video src="${p.media_url}" controls playsinline></video>`
+              : `<img src="${p.media_url}" alt="穿搭" />`}
+          </div>
+          <div class="post-card__body">${p.content || "分享了一套穿搭"}</div>
+        </article>
+      `).join("");
+    }).catch((e) => {
+      document.getElementById("list").innerHTML = `<div class="empty">${e.message}</div>`;
+    });
+  </script>
+</body>
+</html>

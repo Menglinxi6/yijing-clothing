@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 选择收货地址</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="/css/app.css" />
+  <style>
+    .picker-shell { max-width: 480px; margin: 0 auto; min-height: 100vh; background: #f7f4ef; display: flex; flex-direction: column; }
+    .picker-search { padding: 10px 12px; background: #fff; border-bottom: 1px solid #ece7df; }
+    .picker-search input { width: 100%; border: 1px solid #ece7df; border-radius: 12px; padding: 10px 12px; font: inherit; outline: none; }
+    .picker-suggest { list-style: none; margin: 8px 0 0; padding: 0; max-height: 180px; overflow: auto; }
+    .picker-suggest li { padding: 10px 8px; border-bottom: 1px solid #f0ebe3; cursor: pointer; font-size: 0.88rem; }
+    .picker-suggest li:active, .picker-suggest li:hover { background: #fff7ef; }
+    #map { flex: 1; min-height: 360px; }
+    .picker-footer { background: #fff; padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid #ece7df; }
+    .picker-addr { font-size: 0.9rem; margin-bottom: 10px; line-height: 1.5; word-break: break-all; }
+    .picker-tip { font-size: 0.82rem; color: #8a8378; margin: 0 0 10px; line-height: 1.45; }
+    .picker-actions { display: flex; gap: 8px; margin-bottom: 10px; }
+    .picker-actions .btn { flex: 1; padding: 8px 10px; font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <div class="picker-shell">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" id="back">←</button>
+      <h1>选择收货地址</h1>
+      <button class="history-btn" id="cfg-btn" type="button">Key</button>
+    </header>
+
+    <div class="picker-search">
+      <input id="keyword" placeholder="先搜：城市 + 小区/街道，例如 石家庄 万达" autofocus />
+      <ul class="picker-suggest" id="suggest"></ul>
+    </div>
+
+    <div id="map"></div>
+
+    <div class="picker-footer">
+      <p class="picker-tip" id="picker-tip">
+        不要用电脑自动定位（会跑错城市）。请在上方搜索「城市 + 小区」，点搜索结果后确认，这才是真实地址。
+      </p>
+      <div class="picker-actions">
+        <button type="button" class="btn btn--blue" id="confirm">确认使用该地址</button>
+      </div>
+      <div class="picker-addr" id="addr">请先搜索你的真实地址</div>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/js/amap-config.js"></script>
+  <script src="/js/amap.js"></script>
+  <script src="/js/common.js"></script>
+  <script>
+    requireLogin();
+    const params = new URLSearchParams(location.search);
+    const returnTo = params.get("return") || "/pages/pay.html";
+    const orderId = params.get("orderId") || "";
+
+    // 默认中国大致中心，低缩放；不再一进来就跳到错误城市
+    let current = {
+      lng: 104.195397,
+      lat: 35.86166,
+      address: "",
+    };
+    let map, marker;
+    let amapGeocoder = null;
+    let amapPlaceSearch = null;
+    let useAmap = false;
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 2200);
+    }
+
+    function saveAndBack() {
+      if (!current.address) return toast("请先搜索并选择地址");
+      localStorage.setItem(
+        "yijing_picked_address",
+        JSON.stringify({
+          address: current.address,
+          lng: current.lng,
+          lat: current.lat,
+          orderId,
+          ts: Date.now(),
+        })
+      );
+      // 清掉错误的自动定位缓存，避免下次又跳回错城市
+      try {
+        localStorage.removeItem("yijing_last_locate");
+      } catch (_) {}
+      const url = new URL(returnTo, location.origin);
+      if (orderId) url.searchParams.set("id", orderId);
+      url.searchParams.set("picked", "1");
+      location.href = url.pathname + url.search;
+    }
+
+    async function reverseByServer(lng, lat) {
+      const cfg = getAmapConfig();
+      const qs = new URLSearchParams({
+        lng: String(lng),
+        lat: String(lat),
+        coordType: "gcj02",
+      });
+      const webKey = cfg.webKey || cfg.key || "";
+      if (webKey) qs.set("key", webKey);
+      const res = await fetch(`/api/geocode/reverse?${qs}`, {
+        headers: webKey ? { "x-amap-key": webKey } : {},
+      });
+      const data = await res.json();
+      if (data.code !== 0) throw new Error(data.message || "解析失败");
+      return data.data.address;
+    }
+
+    async function updateAddress(lng, lat) {
+      current.lng = Number(lng.toFixed(6));
+      current.lat = Number(lat.toFixed(6));
+      document.getElementById("addr").textContent = "正在解析地址...";
+      try {
+        if (useAmap && amapGeocoder) {
+          current.address = await new Promise((resolve, reject) => {
+            amapGeocoder.getAddress([lng, lat], (status, result) => {
+              if (status === "complete" && result.regeocode) {
+                resolve(result.regeocode.formattedAddress);
+              } else {
+                reject(new Error("高德解析失败"));
+              }
+            });
+          });
+        } else {
+          current.address = await reverseByServer(lng, lat);
+        }
+      } catch (_) {
+        try {
+          current.address = await reverseByServer(lng, lat);
+        } catch (e) {
+          current.address = "";
+          document.getElementById("addr").textContent = e.message || "解析失败，请换个点";
+          return;
+        }
+      }
+      document.getElementById("addr").textContent = current.address;
+    }
+
+    function setMarker(lat, lng, zoom) {
+      if (!marker) {
+        marker = L.marker([lat, lng], { draggable: true }).addTo(map);
+        marker.on("dragend", () => {
+          const p = marker.getLatLng();
+          updateAddress(p.lng, p.lat);
+        });
+      } else {
+        marker.setLatLng([lat, lng]);
+      }
+      map.setView([lat, lng], zoom || Math.max(map.getZoom(), 16));
+      updateAddress(lng, lat);
+    }
+
+    function initLeaflet() {
+      map = L.map("map").setView([current.lat, current.lng], 5);
+      const cfg = getAmapConfig();
+      if (cfg.key) {
+        L.tileLayer(
+          `https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}`,
+          { subdomains: ["1", "2", "3", "4"], maxZoom: 18, attribution: "© 高德" }
+        ).addTo(map);
+      } else {
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          maxZoom: 19,
+          attribution: "© OpenStreetMap",
+        }).addTo(map);
+      }
+
+      map.on("click", (e) => setMarker(e.latlng.lat, e.latlng.lng));
+      // 不再自动 GPS 跳城市——电脑定位经常整城都错
+      toast("请先搜索你的城市和小区");
+      setTimeout(() => document.getElementById("keyword").focus(), 300);
+    }
+
+    async function loadAmapSdk() {
+      const cfg = getAmapConfig();
+      if (!cfg.key) return false;
+      window._AMapSecurityConfig = { securityJsCode: cfg.security || "" };
+      await new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(cfg.key)}&plugin=AMap.Geocoder,AMap.PlaceSearch,AMap.AutoComplete`;
+        s.onload = resolve;
+        s.onerror = reject;
+        document.head.appendChild(s);
+      });
+      amapGeocoder = new AMap.Geocoder({ city: "全国", radius: 1000 });
+      amapPlaceSearch = new AMap.PlaceSearch({ city: "全国", pageSize: 10 });
+      useAmap = true;
+      return true;
+    }
+
+    async function searchByWebService(keyword) {
+      const cfg = getAmapConfig();
+      const webKey = cfg.webKey || "";
+      const qs = new URLSearchParams({ keyword });
+      if (webKey) qs.set("key", webKey);
+      const res = await fetch(`/api/geocode/place?${qs}`, {
+        headers: webKey ? { "x-amap-key": webKey } : {},
+      });
+      const data = await res.json();
+      if (data.code !== 0) return [];
+      return (data.data?.list || []).map((p) => ({
+        lng: p.lng,
+        lat: p.lat,
+        name: p.label || p.name,
+      }));
+    }
+
+    function renderSuggest(list) {
+      const box = document.getElementById("suggest");
+      if (!list.length) {
+        box.innerHTML = `<li>未找到，试试「城市名 + 小区名」</li>`;
+        return;
+      }
+      box.innerHTML = list
+        .map((p) => {
+          const name = String(p.name).replace(/"/g, "&quot;");
+          return `<li data-lng="${p.lng}" data-lat="${p.lat}" data-name="${name}">${p.name}</li>`;
+        })
+        .join("");
+    }
+
+    function searchPlaces(keyword) {
+      const box = document.getElementById("suggest");
+      if (!keyword.trim()) {
+        box.innerHTML = "";
+        return;
+      }
+      if (useAmap && amapPlaceSearch) {
+        amapPlaceSearch.search(keyword, async (status, result) => {
+          if (status === "complete" && result.poiList?.pois?.length) {
+            renderSuggest(
+              result.poiList.pois.map((p) => ({
+                lng: p.location.lng,
+                lat: p.location.lat,
+                name: `${p.name}（${p.address || p.district || ""}）`,
+              }))
+            );
+            return;
+          }
+          // JS 搜索失败时用 Web 服务兜底（可跨城）
+          try {
+            renderSuggest(await searchByWebService(keyword));
+          } catch (_) {
+            box.innerHTML = `<li>未找到相关地点</li>`;
+          }
+        });
+        return;
+      }
+      searchByWebService(keyword)
+        .then(renderSuggest)
+        .catch(() => {
+          box.innerHTML = `<li>搜索失败，请检查网络或 Key</li>`;
+        });
+    }
+
+    let searchTimer = null;
+    document.getElementById("keyword").addEventListener("input", (e) => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => searchPlaces(e.target.value), 350);
+    });
+
+    document.getElementById("suggest").addEventListener("click", (e) => {
+      const li = e.target.closest("li[data-lng]");
+      if (!li) return;
+      document.getElementById("suggest").innerHTML = "";
+      document.getElementById("keyword").value = li.dataset.name || "";
+      setMarker(Number(li.dataset.lat), Number(li.dataset.lng), 17);
+      toast("已选中，可拖动图钉微调后确认");
+    });
+
+    document.getElementById("confirm").onclick = saveAndBack;
+    document.getElementById("back").onclick = () => history.back();
+
+    document.getElementById("cfg-btn").onclick = () => {
+      const cfg = getAmapConfig();
+      const jsKey = prompt(
+        "① 请输入【Web端(JS API)】的 Key（地图选点/搜索用）",
+        cfg.key || ""
+      );
+      if (jsKey === null) return;
+      const webKey = prompt(
+        "② 请输入【Web服务】的 Key（地址解析用）\n没有可先留空，稍后再配",
+        cfg.webKey || ""
+      );
+      if (webKey === null) return;
+      const security = prompt("③ 请输入 JS API 的安全密钥 securityJsCode（可空）", cfg.security || "");
+      if (security === null) return;
+      setAmapConfig({ jsKey, webKey, security });
+      toast("已保存，正在刷新");
+      setTimeout(() => location.reload(), 500);
+    };
+
+    (async () => {
+      try {
+        await loadAmapSdk();
+      } catch (_) {
+        useAmap = false;
+      }
+      initLeaflet();
+    })();
+  </script>
+</body>
+</html>

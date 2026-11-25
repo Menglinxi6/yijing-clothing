@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 聊天室</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <header class="topbar" style="max-width:480px;margin:0 auto">
+    <button class="icon-btn icon-btn--ghost" id="back-btn">←</button>
+    <h1 id="title">聊天</h1>
+    <span style="width:36px"></span>
+  </header>
+
+  <div class="chat-room">
+    <div class="consult-bar" id="consult-bar" hidden>
+      <div class="consult-bar__text">先沟通需求与价格，谈妥后再下单付款</div>
+      <button type="button" class="consult-bar__btn" id="order-btn">谈妥了，去下单</button>
+    </div>
+    <div class="chat-messages" id="messages"></div>
+    <div class="chat-input">
+      <input id="input" placeholder="聊聊需求、档期或价格..." />
+      <button id="send">发送</button>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    const user = requireLogin();
+    const params = new URLSearchParams(location.search);
+    const convId = params.get("id");
+    document.getElementById("title").textContent = params.get("name") || "聊天";
+    document.getElementById("back-btn").onclick = () => {
+      location.href = "/pages/chat.html";
+    };
+
+    let convInfo = null;
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1600);
+    }
+
+    async function loadConv() {
+      convInfo = await api(`/api/conversations/${convId}`);
+      const bar = document.getElementById("consult-bar");
+      // 对方是认证管家 → 可预约下单；对方是普通人 → 纯聊天
+      const isButler = Boolean(
+        convInfo.is_butler_chat && convInfo.merchant && convInfo.merchant.id
+      );
+      if (isButler) {
+        bar.hidden = false;
+        bar.removeAttribute("hidden");
+      } else {
+        bar.hidden = true;
+        bar.setAttribute("hidden", "");
+      }
+      document.getElementById("input").placeholder = isButler
+        ? "聊聊需求、档期或价格..."
+        : "输入消息...";
+      if (isButler && convInfo.merchant.name) {
+        document.getElementById("title").textContent = convInfo.merchant.name;
+      } else if (convInfo.peer?.nickname) {
+        document.getElementById("title").textContent = convInfo.peer.nickname;
+      }
+    }
+
+    async function loadMessages() {
+      const list = await api(`/api/conversations/${convId}/messages`);
+      const box = document.getElementById("messages");
+      box.innerHTML = list.map((m) => {
+        const mine = Number(m.sender_id) === Number(user.id);
+        const readText = mine
+          ? (Number(m.is_read) ? `<span class="msg-read is-read">已读</span>` : `<span class="msg-read">未读</span>`)
+          : "";
+        return `
+          <div class="bubble ${mine ? "is-me" : ""}">
+            ${m.content}
+            <div class="bubble__meta">
+              <span>${formatTime(m.created_at)}</span>
+              ${readText}
+            </div>
+          </div>
+        `;
+      }).join("") || `<div class="empty">打个招呼吧</div>`;
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function send() {
+      const input = document.getElementById("input");
+      const content = input.value.trim();
+      if (!content) return;
+      await api(`/api/conversations/${convId}/messages`, {
+        method: "POST",
+        body: { content },
+      });
+      input.value = "";
+      await loadMessages();
+    }
+
+    document.getElementById("send").onclick = send;
+    document.getElementById("input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") send();
+    });
+
+    document.getElementById("order-btn").onclick = async () => {
+      if (!convInfo?.merchant) {
+        toast("当前不是管家咨询会话");
+        return;
+      }
+      const priceText = prompt("请输入双方谈妥的价格（元）：", "129");
+      if (priceText === null) return;
+      const amount = Number(priceText);
+      if (!amount || amount <= 0) return toast("请输入有效价格");
+
+      try {
+        const order = await api("/api/orders", {
+          method: "POST",
+          body: {
+            merchant_id: convInfo.merchant.id,
+            title: `预约${convInfo.merchant.name}·上门管家`,
+            amount,
+          },
+        });
+        await api(`/api/conversations/${convId}/messages`, {
+          method: "POST",
+          body: { content: `好的，我们按 ¥${amount.toFixed(2)} 下单，我先去填写上门信息并付款。` },
+        });
+        location.href = `/pages/pay.html?id=${order.id}`;
+      } catch (e) {
+        toast(e.message);
+      }
+    };
+
+    loadConv()
+      .then(loadMessages)
+      .then(() => typeof refreshUnreadBadge === "function" && refreshUnreadBadge())
+      .catch((e) => toast(e.message));
+    setInterval(() => {
+      loadMessages().then(() => typeof refreshUnreadBadge === "function" && refreshUnreadBadge());
+    }, 3000);
+  </script>
+</body>
+</html>

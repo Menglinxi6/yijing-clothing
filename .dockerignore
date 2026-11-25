@@ -1,0 +1,7 @@
+server/node_modules
+**/node_modules
+.git
+.cursor
+**/*.md
+uploads/*
+!uploads/.gitkeep

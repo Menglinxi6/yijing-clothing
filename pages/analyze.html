@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 智能方案分析</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <div class="app-shell" style="padding-bottom:24px">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/home.html'">←</button>
+      <h1>智能方案分析</h1>
+      <button class="history-btn" id="history-btn" type="button" hidden>历史记录</button>
+    </header>
+
+    <section class="section">
+      <div class="card" id="step-box"></div>
+    </section>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    requireLogin();
+
+    const state = {
+      step: 1,
+      height: "",
+      weight: "",
+      body_shape: "",
+      face_shape: "",
+      skin_tone: "",
+      result: null,
+      history: [],
+    };
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1600);
+    }
+
+    function optionGroup(name, items, current) {
+      return `<div class="option-grid" data-group="${name}">
+        ${items.map((it) => `
+          <div class="option ${current === it.value ? "is-active" : ""}" data-value="${it.value}">
+            <span class="option__mark">✓</span>
+            <div class="option__emoji">${it.emoji}</div>
+            <div class="option__label">${it.value}</div>
+          </div>
+        `).join("")}
+      </div>`;
+    }
+
+    function renderResult(r, extraActionsHtml = "") {
+      return `
+        <p class="muted">BMI ${r.bmi} · ${r.body.shape} · ${r.face.shape} · ${r.skin.tone}</p>
+        <div class="result-block" style="margin-top:16px">
+          <h3>01 身型建议 · 推荐服饰</h3>
+          <div class="tag-list">${(r.body.recommend || []).map((t) => `<span class="tag">${t}</span>`).join("")}</div>
+          <h3 style="margin-top:12px">谨慎选择</h3>
+          <div class="tag-list">${(r.body.avoid || []).map((t) => `<span class="tag tag--warn">${t}</span>`).join("")}</div>
+          <p class="muted" style="margin-top:8px">${r.body.tip || ""}</p>
+        </div>
+        <div class="result-block">
+          <h3>02 脸型建议 · 适合发型</h3>
+          <div class="tag-list">${(r.face.hairstyles || []).map((t) => `<span class="tag">${t}</span>`).join("")}</div>
+        </div>
+        <div class="result-block">
+          <h3>03 肤色建议 · 适合色系</h3>
+          <div class="tag-list">${(r.skin.colors || []).map((t) => `<span class="tag tag--color">${t}</span>`).join("")}</div>
+          <p class="muted" style="margin-top:8px">${r.skin.palette || ""}</p>
+        </div>
+        ${extraActionsHtml}
+      `;
+    }
+
+    function render() {
+      const box = document.getElementById("step-box");
+      if (state.step === "history") {
+        box.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+            <h2 class="step-title" style="margin:0">历史记录</h2>
+            <button class="btn btn--ghost" style="width:auto;padding:8px 12px" id="back-flow">继续分析</button>
+          </div>
+          ${state.history.length
+            ? state.history.map((h, idx) => `
+                <div class="history-item" data-idx="${idx}">
+                  <div class="history-item__head">
+                    <strong>${formatTime(h.created_at)}</strong>
+                    <span class="muted">${h.height}cm / ${h.weight}kg</span>
+                  </div>
+                  <div class="muted">${h.body_shape} · ${h.face_shape} · ${h.skin_tone}</div>
+                  <button class="btn btn--ghost" style="margin-top:8px" data-view="${idx}">查看方案</button>
+                </div>
+              `).join("")
+            : `<div class="empty">暂无历史记录</div>`}
+        `;
+        document.getElementById("back-flow").onclick = () => {
+          state.step = 1;
+          render();
+        };
+        box.querySelectorAll("[data-view]").forEach((btn) => {
+          btn.onclick = () => {
+            const item = state.history[Number(btn.dataset.view)];
+            if (!item?.result) return toast("该记录无结果");
+            state.result = item.result;
+            state.step = 5;
+            render();
+          };
+        });
+        return;
+      }
+
+      if (state.step === 1) {
+        box.innerHTML = `
+          <h2 class="step-title">01 身高体重</h2>
+          <p class="muted">先填写基础身体数据，便于更准确匹配</p>
+          <div class="field" style="margin-top:14px">
+            <label>身高 (cm)</label>
+            <input type="number" id="height" value="${state.height}" placeholder="例如 165" min="100" max="230" />
+          </div>
+          <div class="field">
+            <label>体重 (kg)</label>
+            <input type="number" id="weight" value="${state.weight}" placeholder="例如 52" min="30" max="200" step="0.1" />
+          </div>
+          <button class="btn" id="next">下一步</button>
+          ${state.history.length ? `<button class="btn btn--ghost" style="margin-top:8px" id="open-history">查看历史记录</button>` : ""}
+        `;
+        document.getElementById("next").onclick = () => {
+          state.height = document.getElementById("height").value;
+          state.weight = document.getElementById("weight").value;
+          if (!state.height || !state.weight) return toast("请填写身高和体重");
+          state.step = 2;
+          render();
+        };
+        const openHistory = document.getElementById("open-history");
+        if (openHistory) openHistory.onclick = () => { state.step = "history"; render(); };
+      } else if (state.step === 2) {
+        box.innerHTML = `
+          <h2 class="step-title">02 身型选择</h2>
+          <p class="muted">选择最接近的身型</p>
+          <div style="margin:14px 0">${optionGroup("body_shape", [
+            { value: "直筒形", emoji: "▮" },
+            { value: "梨形", emoji: "▼" },
+            { value: "沙漏形", emoji: "⏳" },
+          ], state.body_shape)}</div>
+          <button class="btn" id="next">下一步</button>
+          <button class="btn btn--ghost" style="margin-top:8px" id="prev">上一步</button>
+        `;
+        bindOptions("body_shape");
+        document.getElementById("next").onclick = () => {
+          if (!state.body_shape) return toast("请选择身型");
+          state.step = 3;
+          render();
+        };
+        document.getElementById("prev").onclick = () => { state.step = 1; render(); };
+      } else if (state.step === 3) {
+        box.innerHTML = `
+          <h2 class="step-title">03 脸型选择</h2>
+          <p class="muted">圆脸 / 鹅蛋脸 / 瓜子脸</p>
+          <div style="margin:14px 0">${optionGroup("face_shape", [
+            { value: "圆脸", emoji: "◯" },
+            { value: "鹅蛋脸", emoji: "⬭" },
+            { value: "瓜子脸", emoji: "▽" },
+          ], state.face_shape)}</div>
+          <button class="btn" id="next">下一步</button>
+          <button class="btn btn--ghost" style="margin-top:8px" id="prev">上一步</button>
+        `;
+        bindOptions("face_shape");
+        document.getElementById("next").onclick = () => {
+          if (!state.face_shape) return toast("请选择脸型");
+          state.step = 4;
+          render();
+        };
+        document.getElementById("prev").onclick = () => { state.step = 2; render(); };
+      } else if (state.step === 4) {
+        box.innerHTML = `
+          <h2 class="step-title">04 肤色选择</h2>
+          <p class="muted">用于匹配适合的衣服色系</p>
+          <div style="margin:14px 0">${optionGroup("skin_tone", [
+            { value: "白皙", emoji: "🤍" },
+            { value: "自然红润", emoji: "🌸" },
+            { value: "偏黄", emoji: "🌾" },
+          ], state.skin_tone)}</div>
+          <button class="btn" id="next">AI 智能匹配</button>
+          <button class="btn btn--ghost" style="margin-top:8px" id="prev">上一步</button>
+        `;
+        bindOptions("skin_tone");
+        document.getElementById("next").onclick = submitAnalyze;
+        document.getElementById("prev").onclick = () => { state.step = 3; render(); };
+      } else {
+        const r = state.result;
+        box.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px">
+            <h2 class="step-title" style="margin:0">AI 匹配结果</h2>
+            <button class="btn" style="width:auto;padding:8px 12px;border-radius:999px" id="retest">重新测试</button>
+          </div>
+          ${renderResult(r, `
+            <button class="btn btn--green" onclick="location.href='/pages/home.html'">返回首页</button>
+            ${state.history.length ? `<button class="btn btn--ghost" style="margin-top:8px" id="open-history">历史记录</button>` : ""}
+          `)}
+        `;
+        document.getElementById("retest").onclick = () => {
+          state.step = 1;
+          state.result = null;
+          render();
+        };
+        const openHistory = document.getElementById("open-history");
+        if (openHistory) openHistory.onclick = () => { state.step = "history"; render(); };
+      }
+    }
+
+    function bindOptions(key) {
+      document.querySelector(`[data-group="${key}"]`).addEventListener("click", (e) => {
+        const opt = e.target.closest(".option");
+        if (!opt) return;
+        state[key] = opt.dataset.value;
+        render();
+      });
+    }
+
+    async function submitAnalyze() {
+      if (!state.skin_tone) return toast("请选择肤色");
+      const btn = document.getElementById("next");
+      btn.disabled = true;
+      btn.textContent = "AI 分析中...";
+      try {
+        const result = await api("/api/analyze", {
+          method: "POST",
+          body: {
+            height: Number(state.height),
+            weight: Number(state.weight),
+            body_shape: state.body_shape,
+            face_shape: state.face_shape,
+            skin_tone: state.skin_tone,
+          },
+        });
+        state.result = result;
+        state.step = 5;
+        await loadHistory();
+        render();
+      } catch (e) {
+        toast(e.message);
+        btn.disabled = false;
+        btn.textContent = "AI 智能匹配";
+      }
+    }
+
+    async function loadHistory() {
+      try {
+        state.history = await api("/api/analyze/history");
+        const btn = document.getElementById("history-btn");
+        if (state.history.length) {
+          btn.hidden = false;
+        } else {
+          btn.hidden = true;
+        }
+      } catch (_) {
+        state.history = [];
+      }
+    }
+
+    document.getElementById("history-btn").onclick = () => {
+      state.step = "history";
+      render();
+    };
+
+    loadHistory().finally(render);
+  </script>
+</body>
+</html>

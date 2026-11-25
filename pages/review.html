@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 评价订单</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <div class="app-shell" style="padding-bottom:24px">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/my-orders.html?tab=评价'">←</button>
+      <h1>评价服务</h1>
+      <span style="width:36px"></span>
+    </header>
+
+    <section class="section">
+      <div class="card" id="order-detail"><div class="muted">加载订单详情...</div></div>
+    </section>
+
+    <section class="section" style="margin-top:12px">
+      <div class="card">
+        <div class="field">
+          <label>服务评分</label>
+          <div class="star-row" id="stars">
+            <button type="button" class="star" data-v="1">★</button>
+            <button type="button" class="star" data-v="2">★</button>
+            <button type="button" class="star" data-v="3">★</button>
+            <button type="button" class="star" data-v="4">★</button>
+            <button type="button" class="star" data-v="5">★</button>
+          </div>
+          <p class="muted" id="star-tip">请选择星级（1-5 星）</p>
+        </div>
+
+        <div class="field">
+          <label>评价内容</label>
+          <textarea id="content" placeholder="说说这次上门服务怎么样，例如专业度、准时、搭配建议等"></textarea>
+        </div>
+
+        <div class="field">
+          <label>上传图片（最多 6 张）</label>
+          <input type="file" id="images" accept="image/*" multiple hidden />
+          <div class="review-upload" id="upload-area">
+            <div class="review-upload__add" id="add-btn">+</div>
+          </div>
+        </div>
+
+        <button class="btn" id="submit">提交评价</button>
+      </div>
+    </section>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    requireLogin();
+    const orderId = new URLSearchParams(location.search).get("id");
+    let rating = 0;
+    let files = [];
+    const starLabels = ["", "很差", "一般", "还行", "满意", "非常好"];
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1600);
+    }
+
+    function renderStars() {
+      document.querySelectorAll(".star").forEach((el) => {
+        const v = Number(el.dataset.v);
+        el.classList.toggle("is-on", v <= rating);
+      });
+      document.getElementById("star-tip").textContent = rating
+        ? `${rating} 星 · ${starLabels[rating]}`
+        : "请选择星级（1-5 星）";
+    }
+
+    function renderPreviews() {
+      const area = document.getElementById("upload-area");
+      const addBtn = `<div class="review-upload__add" id="add-btn">+</div>`;
+      const imgs = files
+        .map(
+          (f, i) => `
+          <div class="review-upload__item">
+            <img src="${URL.createObjectURL(f)}" alt="评价图" />
+            <button type="button" class="review-upload__del" data-i="${i}">×</button>
+          </div>`
+        )
+        .join("");
+      area.innerHTML = imgs + (files.length < 6 ? addBtn : "");
+    }
+
+    document.getElementById("stars").addEventListener("click", (e) => {
+      const star = e.target.closest(".star");
+      if (!star) return;
+      rating = Number(star.dataset.v);
+      renderStars();
+    });
+
+    document.getElementById("upload-area").addEventListener("click", (e) => {
+      if (e.target.closest("#add-btn")) {
+        document.getElementById("images").click();
+        return;
+      }
+      const del = e.target.closest(".review-upload__del");
+      if (del) {
+        files.splice(Number(del.dataset.i), 1);
+        renderPreviews();
+      }
+    });
+
+    document.getElementById("images").addEventListener("change", (e) => {
+      const picked = Array.from(e.target.files || []);
+      files = files.concat(picked).slice(0, 6);
+      e.target.value = "";
+      renderPreviews();
+    });
+
+    function parseImages(raw) {
+      if (!raw) return [];
+      if (Array.isArray(raw)) return raw;
+      try {
+        const v = JSON.parse(raw);
+        return Array.isArray(v) ? v : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    async function loadOrder() {
+      const o = await api(`/api/orders/${orderId}`);
+      if (o.status === "已评价") {
+        const imgs = parseImages(o.review_images);
+        const imgHtml = imgs.length
+          ? `<div class="review-upload" style="margin-top:10px">${imgs
+              .map((src) => `<div class="review-upload__item"><img src="${src}" alt="评价图"></div>`)
+              .join("")}</div>`
+          : "";
+        document.getElementById("order-detail").innerHTML = `
+          <h3 style="margin:0 0 12px;font-size:1rem">评价详情</h3>
+          <div class="order-card__main">
+            ${o.image_url ? `<img src="${o.image_url}" class="order-card__img" alt="">` : ""}
+            <div class="order-card__info">
+              <strong>${o.title}</strong>
+              <div class="muted">${o.merchant_name || ""} · ¥${Number(o.amount).toFixed(2)}</div>
+              <div class="muted">已评价 · ${"★".repeat(o.rating || 0)}${"☆".repeat(5 - (o.rating || 0))}</div>
+            </div>
+          </div>
+          <p style="margin:12px 0 0;line-height:1.6">${o.review_content || ""}</p>
+          ${imgHtml}
+          <div class="muted" style="margin-top:8px">${formatTime(o.reviewed_at)}</div>
+        `;
+        document.querySelector(".section:nth-of-type(2)").innerHTML =
+          `<div class="card"><button class="btn btn--ghost" onclick="location.href='/pages/my-orders.html?tab=评价'">返回订单</button></div>`;
+        return o;
+      }
+      if (o.status !== "待评价") {
+        toast("当前订单不可评价");
+        setTimeout(() => (location.href = "/pages/my-orders.html"), 800);
+        return o;
+      }
+
+      const dateLine = o.service_date
+        ? `${String(o.service_date).slice(0, 10)} ${o.time_start || ""}-${o.time_end || ""}`
+        : "未填写上门时间";
+      document.getElementById("order-detail").innerHTML = `
+        <h3 style="margin:0 0 12px;font-size:1rem">订单详情</h3>
+        <div class="order-card__main">
+          ${o.image_url ? `<img src="${o.image_url}" class="order-card__img" alt="">` : ""}
+          <div class="order-card__info">
+            <strong>${o.title}</strong>
+            <div class="muted">${o.merchant_name || "上门管家"} · ¥${Number(o.amount).toFixed(2)}</div>
+            <div class="muted">状态：待评价</div>
+          </div>
+        </div>
+        <div class="review-detail-list">
+          <div><span>上门地址</span><strong>${o.address || "—"}</strong></div>
+          <div><span>上门时间</span><strong>${dateLine}</strong></div>
+          <div><span>备注</span><strong>${o.remark || "无"}</strong></div>
+          <div><span>下单时间</span><strong>${formatTime(o.created_at)}</strong></div>
+        </div>
+      `;
+      return o;
+    }
+
+    document.getElementById("submit").onclick = async () => {
+      const content = document.getElementById("content").value.trim();
+      if (!rating) return toast("请先选择星级");
+      if (!content) return toast("请填写评价内容");
+
+      const fd = new FormData();
+      fd.append("rating", String(rating));
+      fd.append("content", content);
+      files.forEach((f) => fd.append("images", f));
+
+      const btn = document.getElementById("submit");
+      btn.disabled = true;
+      btn.textContent = "提交中...";
+      try {
+        await api(`/api/orders/${orderId}/review`, { method: "POST", body: fd });
+        toast("评价成功，谢谢反馈");
+        setTimeout(() => (location.href = "/pages/my-orders.html?tab=评价"), 600);
+      } catch (e) {
+        toast(e.message);
+        btn.disabled = false;
+        btn.textContent = "提交评价";
+      }
+    };
+
+    if (!orderId) {
+      toast("缺少订单");
+    } else {
+      loadOrder().catch((e) => toast(e.message));
+      renderStars();
+      renderPreviews();
+    }
+  </script>
+</body>
+</html>

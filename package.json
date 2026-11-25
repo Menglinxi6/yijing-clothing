@@ -1,0 +1,15 @@
+{
+  "name": "yijing-clothing",
+  "version": "1.0.0",
+  "private": true,
+  "description": "衣境服装管理系统",
+  "scripts": {
+    "install:server": "npm install --prefix server",
+    "setup": "npm run install:server && npm run setup --prefix server",
+    "start": "npm start --prefix server",
+    "deploy:prepare": "npm run install:server"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

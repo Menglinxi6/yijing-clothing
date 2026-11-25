@@ -1,0 +1,1998 @@
+const path = require("path");
+const fs = require("fs");
+const express = require("express");
+const cors = require("cors");
+const multer = require("multer");
+const pool = require("./db");
+
+const app = express();
+const PORT = Number(process.env.PORT || 3000);
+const ROOT = path.join(__dirname, "..");
+const UPLOAD_DIR = path.join(ROOT, "uploads");
+
+if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+app.use(cors());
+app.use(express.json({ limit: "10mb" }));
+app.use(express.urlencoded({ extended: true }));
+app.use("/uploads", express.static(UPLOAD_DIR));
+app.use("/assets", express.static(path.join(ROOT, "assets")));
+app.use("/css", express.static(path.join(ROOT, "css")));
+app.use("/js", express.static(path.join(ROOT, "js")));
+app.use("/pages", express.static(path.join(ROOT, "pages")));
+app.use(express.static(ROOT));
+
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname) || ".bin";
+    cb(null, `${Date.now()}_${Math.random().toString(36).slice(2, 8)}${ext}`);
+  },
+});
+const upload = multer({
+  storage,
+  limits: { fileSize: 80 * 1024 * 1024 },
+});
+
+function ok(res, data = null, message = "success") {
+  res.json({ code: 0, message, data });
+}
+function fail(res, message = "error", code = 1) {
+  res.status(400).json({ code, message, data: null });
+}
+
+async function getUser(req) {
+  const userId = Number(req.headers["x-user-id"] || req.query.userId || 0);
+  if (!userId) return null;
+  const [rows] = await pool.query(
+    "SELECT id, nickname, account, avatar, is_merchant, is_admin, created_at FROM users WHERE id=? AND status=1",
+    [userId]
+  );
+  return rows[0] || null;
+}
+
+function requireAdmin(user) {
+  return Boolean(user && Number(user.is_admin) === 1);
+}
+
+/* ---------- 认证 ---------- */
+app.post("/api/auth/register", async (req, res) => {
+  try {
+    const { nickname, account, password } = req.body;
+    if (!nickname || !account || !password) return fail(res, "请填写完整信息");
+    if (String(password).length < 6) return fail(res, "密码至少6位");
+
+    const [exist] = await pool.query("SELECT id FROM users WHERE account=?", [account]);
+    if (exist.length) return fail(res, "该账号已注册");
+
+    const [result] = await pool.query(
+      "INSERT INTO users (nickname, account, password) VALUES (?, ?, ?)",
+      [nickname.trim(), account.trim(), String(password)]
+    );
+    const user = {
+      id: result.insertId,
+      nickname: nickname.trim(),
+      account: account.trim(),
+      avatar: null,
+    };
+    ok(res, user, "注册成功");
+  } catch (e) {
+    console.error(e);
+    fail(res, "注册失败");
+  }
+});
+
+app.post("/api/auth/login", async (req, res) => {
+  try {
+    const { account, password } = req.body;
+    if (!account || !password) return fail(res, "请输入账号和密码");
+    const [rows] = await pool.query(
+      "SELECT id, nickname, account, avatar, is_merchant, is_admin FROM users WHERE account=? AND password=? AND status=1",
+      [account.trim(), String(password)]
+    );
+    if (!rows.length) return fail(res, "账号或密码错误");
+    ok(res, rows[0], "登录成功");
+  } catch (e) {
+    console.error(e);
+    fail(res, "登录失败");
+  }
+});
+
+app.get("/api/me", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "未登录", 401);
+    const [rows] = await pool.query(
+      `SELECT u.id, u.nickname, u.account, u.avatar, u.signature, u.location, u.is_merchant, u.is_admin,
+              p.height, p.weight, p.age, p.occupation, p.body_shape, p.face_shape, p.skin_tone
+       FROM users u
+       LEFT JOIN user_profiles p ON p.user_id = u.id
+       WHERE u.id = ?`,
+      [user.id]
+    );
+    ok(res, rows[0] || user);
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取用户失败");
+  }
+});
+
+app.post("/api/profile/update", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const {
+      nickname,
+      signature,
+      location,
+      height,
+      weight,
+      age,
+      occupation,
+    } = req.body || {};
+
+    if (nickname != null || signature != null || location != null) {
+      await pool.query(
+        `UPDATE users SET
+          nickname = COALESCE(?, nickname),
+          signature = COALESCE(?, signature),
+          location = COALESCE(?, location)
+         WHERE id = ?`,
+        [
+          nickname != null ? String(nickname).trim() : null,
+          signature != null ? String(signature).trim() : null,
+          location != null ? String(location).trim() : null,
+          user.id,
+        ]
+      );
+    }
+
+    await pool.query(
+      `INSERT INTO user_profiles (user_id, height, weight, age, occupation)
+       VALUES (?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         height = COALESCE(VALUES(height), height),
+         weight = COALESCE(VALUES(weight), weight),
+         age = COALESCE(VALUES(age), age),
+         occupation = COALESCE(VALUES(occupation), occupation)`,
+      [
+        user.id,
+        height != null && height !== "" ? Number(height) : null,
+        weight != null && weight !== "" ? Number(weight) : null,
+        age != null && age !== "" ? Number(age) : null,
+        occupation || null,
+      ]
+    );
+
+    const [rows] = await pool.query(
+      `SELECT u.id, u.nickname, u.account, u.avatar, u.signature, u.location, u.is_merchant,
+              p.height, p.weight, p.age, p.occupation
+       FROM users u
+       LEFT JOIN user_profiles p ON p.user_id = u.id
+       WHERE u.id = ?`,
+      [user.id]
+    );
+    ok(res, rows[0], "保存成功");
+  } catch (e) {
+    console.error(e);
+    fail(res, "保存失败");
+  }
+});
+
+// 点击头像选择并上传
+app.post("/api/profile/avatar", upload.single("avatar"), async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!req.file) return fail(res, "请选择图片");
+    const avatar = `/uploads/${req.file.filename}`;
+    await pool.query("UPDATE users SET avatar=? WHERE id=?", [avatar, user.id]);
+    const [rows] = await pool.query(
+      `SELECT u.id, u.nickname, u.account, u.avatar, u.signature, u.location, u.is_merchant,
+              p.height, p.weight, p.age, p.occupation
+       FROM users u
+       LEFT JOIN user_profiles p ON p.user_id = u.id
+       WHERE u.id = ?`,
+      [user.id]
+    );
+    ok(res, rows[0], "头像已更新");
+  } catch (e) {
+    console.error(e);
+    fail(res, "头像上传失败");
+  }
+});
+
+const UPGRADE_FEE = 10;
+const ORDER_COMMISSION = 5;
+
+app.post("/api/merchant/upgrade", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (Number(user.is_merchant) === 1) return fail(res, "你已经是管家了");
+
+    const category = String(req.body?.category || "").trim();
+    const title = String(req.body?.title || "").trim();
+    const info = String(req.body?.info || "").trim();
+    const agreed = Boolean(req.body?.agreed);
+    const paid = Boolean(req.body?.paid);
+    const allowed = ["妆造管理", "资深形象", "衣橱管理"];
+    if (!allowed.includes(category)) return fail(res, "请选择管家类型");
+    if (!title) return fail(res, "请填写职称称呼");
+    if (!info || info.length < 6) return fail(res, "请填写主要负责内容");
+    if (!agreed) return fail(res, "请先阅读并同意《管家须知》");
+    if (!paid) return fail(res, "请先支付升级费用 ¥10");
+
+    await pool.query("UPDATE users SET is_merchant=1 WHERE id=?", [user.id]);
+
+    const name = user.nickname || "新管家";
+    const [exist] = await pool.query(
+      "SELECT id FROM merchants WHERE user_id=? LIMIT 1",
+      [user.id]
+    );
+    if (exist.length) {
+      await pool.query(
+        `UPDATE merchants
+         SET name=?, title=?, category=?, info=?, status=1
+         WHERE id=?`,
+        [name, title, category, info, exist[0].id]
+      );
+    } else {
+      await pool.query(
+        `INSERT INTO merchants (user_id, name, title, category, info, image_url, sort, status)
+         VALUES (?, ?, ?, ?, ?, '/assets/merchants/butler1.jpg', 99, 1)`,
+        [user.id, name, title, category, info]
+      );
+    }
+
+    // 升级费：无论何种管家类型均为 10 元
+    await pool.query(
+      `INSERT INTO platform_fees (user_id, order_id, fee_type, amount, remark)
+       VALUES (?, NULL, 'upgrade', ?, ?)`,
+      [user.id, UPGRADE_FEE, `升级为管家（${category}）缴纳平台费`]
+    );
+
+    const [rows] = await pool.query(
+      `SELECT u.id, u.nickname, u.account, u.avatar, u.signature, u.location, u.is_merchant
+       FROM users u WHERE u.id=?`,
+      [user.id]
+    );
+    ok(res, rows[0] || { is_merchant: 1 }, "已支付 ¥10 并升级为管家");
+  } catch (e) {
+    console.error(e);
+    fail(res, "升级失败");
+  }
+});
+
+app.get("/api/merchants", async (req, res) => {
+  try {
+    const category = String(req.query.category || "全部");
+    let sql = "SELECT * FROM merchants WHERE status=1";
+    const params = [];
+    if (category && category !== "全部") {
+      sql += " AND category=?";
+      params.push(category);
+    }
+    sql += " ORDER BY sort ASC, id ASC";
+    const [rows] = await pool.query(sql, params);
+    ok(res, rows);
+  } catch (e) {
+    fail(res, "获取管家失败");
+  }
+});
+
+app.get("/api/merchants/:id", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const [rows] = await pool.query("SELECT * FROM merchants WHERE id=? AND status=1", [id]);
+    if (!rows.length) return fail(res, "管家不存在");
+    ok(res, rows[0]);
+  } catch (e) {
+    fail(res, "获取管家失败");
+  }
+});
+
+function parseJsonArray(raw) {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw;
+  try {
+    const v = typeof raw === "string" ? JSON.parse(raw) : raw;
+    return Array.isArray(v) ? v : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+// 点击管家图片：查看不同用户评价（真实订单评价 + 展示评价）
+app.get("/api/merchants/:id/reviews", async (req, res) => {
+  try {
+    const merchantId = Number(req.params.id);
+    const [merchants] = await pool.query(
+      "SELECT * FROM merchants WHERE id=? AND status=1",
+      [merchantId]
+    );
+    if (!merchants.length) return fail(res, "管家不存在");
+
+    const [orderReviews] = await pool.query(
+      `SELECT o.id, o.rating, o.review_content AS content, o.review_images AS images,
+              o.reviewed_at AS created_at, COALESCE(u.nickname, '用户') AS user_name, 'order' AS source
+       FROM orders o
+       LEFT JOIN users u ON u.id = o.user_id
+       WHERE o.merchant_id=? AND o.status='已评价' AND o.rating IS NOT NULL
+       ORDER BY o.reviewed_at DESC, o.id DESC`,
+      [merchantId]
+    );
+
+    const [showcase] = await pool.query(
+      `SELECT id, rating, content, images, created_at, user_name, 'showcase' AS source
+       FROM merchant_reviews
+       WHERE merchant_id=?
+       ORDER BY created_at DESC, id DESC`,
+      [merchantId]
+    );
+
+    const list = [...orderReviews, ...showcase].map((r) => ({
+      ...r,
+      images: parseJsonArray(r.images),
+    }));
+
+    ok(res, { merchant: merchants[0], reviews: list });
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取评价失败");
+  }
+});
+
+// 点击管家名字：查看作品集
+app.get("/api/merchants/:id/works", async (req, res) => {
+  try {
+    const merchantId = Number(req.params.id);
+    const [merchants] = await pool.query(
+      "SELECT * FROM merchants WHERE id=? AND status=1",
+      [merchantId]
+    );
+    if (!merchants.length) return fail(res, "管家不存在");
+
+    const [works] = await pool.query(
+      `SELECT * FROM merchant_works
+       WHERE merchant_id=?
+       ORDER BY sort ASC, id ASC`,
+      [merchantId]
+    );
+    ok(res, { merchant: merchants[0], works });
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取作品失败");
+  }
+});
+
+app.get("/api/merchant-categories", async (_req, res) => {
+  try {
+    ok(res, ["全部", "妆造管理", "资深形象", "衣橱管理"]);
+  } catch (e) {
+    fail(res, "获取分类失败");
+  }
+});
+
+// 立刻预约了解：先进入聊天沟通，不直接下单
+app.post("/api/merchants/:id/consult", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const merchantId = Number(req.params.id);
+    const [merchants] = await pool.query(
+      "SELECT * FROM merchants WHERE id=? AND status=1",
+      [merchantId]
+    );
+    if (!merchants.length) return fail(res, "管家不存在");
+    const merchant = merchants[0];
+    if (!merchant.user_id) return fail(res, "该管家暂未开通咨询");
+
+    const peerId = merchant.user_id;
+    if (peerId === user.id) return fail(res, "不能咨询自己");
+
+    const a = Math.min(user.id, peerId);
+    const b = Math.max(user.id, peerId);
+    let convId;
+    const [exist] = await pool.query(
+      "SELECT id FROM conversations WHERE user_a=? AND user_b=?",
+      [a, b]
+    );
+    if (exist.length) {
+      convId = exist[0].id;
+      await pool.query("UPDATE conversations SET merchant_id=? WHERE id=?", [
+        merchantId,
+        convId,
+      ]);
+    } else {
+      const [result] = await pool.query(
+        "INSERT INTO conversations (user_a, user_b, merchant_id) VALUES (?, ?, ?)",
+        [a, b, merchantId]
+      );
+      convId = result.insertId;
+    }
+
+    const [msgCount] = await pool.query(
+      "SELECT COUNT(*) AS c FROM messages WHERE conversation_id=?",
+      [convId]
+    );
+    if (Number(msgCount[0].c) === 0) {
+      await pool.query(
+        "INSERT INTO messages (conversation_id, sender_id, content, is_read) VALUES (?, ?, ?, 0)",
+        [
+          convId,
+          user.id,
+          `你好，我对「${merchant.name}·${merchant.title || "上门管家"}」服务感兴趣，想先了解一下。`,
+        ]
+      );
+      await pool.query(
+        "INSERT INTO messages (conversation_id, sender_id, content, is_read) VALUES (?, ?, ?, 0)",
+        [
+          convId,
+          peerId,
+          `你好，我是${merchant.name}（${merchant.title || "上门管家"}）。可以先聊聊你的需求和档期～参考价一般在 ¥99-199，具体可按服务内容沟通，谈妥价格后再下单付款。`,
+        ]
+      );
+      await pool.query("UPDATE conversations SET updated_at=NOW() WHERE id=?", [convId]);
+    }
+
+    ok(res, {
+      conversation_id: convId,
+      merchant_id: merchantId,
+      merchant_name: merchant.name,
+      peer_id: peerId,
+    });
+  } catch (e) {
+    console.error(e);
+    fail(res, "发起咨询失败");
+  }
+});
+
+app.get("/api/orders", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const tab = String(req.query.tab || "全部");
+    let where = "o.user_id=?";
+    const params = [user.id];
+    if (tab === "待付款") {
+      where += " AND o.status IN ('待付款','待确认')";
+    } else if (tab === "待收货") {
+      where += " AND o.status='待收货'";
+    } else if (tab === "退款详情") {
+      where += " AND o.status IN ('退款中','已退款')";
+    } else if (tab === "评价") {
+      where += " AND o.status IN ('待评价','已评价')";
+    }
+    const [rows] = await pool.query(
+      `SELECT o.*, m.name AS merchant_name, m.image_url
+       FROM orders o
+       LEFT JOIN merchants m ON m.id = o.merchant_id
+       WHERE ${where}
+       ORDER BY o.id DESC`,
+      params
+    );
+    ok(res, rows);
+  } catch (e) {
+    fail(res, "获取订单失败");
+  }
+});
+
+// 管家查看客户订单（仅认证管家）
+app.get("/api/orders/clients", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!Number(user.is_merchant)) return fail(res, "仅管家可查看客户订单", 403);
+
+    const [merchants] = await pool.query(
+      "SELECT id, name FROM merchants WHERE user_id=? AND status=1 LIMIT 1",
+      [user.id]
+    );
+    if (!merchants.length) return ok(res, []);
+
+    const merchantId = merchants[0].id;
+    const tab = String(req.query.tab || "全部");
+    let where = "o.merchant_id=?";
+    const params = [merchantId];
+    if (tab === "待付款") {
+      where += " AND o.status IN ('待付款','待确认')";
+    } else if (tab === "待收货") {
+      where += " AND o.status='待收货'";
+    } else if (tab === "退款详情") {
+      where += " AND o.status IN ('退款中','已退款')";
+    } else if (tab === "评价") {
+      where += " AND o.status IN ('待评价','已评价')";
+    }
+
+    const [rows] = await pool.query(
+      `SELECT o.*, u.nickname AS customer_name, u.account AS customer_account,
+              m.name AS merchant_name, m.image_url
+       FROM orders o
+       JOIN users u ON u.id = o.user_id
+       LEFT JOIN merchants m ON m.id = o.merchant_id
+       WHERE ${where}
+       ORDER BY o.id DESC`,
+      params
+    );
+    ok(res, rows);
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取客户订单失败");
+  }
+});
+
+app.post("/api/orders", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const { merchant_id, title, amount } = req.body || {};
+    if (!merchant_id) return fail(res, "请选择管家");
+    const [m] = await pool.query("SELECT * FROM merchants WHERE id=?", [merchant_id]);
+    if (!m.length) return fail(res, "管家不存在");
+    const [result] = await pool.query(
+      `INSERT INTO orders (user_id, merchant_id, title, amount, status)
+       VALUES (?, ?, ?, ?, '待付款')`,
+      [
+        user.id,
+        merchant_id,
+        title || `预约${m[0].name}·上门管家`,
+        amount != null ? amount : 99,
+      ]
+    );
+    ok(res, { id: result.insertId }, "预约成功，请尽快付款");
+  } catch (e) {
+    fail(res, "预约失败");
+  }
+});
+
+app.get("/api/orders/:id", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const orderId = Number(req.params.id);
+    const [rows] = await pool.query(
+      `SELECT o.*, m.name AS merchant_name, m.image_url, m.title AS merchant_title
+       FROM orders o
+       LEFT JOIN merchants m ON m.id = o.merchant_id
+       WHERE o.id=? AND o.user_id=?`,
+      [orderId, user.id]
+    );
+    if (!rows.length) return fail(res, "订单不存在");
+    ok(res, rows[0]);
+  } catch (e) {
+    fail(res, "获取订单失败");
+  }
+});
+
+app.post("/api/orders/:id/status", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const orderId = Number(req.params.id);
+    const action = String(req.body?.action || "");
+    const [rows] = await pool.query("SELECT * FROM orders WHERE id=? AND user_id=?", [
+      orderId,
+      user.id,
+    ]);
+    if (!rows.length) return fail(res, "订单不存在");
+    const order = rows[0];
+    let nextStatus = order.status;
+    let message = "状态已更新";
+
+    if (action === "pay") {
+      if (!["待付款", "待确认"].includes(order.status)) return fail(res, "当前状态不可付款");
+      const {
+        address,
+        remark,
+        service_date,
+        time_start,
+        time_end,
+        lng,
+        lat,
+      } = req.body || {};
+      if (!address) return fail(res, "请填写上门地址");
+      if (!service_date) return fail(res, "请选择上门日期");
+      if (!time_start || !time_end) return fail(res, "请选择上门时段");
+      await pool.query(
+        `UPDATE orders SET address=?, remark=?, service_date=?, time_start=?, time_end=?, lng=?, lat=?
+         WHERE id=?`,
+        [
+          address,
+          remark || "",
+          service_date,
+          time_start,
+          time_end,
+          lng || null,
+          lat || null,
+          orderId,
+        ]
+      );
+      nextStatus = "待收货";
+      message = "付款成功，等待上门服务";
+    } else if (action === "receive") {
+      if (order.status !== "待收货") return fail(res, "当前状态不可确认收货");
+      nextStatus = "待评价";
+      message = "已确认收货，欢迎评价";
+      // 订单成功：平台从该单抽成 5 元（记在管家名下）
+      try {
+        const [mrows] = await pool.query(
+          "SELECT user_id FROM merchants WHERE id=? LIMIT 1",
+          [order.merchant_id]
+        );
+        const merchantUserId = mrows[0]?.user_id || null;
+        if (merchantUserId) {
+          const [dup] = await pool.query(
+            "SELECT id FROM platform_fees WHERE order_id=? AND fee_type='commission' LIMIT 1",
+            [orderId]
+          );
+          if (!dup.length) {
+            await pool.query(
+              `INSERT INTO platform_fees (user_id, order_id, fee_type, amount, remark)
+               VALUES (?, ?, 'commission', ?, ?)`,
+              [
+                merchantUserId,
+                orderId,
+                ORDER_COMMISSION,
+                `订单#${orderId}成功，平台抽成`,
+              ]
+            );
+          }
+        }
+      } catch (feeErr) {
+        console.error("commission fee", feeErr);
+      }
+    } else if (action === "refund") {
+      if (!["待付款", "待确认", "待收货"].includes(order.status)) {
+        return fail(res, "当前状态不可申请退款");
+      }
+      nextStatus = "退款中";
+      message = "已提交退款申请";
+    } else if (action === "refund_done") {
+      if (order.status !== "退款中") return fail(res, "当前不是退款中");
+      nextStatus = "已退款";
+      message = "退款已完成";
+    } else if (action === "review") {
+      return fail(res, "请前往评价页提交评价");
+    } else {
+      return fail(res, "未知操作");
+    }
+
+    await pool.query("UPDATE orders SET status=? WHERE id=?", [nextStatus, orderId]);
+    ok(res, { id: orderId, status: nextStatus }, message);
+  } catch (e) {
+    fail(res, "更新订单失败");
+  }
+});
+
+app.post("/api/orders/:id/review", upload.array("images", 6), async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const orderId = Number(req.params.id);
+    const rating = Number(req.body.rating || 0);
+    const content = String(req.body.content || "").trim();
+
+    if (!rating || rating < 1 || rating > 5) return fail(res, "请选择 1-5 星评价");
+    if (!content) return fail(res, "请填写评价内容");
+
+    const [rows] = await pool.query("SELECT * FROM orders WHERE id=? AND user_id=?", [
+      orderId,
+      user.id,
+    ]);
+    if (!rows.length) return fail(res, "订单不存在");
+    if (rows[0].status !== "待评价") return fail(res, "当前订单不可评价");
+
+    const images = (req.files || []).map((f) => `/uploads/${f.filename}`);
+    await pool.query(
+      `UPDATE orders
+       SET status='已评价', rating=?, review_content=?, review_images=?, reviewed_at=NOW()
+       WHERE id=?`,
+      [rating, content, JSON.stringify(images), orderId]
+    );
+    ok(
+      res,
+      { id: orderId, status: "已评价", rating, review_content: content, review_images: images },
+      "评价成功"
+    );
+  } catch (e) {
+    console.error(e);
+    fail(res, "评价失败");
+  }
+});
+
+
+app.get("/api/posts/mine", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const [rows] = await pool.query(
+      `SELECT p.*, u.nickname FROM posts p
+       JOIN users u ON u.id=p.user_id
+       WHERE p.user_id=?
+       ORDER BY p.created_at DESC`,
+      [user.id]
+    );
+    ok(res, rows);
+  } catch (e) {
+    fail(res, "获取我的穿搭失败");
+  }
+});
+
+app.get("/api/posts/liked", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const [rows] = await pool.query(
+      `SELECT p.*, u.nickname,
+        1 AS liked,
+        EXISTS(SELECT 1 FROM post_favorites pf WHERE pf.post_id=p.id AND pf.user_id=?) AS favorited
+       FROM post_likes pl
+       JOIN posts p ON p.id=pl.post_id
+       JOIN users u ON u.id=p.user_id
+       WHERE pl.user_id=?
+       ORDER BY pl.id DESC`,
+      [user.id, user.id]
+    );
+    ok(res, rows);
+  } catch (e) {
+    fail(res, "获取喜欢失败");
+  }
+});
+
+/* ---------- 首页轮播 ---------- */
+app.get("/api/banners", async (_req, res) => {
+  try {
+    const [rows] = await pool.query(
+      "SELECT id, title, subtitle, image_url, sort FROM banners WHERE status=1 ORDER BY sort ASC, id ASC"
+    );
+    ok(res, rows);
+  } catch (e) {
+    fail(res, "获取轮播失败");
+  }
+});
+
+// 逆地理编码：坐标 -> 真实地址
+function deltaWgsGcj(lng, lat) {
+  const PI = Math.PI;
+  const a = 6378245.0;
+  const ee = 0.00669342162296594323;
+  const transformLat = (x, y) => {
+    let ret =
+      -100 + 2 * x + 3 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
+    ret += ((20 * Math.sin(6 * x * PI) + 20 * Math.sin(2 * x * PI)) * 2) / 3;
+    ret += ((20 * Math.sin(y * PI) + 40 * Math.sin((y / 3) * PI)) * 2) / 3;
+    ret += ((160 * Math.sin((y / 12) * PI) + 320 * Math.sin((y * PI) / 30)) * 2) / 3;
+    return ret;
+  };
+  const transformLng = (x, y) => {
+    let ret =
+      300 + x + 2 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
+    ret += ((20 * Math.sin(6 * x * PI) + 20 * Math.sin(2 * x * PI)) * 2) / 3;
+    ret += ((20 * Math.sin(x * PI) + 40 * Math.sin((x / 3) * PI)) * 2) / 3;
+    ret += ((150 * Math.sin((x / 12) * PI) + 300 * Math.sin((x / 30) * PI)) * 2) / 3;
+    return ret;
+  };
+  let dLat = transformLat(lng - 105.0, lat - 35.0);
+  let dLng = transformLng(lng - 105.0, lat - 35.0);
+  const radLat = (lat / 180.0) * PI;
+  let magic = Math.sin(radLat);
+  magic = 1 - ee * magic * magic;
+  const sqrtMagic = Math.sqrt(magic);
+  dLat = (dLat * 180.0) / (((a * (1 - ee)) / (magic * sqrtMagic)) * PI);
+  dLng = (dLng * 180.0) / ((a / sqrtMagic) * Math.cos(radLat) * PI);
+  return { dLng, dLat };
+}
+
+function wgs84ToGcj02Server(lng, lat) {
+  const out =
+    lng < 72.004 || lng > 137.8347 || lat < 0.8293 || lat > 55.8271;
+  if (out) return { lng, lat };
+  const { dLng, dLat } = deltaWgsGcj(lng, lat);
+  return {
+    lng: Number((lng + dLng).toFixed(6)),
+    lat: Number((lat + dLat).toFixed(6)),
+  };
+}
+
+function gcj02ToWgs84Server(lng, lat) {
+  const out =
+    lng < 72.004 || lng > 137.8347 || lat < 0.8293 || lat > 55.8271;
+  if (out) return { lng, lat };
+  const { dLng, dLat } = deltaWgsGcj(lng, lat);
+  return {
+    lng: Number((lng - dLng).toFixed(6)),
+    lat: Number((lat - dLat).toFixed(6)),
+  };
+}
+
+function cleanCnAddress(text) {
+  return String(text || "")
+    .replace(/中华人民共和国/g, "")
+    .replace(/中国/g, "")
+    .replace(/\s+/g, "")
+    .replace(/,{2,}/g, "")
+    .trim();
+}
+
+function uniqAddressParts(parts) {
+  const cleaned = parts
+    .map((x) => cleanCnAddress(x))
+    .filter((x) => x && x.length > 1 && !/共和国|行政区划/.test(x));
+  const out = [];
+  for (const p of cleaned) {
+    if (out.some((o) => o.includes(p) || p.includes(o))) {
+      // 保留更具体（更长）的那段
+      const i = out.findIndex((o) => o.includes(p) || p.includes(o));
+      if (i >= 0 && p.length > out[i].length) out[i] = p;
+      continue;
+    }
+    out.push(p);
+  }
+  return out;
+}
+
+app.get("/api/geocode/reverse", async (req, res) => {
+  try {
+    const lng = Number(req.query.lng);
+    const lat = Number(req.query.lat);
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+      return fail(res, "坐标无效");
+    }
+
+    const clientKey = String(req.query.key || req.headers["x-amap-key"] || "").trim();
+    const amapKey = clientKey || process.env.AMAP_KEY || process.env.AMAP_WEB_KEY || "";
+    const coordType = String(req.query.coordType || "wgs84").toLowerCase();
+    const isGcj = coordType === "gcj02" || coordType === "gcj";
+    const gcj = isGcj ? { lng, lat } : wgs84ToGcj02Server(lng, lat);
+    const wgs = isGcj ? gcj02ToWgs84Server(lng, lat) : { lng, lat };
+
+    // 1) 高德（有 Key 时优先，国内最准；必须用 GCJ-02）
+    if (amapKey) {
+      try {
+        const amapUrl =
+          `https://restapi.amap.com/v3/geocode/regeo?key=${encodeURIComponent(amapKey)}` +
+          `&location=${gcj.lng},${gcj.lat}&extensions=all&radius=500&roadlevel=0`;
+        const amapRes = await fetch(amapUrl);
+        const amapData = await amapRes.json();
+        if (String(amapData.status) === "1" && amapData.regeocode) {
+          const regeo = amapData.regeocode;
+          const addr = regeo.formatted_address;
+          let text = Array.isArray(addr) ? addr.join("") : String(addr || "");
+          const poi = regeo.pois?.[0];
+          if (poi?.name) {
+            const base = cleanCnAddress(text);
+            text = `${base}${poi.name}`;
+          }
+          text = cleanCnAddress(text);
+          if (text) {
+            return ok(res, {
+              address: text,
+              source: "amap",
+              lng: gcj.lng,
+              lat: gcj.lat,
+            });
+          }
+        }
+      } catch (_) {}
+    }
+
+    // 2) BigDataCloud（WGS84；无高德 Key 时的粗定位，精度有限）
+    try {
+      const bdcUrl =
+        `https://api.bigdatacloud.net/data/reverse-geocode-client` +
+        `?latitude=${wgs.lat}&longitude=${wgs.lng}&localityLanguage=zh`;
+      const bdcRes = await fetch(bdcUrl);
+      if (bdcRes.ok) {
+        const bdc = await bdcRes.json();
+        const admin = Array.isArray(bdc.localityInfo?.administrative)
+          ? bdc.localityInfo.administrative
+              .slice()
+              .sort((a, b) => (a.adminLevel || 0) - (b.adminLevel || 0))
+              .map((x) => x.name)
+              .filter(Boolean)
+          : [];
+        const parts = uniqAddressParts([
+          bdc.principalSubdivision,
+          bdc.city,
+          bdc.locality,
+          bdc.localityInfo?.informative?.[0]?.name,
+          ...admin,
+        ]);
+        const address = parts.join("");
+        if (address) {
+          return ok(res, {
+            address,
+            source: "bigdatacloud",
+            rough: true,
+            lng: wgs.lng,
+            lat: wgs.lat,
+          });
+        }
+      }
+    } catch (_) {}
+
+    // 3) OpenStreetMap 再兜底（WGS84）
+    try {
+      const osmUrl =
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2` +
+        `&lat=${wgs.lat}&lon=${wgs.lng}&zoom=18&addressdetails=1&accept-language=zh-CN`;
+      const osmRes = await fetch(osmUrl, {
+        headers: {
+          "User-Agent": "YijingClothingApp/1.0 (graduation-project)",
+          Accept: "application/json",
+        },
+      });
+      if (osmRes.ok) {
+        const osmData = await osmRes.json();
+        const a = osmData.address || {};
+        const parts = [
+          a.state,
+          a.city || a.town || a.county,
+          a.suburb || a.district || a.city_district,
+          a.neighbourhood || a.village,
+          a.road || a.pedestrian,
+          a.house_number,
+        ].filter(Boolean);
+        const address = cleanCnAddress(parts.join("") || osmData.display_name || "");
+        if (address) {
+          return ok(res, { address, source: "osm", lng: wgs.lng, lat: wgs.lat });
+        }
+      }
+    } catch (_) {}
+
+    fail(res, "暂时无法解析地址，请用「地图选点」或手动填写");
+  } catch (e) {
+    console.error(e);
+    fail(res, "地址解析失败，请手动填写");
+  }
+});
+
+// 地点搜索（代理高德，避免浏览器跨域；用于地图选点跨城搜索）
+app.get("/api/geocode/place", async (req, res) => {
+  try {
+    const keyword = String(req.query.keyword || "").trim();
+    if (!keyword) return fail(res, "请输入搜索词");
+
+    const clientKey = String(req.query.key || req.headers["x-amap-key"] || "").trim();
+    const amapKey =
+      clientKey ||
+      process.env.AMAP_KEY ||
+      process.env.AMAP_WEB_KEY ||
+      "43088168a61b9414266a10324dbdf95e";
+
+    const city = String(req.query.city || "全国").trim() || "全国";
+    const amapUrl =
+      `https://restapi.amap.com/v3/place/text?key=${encodeURIComponent(amapKey)}` +
+      `&keywords=${encodeURIComponent(keyword)}&city=${encodeURIComponent(city)}` +
+      `&offset=10&page=1&extensions=base`;
+    const amapRes = await fetch(amapUrl);
+    const amapData = await amapRes.json();
+    if (String(amapData.status) !== "1") {
+      return fail(res, amapData.info || "搜索失败，请换关键词");
+    }
+    const list = (amapData.pois || [])
+      .map((p) => {
+        const [lng, lat] = String(p.location || "")
+          .split(",")
+          .map(Number);
+        if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+        return {
+          name: p.name,
+          address: p.address || "",
+          city: p.cityname || "",
+          district: p.adname || "",
+          lng,
+          lat,
+          label: `${p.name}（${p.cityname || ""}${p.adname || ""}${p.address || ""}）`,
+        };
+      })
+      .filter(Boolean);
+    return ok(res, { list });
+  } catch (e) {
+    console.error(e);
+    fail(res, "搜索失败");
+  }
+});
+
+
+/* ---------- 智能方案分析 ---------- */
+app.post("/api/analyze", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+
+    const { height, weight, body_shape, face_shape, skin_tone } = req.body;
+    if (!height || !weight || !body_shape || !face_shape || !skin_tone) {
+      return fail(res, "请完整填写分析信息");
+    }
+
+    const [[body]] = await pool.query(
+      "SELECT recommend, avoid, extra FROM style_rules WHERE rule_type='body' AND rule_key=?",
+      [body_shape]
+    );
+    const [[face]] = await pool.query(
+      "SELECT recommend, avoid, extra FROM style_rules WHERE rule_type='face' AND rule_key=?",
+      [face_shape]
+    );
+    const [[skin]] = await pool.query(
+      "SELECT recommend, avoid, extra FROM style_rules WHERE rule_type='skin' AND rule_key=?",
+      [skin_tone]
+    );
+
+    const result = {
+      body: {
+        shape: body_shape,
+        recommend: (body?.recommend || "").split(",").filter(Boolean),
+        avoid: (body?.avoid || "").split(",").filter(Boolean),
+        tip: body?.extra || "",
+      },
+      face: {
+        shape: face_shape,
+        hairstyles: (face?.extra || face?.recommend || "").split(",").filter(Boolean),
+        avoid: (face?.avoid || "").split(",").filter(Boolean),
+      },
+      skin: {
+        tone: skin_tone,
+        colors: (skin?.recommend || "").split(",").filter(Boolean),
+        avoid: (skin?.avoid || "").split(",").filter(Boolean),
+        palette: skin?.extra || "",
+      },
+      bmi: Number((weight / ((height / 100) ** 2)).toFixed(1)),
+    };
+
+    await pool.query(
+      `INSERT INTO user_profiles (user_id, height, weight, body_shape, face_shape, skin_tone)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE height=VALUES(height), weight=VALUES(weight),
+       body_shape=VALUES(body_shape), face_shape=VALUES(face_shape), skin_tone=VALUES(skin_tone)`,
+      [user.id, height, weight, body_shape, face_shape, skin_tone]
+    );
+
+    await pool.query(
+      `INSERT INTO analysis_records (user_id, height, weight, body_shape, face_shape, skin_tone, result_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [user.id, height, weight, body_shape, face_shape, skin_tone, JSON.stringify(result)]
+    );
+
+    ok(res, result, "分析完成");
+  } catch (e) {
+    console.error(e);
+    fail(res, "分析失败");
+  }
+});
+
+app.get("/api/analyze/history", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const [rows] = await pool.query(
+      `SELECT id, height, weight, body_shape, face_shape, skin_tone, result_json, created_at
+       FROM analysis_records
+       WHERE user_id=?
+       ORDER BY id DESC
+       LIMIT 30`,
+      [user.id]
+    );
+    const list = rows.map((row) => {
+      let result = null;
+      try {
+        result = typeof row.result_json === "string" ? JSON.parse(row.result_json) : row.result_json;
+      } catch (_) {}
+      return {
+        id: row.id,
+        height: row.height,
+        weight: row.weight,
+        body_shape: row.body_shape,
+        face_shape: row.face_shape,
+        skin_tone: row.skin_tone,
+        created_at: row.created_at,
+        result,
+      };
+    });
+    ok(res, list);
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取历史记录失败");
+  }
+});
+
+app.get("/api/profile", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const [rows] = await pool.query("SELECT * FROM user_profiles WHERE user_id=?", [user.id]);
+    ok(res, rows[0] || null);
+  } catch (e) {
+    fail(res, "获取形象档案失败");
+  }
+});
+
+/* ---------- 穿搭分享 ---------- */
+app.get("/api/posts", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    const userId = user?.id || 0;
+    // scope: share=普通用户发布 | butler=已升级管家发布 | recommend=赞数多的管家推荐
+    const scope = String(req.query.scope || "all");
+    let where = "1=1";
+    let order = "p.created_at DESC";
+    let limit = 100;
+
+    if (scope === "share") {
+      where = "IFNULL(u.is_merchant,0)=0";
+    } else if (scope === "butler") {
+      where = "IFNULL(u.is_merchant,0)=1";
+    } else if (scope === "recommend") {
+      where = "IFNULL(u.is_merchant,0)=1";
+      order = "p.like_count DESC, p.created_at DESC";
+      limit = 30;
+    }
+
+    const [rows] = await pool.query(
+      `SELECT p.*, u.nickname, u.avatar, u.is_merchant,
+        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id=p.id AND pl.user_id=?) AS liked,
+        EXISTS(SELECT 1 FROM post_favorites pf WHERE pf.post_id=p.id AND pf.user_id=?) AS favorited,
+        EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=p.user_id) AS followed,
+        (SELECT COUNT(*) FROM post_comments pc WHERE pc.post_id=p.id) AS comment_count
+       FROM posts p
+       JOIN users u ON u.id=p.user_id
+       WHERE ${where}
+       ORDER BY ${order}
+       LIMIT ${limit}`,
+      [userId, userId, userId]
+    );
+    ok(res, rows);
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取分享失败");
+  }
+});
+
+app.post("/api/follow/:id", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const targetId = Number(req.params.id);
+    if (!targetId || targetId === user.id) return fail(res, "不能关注自己");
+
+    const [exist] = await pool.query(
+      "SELECT id FROM follows WHERE follower_id=? AND following_id=?",
+      [user.id, targetId]
+    );
+    if (exist.length) {
+      await pool.query("DELETE FROM follows WHERE follower_id=? AND following_id=?", [
+        user.id,
+        targetId,
+      ]);
+      return ok(res, { followed: false }, "已取消关注");
+    }
+    await pool.query("INSERT INTO follows (follower_id, following_id) VALUES (?, ?)", [
+      user.id,
+      targetId,
+    ]);
+    ok(res, { followed: true }, "关注成功");
+  } catch (e) {
+    fail(res, "关注失败");
+  }
+});
+
+app.post("/api/butler", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const { appoint_date, remark } = req.body || {};
+    const [result] = await pool.query(
+      `INSERT INTO butler_appointments (user_id, service_type, appoint_date, remark)
+       VALUES (?, '隔夜预约上门管家', ?, ?)`,
+      [user.id, appoint_date || null, remark || ""]
+    );
+    ok(res, { id: result.insertId }, "预约已提交");
+  } catch (e) {
+    fail(res, "预约失败");
+  }
+});
+
+app.get("/api/butler", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const [rows] = await pool.query(
+      "SELECT * FROM butler_appointments WHERE user_id=? ORDER BY id DESC LIMIT 20",
+      [user.id]
+    );
+    ok(res, rows);
+  } catch (e) {
+    fail(res, "获取预约失败");
+  }
+});
+
+app.post("/api/posts", upload.single("media"), async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!req.file) return fail(res, "请上传图片或视频");
+
+    const content = (req.body.content || "").trim();
+    const mime = req.file.mimetype || "";
+    const mediaType = mime.startsWith("video/") ? "video" : "image";
+    const mediaUrl = `/uploads/${req.file.filename}`;
+
+    const [result] = await pool.query(
+      "INSERT INTO posts (user_id, content, media_type, media_url) VALUES (?, ?, ?, ?)",
+      [user.id, content, mediaType, mediaUrl]
+    );
+
+    ok(
+      res,
+      {
+        id: result.insertId,
+        user_id: user.id,
+        content,
+        media_type: mediaType,
+        media_url: mediaUrl,
+        like_count: 0,
+        favorite_count: 0,
+        nickname: user.nickname,
+      },
+      "发布成功"
+    );
+  } catch (e) {
+    console.error(e);
+    fail(res, "发布失败");
+  }
+});
+
+app.post("/api/posts/:id/like", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const postId = Number(req.params.id);
+    const [exist] = await pool.query(
+      "SELECT id FROM post_likes WHERE post_id=? AND user_id=?",
+      [postId, user.id]
+    );
+
+    if (exist.length) {
+      await pool.query("DELETE FROM post_likes WHERE post_id=? AND user_id=?", [postId, user.id]);
+      await pool.query(
+        "UPDATE posts SET like_count=GREATEST(like_count-1,0) WHERE id=?",
+        [postId]
+      );
+      return ok(res, { liked: false }, "已取消点赞");
+    }
+
+    await pool.query("INSERT INTO post_likes (post_id, user_id) VALUES (?, ?)", [postId, user.id]);
+    await pool.query("UPDATE posts SET like_count=like_count+1 WHERE id=?", [postId]);
+    ok(res, { liked: true }, "点赞成功");
+  } catch (e) {
+    fail(res, "点赞失败");
+  }
+});
+
+app.get("/api/posts/:id", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    const userId = user?.id || 0;
+    const postId = Number(req.params.id);
+    const [rows] = await pool.query(
+      `SELECT p.*, u.nickname, u.avatar, u.is_merchant,
+        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id=p.id AND pl.user_id=?) AS liked,
+        EXISTS(SELECT 1 FROM post_favorites pf WHERE pf.post_id=p.id AND pf.user_id=?) AS favorited,
+        EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=p.user_id) AS followed,
+        (SELECT COUNT(*) FROM post_comments pc WHERE pc.post_id=p.id) AS comment_count
+       FROM posts p
+       JOIN users u ON u.id=p.user_id
+       WHERE p.id=?
+       LIMIT 1`,
+      [userId, userId, userId, postId]
+    );
+    if (!rows.length) return fail(res, "内容不存在");
+    ok(res, rows[0]);
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取内容失败");
+  }
+});
+
+app.get("/api/posts/:id/comments", async (req, res) => {
+  try {
+    const postId = Number(req.params.id);
+    const [rows] = await pool.query(
+      `SELECT c.*, u.nickname, u.avatar,
+        (c.user_id = p.user_id) AS is_author
+       FROM post_comments c
+       JOIN users u ON u.id=c.user_id
+       JOIN posts p ON p.id=c.post_id
+       WHERE c.post_id=?
+       ORDER BY c.id ASC
+       LIMIT 200`,
+      [postId]
+    );
+    ok(res, rows);
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取评论失败");
+  }
+});
+
+app.post("/api/posts/:id/comments", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const postId = Number(req.params.id);
+    const content = String(req.body?.content || "").trim();
+    if (!content) return fail(res, "请输入评论内容");
+    if (content.length > 500) return fail(res, "评论最多 500 字");
+
+    const [posts] = await pool.query("SELECT id FROM posts WHERE id=?", [postId]);
+    if (!posts.length) return fail(res, "内容不存在");
+
+    const [result] = await pool.query(
+      "INSERT INTO post_comments (post_id, user_id, content) VALUES (?, ?, ?)",
+      [postId, user.id, content]
+    );
+    ok(
+      res,
+      {
+        id: result.insertId,
+        post_id: postId,
+        user_id: user.id,
+        content,
+        nickname: user.nickname,
+        avatar: user.avatar,
+        created_at: new Date(),
+      },
+      "评论成功"
+    );
+  } catch (e) {
+    console.error(e);
+    fail(res, "评论失败");
+  }
+});
+
+app.post("/api/posts/:id/favorite", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const postId = Number(req.params.id);
+    const [exist] = await pool.query(
+      "SELECT id FROM post_favorites WHERE post_id=? AND user_id=?",
+      [postId, user.id]
+    );
+
+    if (exist.length) {
+      await pool.query("DELETE FROM post_favorites WHERE post_id=? AND user_id=?", [
+        postId,
+        user.id,
+      ]);
+      await pool.query(
+        "UPDATE posts SET favorite_count=GREATEST(favorite_count-1,0) WHERE id=?",
+        [postId]
+      );
+      return ok(res, { favorited: false }, "已取消收藏");
+    }
+
+    await pool.query("INSERT INTO post_favorites (post_id, user_id) VALUES (?, ?)", [
+      postId,
+      user.id,
+    ]);
+    await pool.query("UPDATE posts SET favorite_count=favorite_count+1 WHERE id=?", [postId]);
+    ok(res, { favorited: true }, "收藏成功");
+  } catch (e) {
+    fail(res, "收藏失败");
+  }
+});
+
+/* ---------- 聊天 ---------- */
+app.get("/api/users", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const [rows] = await pool.query(
+      "SELECT id, nickname, avatar, account FROM users WHERE id<>? AND status=1 ORDER BY id DESC LIMIT 50",
+      [user.id]
+    );
+    ok(res, rows);
+  } catch (e) {
+    fail(res, "获取用户列表失败");
+  }
+});
+
+app.get("/api/conversations", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const [rows] = await pool.query(
+      `SELECT c.*,
+        CASE WHEN c.user_a=? THEN ub.nickname ELSE ua.nickname END AS peer_name,
+        CASE WHEN c.user_a=? THEN ub.id ELSE ua.id END AS peer_id,
+        CASE WHEN c.user_a=? THEN ub.avatar ELSE ua.avatar END AS peer_avatar,
+        (SELECT content FROM messages m WHERE m.conversation_id=c.id ORDER BY id DESC LIMIT 1) AS last_message,
+        (SELECT COUNT(*) FROM messages m
+          WHERE m.conversation_id=c.id AND m.sender_id<>? AND IFNULL(m.is_read,0)=0) AS unread_count
+       FROM conversations c
+       JOIN users ua ON ua.id=c.user_a
+       JOIN users ub ON ub.id=c.user_b
+       WHERE (c.user_a=? OR c.user_b=?)
+         AND NOT EXISTS (
+           SELECT 1 FROM conversation_hides h
+           WHERE h.conversation_id=c.id AND h.user_id=?
+         )
+       ORDER BY c.updated_at DESC`,
+      [user.id, user.id, user.id, user.id, user.id, user.id, user.id]
+    );
+    ok(res, rows);
+  } catch (e) {
+    fail(res, "获取会话失败");
+  }
+});
+
+// 未读消息总数（角标用）
+app.get("/api/conversations/unread-total", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const [rows] = await pool.query(
+      `SELECT COUNT(*) AS count
+       FROM messages m
+       JOIN conversations c ON c.id=m.conversation_id
+       WHERE (c.user_a=? OR c.user_b=?)
+         AND m.sender_id<>?
+         AND IFNULL(m.is_read,0)=0`,
+      [user.id, user.id, user.id]
+    );
+    ok(res, { count: Number(rows[0]?.count || 0) });
+  } catch (e) {
+    fail(res, "获取未读失败");
+  }
+});
+
+// 客户聊天：管家看自己的客户会话；官方管理员可看全部会话
+app.get("/api/conversations/customers", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const isAdmin = Number(user.is_admin) === 1;
+    const isButler = Number(user.is_merchant) === 1;
+    if (!isAdmin && !isButler) return fail(res, "仅管家或官方可查看客户聊天", 403);
+
+    if (isAdmin) {
+      const [rows] = await pool.query(
+        `SELECT c.*,
+          ua.nickname AS user_a_name, ub.nickname AS user_b_name,
+          ua.id AS user_a_id, ub.id AS user_b_id,
+          ua.avatar AS user_a_avatar, ub.avatar AS user_b_avatar,
+          m.name AS merchant_name,
+          (SELECT content FROM messages msg WHERE msg.conversation_id=c.id ORDER BY id DESC LIMIT 1) AS last_message
+         FROM conversations c
+         JOIN users ua ON ua.id=c.user_a
+         JOIN users ub ON ub.id=c.user_b
+         LEFT JOIN merchants m ON m.id=c.merchant_id
+         ORDER BY c.updated_at DESC
+         LIMIT 200`
+      );
+      const list = rows.map((c) => {
+        const peerIsA = Number(c.user_a_id) !== Number(user.id);
+        // 管理员看会话时：优先展示“对方”；若自己不在会话里，展示双方
+        let peer_name;
+        let peer_id;
+        let peer_avatar;
+        if (Number(c.user_a_id) === Number(user.id)) {
+          peer_name = c.user_b_name;
+          peer_id = c.user_b_id;
+          peer_avatar = c.user_b_avatar;
+        } else if (Number(c.user_b_id) === Number(user.id)) {
+          peer_name = c.user_a_name;
+          peer_id = c.user_a_id;
+          peer_avatar = c.user_a_avatar;
+        } else {
+          peer_name = `${c.user_a_name} ↔ ${c.user_b_name}`;
+          peer_id = c.user_a_id;
+          peer_avatar = c.user_a_avatar;
+        }
+        return {
+          ...c,
+          peer_name,
+          peer_id,
+          peer_avatar,
+          is_service: Boolean(c.merchant_id),
+          // 官方可打开查看；若自己不在会话中，聊天室仅可阅读
+          can_open: true,
+          is_participant:
+            Number(c.user_a_id) === Number(user.id) ||
+            Number(c.user_b_id) === Number(user.id),
+        };
+      });
+      return ok(res, list);
+    }
+
+    // 管家：与自己相关的服务咨询会话 + 普通客户私聊
+    const [merchantRows] = await pool.query(
+      "SELECT id FROM merchants WHERE user_id=? AND status=1",
+      [user.id]
+    );
+    const merchantIds = merchantRows.map((m) => m.id);
+
+    const [rows] = await pool.query(
+      `SELECT c.*,
+        CASE WHEN c.user_a=? THEN ub.nickname ELSE ua.nickname END AS peer_name,
+        CASE WHEN c.user_a=? THEN ub.id ELSE ua.id END AS peer_id,
+        CASE WHEN c.user_a=? THEN ub.avatar ELSE ua.avatar END AS peer_avatar,
+        CASE WHEN c.user_a=? THEN ub.is_merchant ELSE ua.is_merchant END AS peer_is_merchant,
+        m.name AS merchant_name,
+        (SELECT content FROM messages msg WHERE msg.conversation_id=c.id ORDER BY id DESC LIMIT 1) AS last_message
+       FROM conversations c
+       JOIN users ua ON ua.id=c.user_a
+       JOIN users ub ON ub.id=c.user_b
+       LEFT JOIN merchants m ON m.id=c.merchant_id
+       WHERE (c.user_a=? OR c.user_b=?)
+       ORDER BY c.updated_at DESC`,
+      [user.id, user.id, user.id, user.id, user.id, user.id]
+    );
+
+    const list = rows
+      .filter((c) => {
+        if (c.merchant_id && merchantIds.includes(Number(c.merchant_id))) return true;
+        // 对方不是管家，视为客户私聊
+        return !Number(c.peer_is_merchant);
+      })
+      .map((c) => ({
+        ...c,
+        is_service: Boolean(c.merchant_id),
+        can_open: true,
+      }));
+
+    ok(res, list);
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取客户聊天失败");
+  }
+});
+
+app.post("/api/conversations", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const peerId = Number(req.body.peer_id);
+    if (!peerId || peerId === user.id) return fail(res, "无效的聊天对象");
+
+    const a = Math.min(user.id, peerId);
+    const b = Math.max(user.id, peerId);
+    const [exist] = await pool.query(
+      "SELECT id FROM conversations WHERE user_a=? AND user_b=?",
+      [a, b]
+    );
+    if (exist.length) return ok(res, { id: exist[0].id });
+
+    const [result] = await pool.query(
+      "INSERT INTO conversations (user_a, user_b) VALUES (?, ?)",
+      [a, b]
+    );
+    ok(res, { id: result.insertId });
+  } catch (e) {
+    fail(res, "创建会话失败");
+  }
+});
+
+app.get("/api/conversations/:id", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const convId = Number(req.params.id);
+    const [rows] = await pool.query("SELECT * FROM conversations WHERE id=?", [convId]);
+    const isAdmin = Number(user.is_admin) === 1;
+    if (
+      !rows.length ||
+      (!isAdmin && rows[0].user_a !== user.id && rows[0].user_b !== user.id)
+    ) {
+      return fail(res, "无权查看该会话");
+    }
+    const conv = rows[0];
+    const peerId = conv.user_a === user.id ? conv.user_b : conv.user_a;
+    const [peerRows] = await pool.query(
+      "SELECT id, nickname, avatar, is_merchant FROM users WHERE id=?",
+      [peerId]
+    );
+    const peer = peerRows[0] || null;
+
+    // 跟「认证管家」聊天 → 可预约下单；跟普通人聊天 → 无预约条
+    let merchant = null;
+    if (conv.merchant_id) {
+      const [m] = await pool.query(
+        "SELECT * FROM merchants WHERE id=? AND status=1",
+        [conv.merchant_id]
+      );
+      merchant = m[0] || null;
+    }
+    if (!merchant && peer && Number(peer.is_merchant) === 1) {
+      const [m] = await pool.query(
+        "SELECT * FROM merchants WHERE user_id=? AND status=1 LIMIT 1",
+        [peerId]
+      );
+      merchant = m[0] || null;
+      if (!merchant) {
+        const [ins] = await pool.query(
+          `INSERT INTO merchants (user_id, name, title, category, info, image_url, sort, status)
+           VALUES (?, ?, '认证管家', '衣橱管理', '已开通上门服务，可先聊再约', '/assets/merchants/butler1.jpg', 99, 1)`,
+          [peerId, peer.nickname || "管家"]
+        );
+        const [created] = await pool.query("SELECT * FROM merchants WHERE id=?", [
+          ins.insertId,
+        ]);
+        merchant = created[0] || null;
+      }
+      if (merchant && !conv.merchant_id) {
+        await pool.query("UPDATE conversations SET merchant_id=? WHERE id=?", [
+          merchant.id,
+          convId,
+        ]);
+      }
+    }
+
+    // 只有对方是管家、且我不是该管家本人时，才显示预约下单
+    const isButlerChat = Boolean(merchant) && Number(merchant.user_id) !== Number(user.id);
+
+    ok(res, {
+      ...conv,
+      merchant_id: merchant?.id || conv.merchant_id || null,
+      peer_id: peerId,
+      peer,
+      merchant: isButlerChat ? merchant : null,
+      is_butler_chat: isButlerChat,
+    });
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取会话失败");
+  }
+});
+
+app.get("/api/conversations/:id/messages", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const convId = Number(req.params.id);
+    const [conv] = await pool.query("SELECT * FROM conversations WHERE id=?", [convId]);
+    const isAdmin = Number(user.is_admin) === 1;
+    const isMember =
+      conv.length && (conv[0].user_a === user.id || conv[0].user_b === user.id);
+    if (!conv.length || (!isAdmin && !isMember)) {
+      return fail(res, "无权查看该会话");
+    }
+    // 我打开会话 = 看到对方发来的消息 => 标记为已读（仅会话成员）
+    if (isMember) {
+      await pool.query(
+        "UPDATE messages SET is_read=1 WHERE conversation_id=? AND sender_id<>? AND is_read=0",
+        [convId, user.id]
+      );
+    }
+    const [rows] = await pool.query(
+      `SELECT m.*, u.nickname FROM messages m
+       JOIN users u ON u.id=m.sender_id
+       WHERE m.conversation_id=?
+       ORDER BY m.id ASC
+       LIMIT 200`,
+      [convId]
+    );
+    ok(res, rows);
+  } catch (e) {
+    fail(res, "获取消息失败");
+  }
+});
+
+app.post("/api/conversations/:id/messages", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const convId = Number(req.params.id);
+    const content = (req.body.content || "").trim();
+    if (!content) return fail(res, "消息不能为空");
+
+    const [convRows] = await pool.query("SELECT * FROM conversations WHERE id=?", [convId]);
+    if (!convRows.length || (convRows[0].user_a !== user.id && convRows[0].user_b !== user.id)) {
+      return fail(res, "无权发送消息");
+    }
+    const conv = convRows[0];
+
+    const [result] = await pool.query(
+      "INSERT INTO messages (conversation_id, sender_id, content, is_read) VALUES (?, ?, ?, 0)",
+      [convId, user.id, content]
+    );
+    await pool.query("UPDATE conversations SET updated_at=NOW() WHERE id=?", [convId]);
+    // 新消息时取消双方隐藏，会话重新出现在列表
+    await pool.query("DELETE FROM conversation_hides WHERE conversation_id=?", [convId]);
+
+    // 若对方是管家账号，自动回复价格沟通话术
+    const peerId = conv.user_a === user.id ? conv.user_b : conv.user_a;
+    const [merchantRows] = await pool.query(
+      "SELECT * FROM merchants WHERE user_id=? LIMIT 1",
+      [peerId]
+    );
+    if (merchantRows.length && peerId !== user.id) {
+      const keywords = /价格|多少钱|费用|收费|报价|便宜|贵/;
+      let reply =
+        "好的，我这边先记下你的需求。你可以继续告诉我服务时间、地址和衣柜情况，我们先把细节聊清楚。";
+      if (keywords.test(content)) {
+        reply =
+          "关于价格：基础上门咨询一般 ¥99，深度衣橱整理约 ¥149-199。你说一下预算和服务时长，我们按你的情况定个合适报价，谈妥后再去下单付款。";
+      }
+      await pool.query(
+        "INSERT INTO messages (conversation_id, sender_id, content, is_read) VALUES (?, ?, ?, 0)",
+        [convId, peerId, reply]
+      );
+      await pool.query("UPDATE conversations SET updated_at=NOW() WHERE id=?", [convId]);
+    }
+
+    ok(res, {
+      id: result.insertId,
+      conversation_id: convId,
+      sender_id: user.id,
+      content,
+      is_read: 0,
+      nickname: user.nickname,
+    });
+  } catch (e) {
+    fail(res, "发送失败");
+  }
+});
+
+async function assertConvMember(convId, userId) {
+  const [rows] = await pool.query("SELECT * FROM conversations WHERE id=?", [convId]);
+  if (!rows.length) return null;
+  const c = rows[0];
+  if (Number(c.user_a) !== Number(userId) && Number(c.user_b) !== Number(userId)) return null;
+  return c;
+}
+
+// 删除聊天记录（清空该会话全部消息）
+app.delete("/api/conversations/:id/messages", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const convId = Number(req.params.id);
+    const conv = await assertConvMember(convId, user.id);
+    if (!conv) return fail(res, "无权操作该会话", 403);
+    await pool.query("DELETE FROM messages WHERE conversation_id=?", [convId]);
+    await pool.query("UPDATE conversations SET updated_at=NOW() WHERE id=?", [convId]);
+    ok(res, { cleared: true }, "聊天记录已删除");
+  } catch (e) {
+    console.error(e);
+    fail(res, "删除失败");
+  }
+});
+
+// 隐藏会话（仅对自己隐藏；对方发新消息后会重新出现）
+app.post("/api/conversations/:id/hide", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const convId = Number(req.params.id);
+    const conv = await assertConvMember(convId, user.id);
+    if (!conv) return fail(res, "无权操作该会话", 403);
+    await pool.query(
+      "INSERT IGNORE INTO conversation_hides (user_id, conversation_id) VALUES (?, ?)",
+      [user.id, convId]
+    );
+    ok(res, { hidden: true }, "已隐藏");
+  } catch (e) {
+    console.error(e);
+    fail(res, "隐藏失败");
+  }
+});
+
+/* ---------- 衣橱（形象管理） ---------- */
+app.get("/api/clothes", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const [rows] = await pool.query(
+      `SELECT c.*, cat.name AS category_name
+       FROM clothes c
+       LEFT JOIN categories cat ON cat.id=c.category_id
+       WHERE c.user_id=?
+       ORDER BY c.id DESC`,
+      [user.id]
+    );
+    ok(res, rows);
+  } catch (e) {
+    fail(res, "获取衣橱失败");
+  }
+});
+
+app.post("/api/clothes", upload.single("image"), async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const { name, category_id, color, season, remark } = req.body;
+    if (!name) return fail(res, "请填写衣物名称");
+    const image = req.file ? `/uploads/${req.file.filename}` : null;
+    const [result] = await pool.query(
+      `INSERT INTO clothes (user_id, category_id, name, color, season, image, remark)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [user.id, category_id || null, name, color || null, season || null, image, remark || null]
+    );
+    ok(res, { id: result.insertId }, "添加成功");
+  } catch (e) {
+    fail(res, "添加失败");
+  }
+});
+
+app.get("/api/categories", async (_req, res) => {
+  try {
+    const [rows] = await pool.query("SELECT * FROM categories ORDER BY sort ASC");
+    ok(res, rows);
+  } catch (e) {
+    fail(res, "获取分类失败");
+  }
+});
+
+/* ---------- 管理员 ---------- */
+app.get("/api/admin/overview", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!requireAdmin(user)) return fail(res, "无管理员权限", 403);
+
+    const [[u]] = await pool.query("SELECT COUNT(*) AS c FROM users");
+    const [[p]] = await pool.query("SELECT COUNT(*) AS c FROM posts");
+    const [[o]] = await pool.query("SELECT COUNT(*) AS c FROM orders");
+    const [[m]] = await pool.query("SELECT COUNT(*) AS c FROM merchants WHERE status=1");
+    ok(res, {
+      users: u.c,
+      posts: p.c,
+      orders: o.c,
+      merchants: m.c,
+    });
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取概览失败");
+  }
+});
+
+app.get("/api/admin/users", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!requireAdmin(user)) return fail(res, "无管理员权限", 403);
+    const [rows] = await pool.query(
+      `SELECT id, nickname, account, avatar, signature, location, is_merchant, is_admin, status, created_at
+       FROM users
+       ORDER BY id DESC
+       LIMIT 300`
+    );
+    ok(res, rows);
+  } catch (e) {
+    fail(res, "获取用户失败");
+  }
+});
+
+app.post("/api/admin/users/:id/status", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!requireAdmin(user)) return fail(res, "无管理员权限", 403);
+    const targetId = Number(req.params.id);
+    const status = Number(req.body?.status);
+    if (![0, 1].includes(status)) return fail(res, "状态无效");
+    if (targetId === user.id) return fail(res, "不能停用自己");
+    const [rows] = await pool.query("SELECT id, is_admin FROM users WHERE id=?", [targetId]);
+    if (!rows.length) return fail(res, "用户不存在");
+    if (Number(rows[0].is_admin) === 1) return fail(res, "不能停用管理员");
+    await pool.query("UPDATE users SET status=? WHERE id=?", [status, targetId]);
+    ok(res, { id: targetId, status }, status ? "已启用用户" : "已停用用户");
+  } catch (e) {
+    fail(res, "更新用户失败");
+  }
+});
+
+app.post("/api/admin/users/:id/role", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!requireAdmin(user)) return fail(res, "无管理员权限", 403);
+    const targetId = Number(req.params.id);
+    const isMerchant = Number(req.body?.is_merchant) ? 1 : 0;
+    if (targetId === user.id) return fail(res, "请用升级流程管理自己的管家身份");
+    await pool.query("UPDATE users SET is_merchant=? WHERE id=?", [isMerchant, targetId]);
+    ok(res, { id: targetId, is_merchant: isMerchant }, "角色已更新");
+  } catch (e) {
+    fail(res, "更新角色失败");
+  }
+});
+
+app.get("/api/admin/posts", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!requireAdmin(user)) return fail(res, "无管理员权限", 403);
+    const [rows] = await pool.query(
+      `SELECT p.*, u.nickname, u.account
+       FROM posts p
+       JOIN users u ON u.id=p.user_id
+       ORDER BY p.id DESC
+       LIMIT 200`
+    );
+    ok(res, rows);
+  } catch (e) {
+    fail(res, "获取内容失败");
+  }
+});
+
+app.post("/api/admin/posts/:id/delete", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!requireAdmin(user)) return fail(res, "无管理员权限", 403);
+    const postId = Number(req.params.id);
+    await pool.query("DELETE FROM post_likes WHERE post_id=?", [postId]);
+    await pool.query("DELETE FROM post_favorites WHERE post_id=?", [postId]);
+    await pool.query("DELETE FROM posts WHERE id=?", [postId]);
+    ok(res, { id: postId }, "内容已删除");
+  } catch (e) {
+    fail(res, "删除失败");
+  }
+});
+
+app.get("/api/admin/orders", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!requireAdmin(user)) return fail(res, "无管理员权限", 403);
+    const [rows] = await pool.query(
+      `SELECT o.*, u.nickname AS customer_name, u.account AS customer_account,
+              m.name AS merchant_name
+       FROM orders o
+       LEFT JOIN users u ON u.id=o.user_id
+       LEFT JOIN merchants m ON m.id=o.merchant_id
+       ORDER BY o.id DESC
+       LIMIT 200`
+    );
+    ok(res, rows);
+  } catch (e) {
+    fail(res, "获取订单失败");
+  }
+});
+
+app.get("/api/admin/merchants", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!requireAdmin(user)) return fail(res, "无管理员权限", 403);
+    const [rows] = await pool.query(
+      `SELECT m.*, u.nickname AS user_nickname, u.account AS user_account
+       FROM merchants m
+       LEFT JOIN users u ON u.id=m.user_id
+       ORDER BY m.id DESC`
+    );
+    ok(res, rows);
+  } catch (e) {
+    fail(res, "获取管家失败");
+  }
+});
+
+app.post("/api/admin/merchants/:id/status", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!requireAdmin(user)) return fail(res, "无管理员权限", 403);
+    const id = Number(req.params.id);
+    const status = Number(req.body?.status);
+    if (![0, 1].includes(status)) return fail(res, "状态无效");
+    await pool.query("UPDATE merchants SET status=? WHERE id=?", [status, id]);
+    ok(res, { id, status }, status ? "已上架管家" : "已下架管家");
+  } catch (e) {
+    fail(res, "更新管家失败");
+  }
+});
+
+app.get("*", (req, res, next) => {
+  if (req.path.startsWith("/api")) return next();
+  const file = path.join(ROOT, req.path === "/" ? "index.html" : req.path);
+  if (fs.existsSync(file) && fs.statSync(file).isFile()) return res.sendFile(file);
+  res.sendFile(path.join(ROOT, "index.html"));
+});
+
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`衣境服务已启动: http://127.0.0.1:${PORT}`);
+  console.log(`（已监听 0.0.0.0，可供公网/容器访问）`);
+});

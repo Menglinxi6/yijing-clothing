@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 帖子详情</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+  <style>
+    .pd-shell {
+      max-width: 480px;
+      margin: 0 auto;
+      min-height: 100vh;
+      background: #f7f4ef;
+      display: flex;
+      flex-direction: column;
+      padding-bottom: 72px;
+    }
+    .pd-media {
+      background: #1a1612;
+      min-height: 220px;
+    }
+    .pd-media img,
+    .pd-media video {
+      width: 100%;
+      max-height: 420px;
+      object-fit: contain;
+      display: block;
+      margin: 0 auto;
+      background: #1a1612;
+    }
+    .pd-body {
+      background: #fff;
+      padding: 14px 16px 12px;
+      border-bottom: 1px solid #ece7df;
+    }
+    .pd-author {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .pd-author .avatar {
+      width: 40px;
+      height: 40px;
+    }
+    .pd-badge {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: #fff1e4;
+      color: #c45c26;
+      font-size: 0.7rem;
+      font-weight: 600;
+      vertical-align: middle;
+    }
+    .pd-content {
+      font-size: 0.95rem;
+      line-height: 1.55;
+      word-break: break-word;
+    }
+    .pd-section-title {
+      padding: 12px 16px 8px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: #2b241c;
+    }
+    .pd-comments {
+      padding: 0 16px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .pd-comments .comment-item__body {
+      background: #fff;
+      border: 1px solid #ece7df;
+    }
+    .pd-comments .comment-item.is-author .comment-item__body {
+      background: #fff8f1;
+      border-color: #f0d2b4;
+    }
+    .pd-composer {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      max-width: 480px;
+      margin: 0 auto;
+      background: #fff;
+      border-top: 1px solid #ece7df;
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+      display: flex;
+      gap: 8px;
+      z-index: 20;
+    }
+    .pd-composer input {
+      flex: 1;
+      border: 1px solid #ece7df;
+      border-radius: 999px;
+      padding: 10px 14px;
+      font: inherit;
+      outline: none;
+    }
+    .pd-composer button {
+      border: 0;
+      border-radius: 999px;
+      padding: 10px 16px;
+      background: linear-gradient(135deg, #f0a35a, #e07a2f);
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="pd-shell">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" id="back">←</button>
+      <h1>帖子详情</h1>
+      <span style="width:36px"></span>
+    </header>
+
+    <div id="post-box"><div class="empty">加载中...</div></div>
+    <div class="pd-section-title">评论区 <span class="muted" id="c-count"></span></div>
+    <div class="pd-comments" id="comments"><div class="muted">加载评论...</div></div>
+  </div>
+
+  <div class="pd-composer">
+    <input id="input" type="text" maxlength="500" placeholder="说点什么，和楼主一起聊..." />
+    <button type="button" id="send">发送</button>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    requireLogin();
+    const params = new URLSearchParams(location.search);
+    const postId = Number(params.get("id") || 0);
+    const from = params.get("from") || "";
+    let post = null;
+
+    document.getElementById("back").onclick = () => {
+      if (from && from.startsWith("/")) location.href = from;
+      else if (history.length > 1) history.back();
+      else location.href = "/pages/community.html";
+    };
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1600);
+    }
+
+    function renderPost() {
+      const p = post;
+      document.getElementById("post-box").innerHTML = `
+        <div class="pd-media">
+          ${
+            p.media_type === "video"
+              ? `<video src="${p.media_url}" controls playsinline preload="metadata"></video>`
+              : `<img src="${p.media_url}" alt="帖子图片">`
+          }
+        </div>
+        <div class="pd-body">
+          <div class="pd-author">
+            <div class="avatar">${
+              p.avatar ? `<img src="${p.avatar}" alt="">` : (p.nickname || "?").slice(0, 1)
+            }</div>
+            <div>
+              <strong>${escapeHtml(p.nickname || "用户")}<span class="pd-badge">楼主</span></strong>
+              <div class="muted">${formatTime(p.created_at)}${
+                Number(p.is_merchant) ? " · 认证管家" : ""
+              }</div>
+            </div>
+          </div>
+          <div class="pd-content">${escapeHtml(p.content || "分享了一套穿搭")}</div>
+        </div>
+      `;
+    }
+
+    async function loadComments() {
+      const box = document.getElementById("comments");
+      try {
+        const list = await api(`/api/posts/${postId}/comments`);
+        document.getElementById("c-count").textContent = `（${list.length}）`;
+        box.innerHTML = renderCommentList(list);
+      } catch (e) {
+        box.innerHTML = `<div class="empty">${escapeHtml(e.message)}</div>`;
+      }
+    }
+
+    async function load() {
+      if (!postId) {
+        document.getElementById("post-box").innerHTML = `<div class="empty">帖子不存在</div>`;
+        return;
+      }
+      try {
+        post = await api(`/api/posts/${postId}`);
+        renderPost();
+        await loadComments();
+      } catch (e) {
+        document.getElementById("post-box").innerHTML = `<div class="empty">${escapeHtml(e.message)}</div>`;
+      }
+    }
+
+    document.getElementById("send").onclick = async () => {
+      const input = document.getElementById("input");
+      const content = input.value.trim();
+      if (!content) return toast("请输入评论");
+      try {
+        await api(`/api/posts/${postId}/comments`, {
+          method: "POST",
+          body: { content },
+        });
+        input.value = "";
+        toast("已发送");
+        await loadComments();
+      } catch (e) {
+        toast(e.message || "发送失败");
+      }
+    };
+
+    document.getElementById("input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") document.getElementById("send").click();
+    });
+
+    load();
+  </script>
+</body>
+</html>

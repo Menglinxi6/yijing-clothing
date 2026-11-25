@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 确认付款</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <div class="app-shell" style="padding-bottom:24px">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/my-orders.html?tab=待付款'">←</button>
+      <h1>确认付款</h1>
+      <span style="width:36px"></span>
+    </header>
+
+    <section class="section">
+      <div class="card" id="order-summary"><div class="muted">加载订单...</div></div>
+    </section>
+
+    <section class="section" style="margin-top:12px">
+      <div class="card">
+        <div class="field">
+          <label>上门地址</label>
+          <textarea id="address" placeholder="请选择或填写上门/收货详细地址"></textarea>
+          <div class="pay-locate-row">
+            <button type="button" class="btn" id="pick-map-btn" style="width:auto;padding:8px 14px">地图选真实地址</button>
+            <button type="button" class="btn btn--ghost" id="open-map-btn" style="width:auto;padding:8px 14px">打开高德</button>
+          </div>
+          <p class="muted" style="margin:8px 0 0" id="locate-tip">
+            已关闭电脑自动定位（会跑错城市）。请点「地图选真实地址」，搜索你的城市+小区后再确认。
+          </p>
+        </div>
+
+        <div class="field">
+          <label>备注</label>
+          <textarea id="remark" placeholder="例如：请提前电话联系，电梯房 12 楼"></textarea>
+        </div>
+
+        <div class="field">
+          <label>上门日期</label>
+          <input type="date" id="service_date" />
+        </div>
+
+        <div class="field">
+          <label>上门时段</label>
+          <div class="pay-time-row">
+            <input type="time" id="time_start" value="09:00" />
+            <span class="muted">至</span>
+            <input type="time" id="time_end" value="11:00" />
+          </div>
+        </div>
+
+        <div class="pay-amount">
+          <span>应付金额</span>
+          <strong id="amount">¥0.00</strong>
+        </div>
+
+        <button class="btn" id="pay-btn">确认付款</button>
+      </div>
+    </section>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js"></script>
+  <script src="/js/amap-config.js"></script>
+  <script src="/js/amap.js"></script>
+  <script src="/js/pay-config.js"></script>
+  <script src="/js/alipay-pay.js"></script>
+  <script src="/js/pay-config.js"></script>
+  <script src="/js/alipay-pay.js"></script>
+  <script>
+    requireLogin();
+    const params = new URLSearchParams(location.search);
+    const orderId = params.get("id");
+    let order = null;
+    let coords = { lng: null, lat: null };
+
+    // 从地图选点页返回
+    if (params.get("picked") === "1") {
+      try {
+        const picked = JSON.parse(localStorage.getItem("yijing_picked_address") || "null");
+        if (picked && (!picked.orderId || String(picked.orderId) === String(orderId))) {
+          setTimeout(() => {
+            document.getElementById("address").value = picked.address || "";
+            coords = { lng: picked.lng, lat: picked.lat };
+            toast("已选择收货地址");
+          }, 300);
+        }
+      } catch (_) {}
+    }
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1800);
+    }
+
+    function tomorrowStr() {
+      const d = new Date();
+      d.setDate(d.getDate() + 1);
+      return d.toISOString().slice(0, 10);
+    }
+
+    async function loadOrder() {
+      order = await api(`/api/orders/${orderId}`);
+      if (!["待付款", "待确认"].includes(order.status)) {
+        toast("该订单不是待付款状态");
+        setTimeout(() => (location.href = "/pages/my-orders.html"), 800);
+        return;
+      }
+      document.getElementById("order-summary").innerHTML = `
+        <div style="display:flex;gap:12px;align-items:center">
+          ${order.image_url ? `<img src="${order.image_url}" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:12px">` : ""}
+          <div>
+            <strong>${order.title}</strong>
+            <div class="muted">${order.merchant_name || "上门管家"}</div>
+          </div>
+        </div>
+      `;
+      document.getElementById("amount").textContent = `¥${Number(order.amount || 0).toFixed(2)}`;
+
+      // 预填用户常用地址
+      try {
+        const me = await api("/api/me");
+        if (me.location) document.getElementById("address").value = me.location;
+      } catch (_) {}
+
+      document.getElementById("service_date").value = tomorrowStr();
+      if (order.address) document.getElementById("address").value = order.address;
+      if (order.remark) document.getElementById("remark").value = order.remark;
+      if (order.service_date) {
+        document.getElementById("service_date").value = String(order.service_date).slice(0, 10);
+      }
+      if (order.time_start) document.getElementById("time_start").value = order.time_start;
+      if (order.time_end) document.getElementById("time_end").value = order.time_end;
+      if (order.lng && order.lat) {
+        coords = { lng: Number(order.lng), lat: Number(order.lat) };
+      }
+    }
+
+    document.getElementById("pick-map-btn").onclick = () => {
+      // 不把错误的自动定位坐标传过去，避免一打开又跳到错城市
+      const q = new URLSearchParams({
+        return: "/pages/pay.html",
+        orderId: orderId || "",
+      });
+      location.href = `/pages/map-picker.html?${q.toString()}`;
+    };
+
+    document.getElementById("open-map-btn").onclick = () => {
+      if (coords.lng && coords.lat) {
+        openAmapApp(coords.lng, coords.lat, document.getElementById("address").value || "上门地址");
+      } else {
+        window.open("https://uri.amap.com/marker?callnative=1", "_blank");
+      }
+    };
+
+    document.getElementById("pay-btn").onclick = async () => {
+      const address = document.getElementById("address").value.trim();
+      const remark = document.getElementById("remark").value.trim();
+      const service_date = document.getElementById("service_date").value;
+      const time_start = document.getElementById("time_start").value;
+      const time_end = document.getElementById("time_end").value;
+
+      if (!address) return toast("请填写上门地址");
+      if (!service_date) return toast("请选择上门日期");
+      if (!time_start || !time_end) return toast("请选择上门时段");
+      if (time_start >= time_end) return toast("结束时间需晚于开始时间");
+
+      const amount = Number(order.amount || 0);
+      const paid = await showAlipayPay({
+        amount,
+        reason: order.title || "订单付款",
+      });
+      if (!paid) return;
+
+      const btn = document.getElementById("pay-btn");
+      btn.disabled = true;
+      btn.textContent = "确认中...";
+      try {
+        await api(`/api/orders/${orderId}/status`, {
+          method: "POST",
+          body: {
+            action: "pay",
+            address,
+            remark,
+            service_date,
+            time_start,
+            time_end,
+            lng: coords.lng,
+            lat: coords.lat,
+          },
+        });
+        try {
+          await api("/api/profile/update", { method: "POST", body: { location: address } });
+        } catch (_) {}
+        toast("付款成功");
+        setTimeout(() => (location.href = "/pages/my-orders.html?tab=待收货"), 600);
+      } catch (e) {
+        toast(e.message);
+        btn.disabled = false;
+        btn.textContent = "确认付款";
+      }
+    };
+
+    if (!orderId) {
+      toast("缺少订单 ID");
+    } else {
+      loadOrder().catch((e) => toast(e.message));
+    }
+  </script>
+</body>
+</html>

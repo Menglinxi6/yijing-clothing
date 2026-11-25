@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 我的朋友圈</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/community.html'">←</button>
+      <h1>我的朋友圈</h1>
+      <a class="icon-btn" href="/pages/publish.html">+</a>
+    </header>
+    <div class="post-list" id="list"><div class="empty">加载中...</div></div>
+  </div>
+  <script src="/js/common.js"></script>
+  <script>
+    requireLogin();
+    api("/api/posts/mine").then((posts) => {
+      const list = document.getElementById("list");
+      if (!posts.length) {
+        list.innerHTML = `<div class="empty">你还没有发布穿搭<br/>点击右上角 + 分享第一套</div>`;
+        return;
+      }
+      list.innerHTML = posts.map((p) => `
+        <article class="post-card">
+          <div class="post-card__head">
+            <div class="avatar">${(p.nickname || "?").slice(0, 1)}</div>
+            <div>
+              <strong>我的朋友圈</strong>
+              <div class="muted">${formatTime(p.created_at)} · ❤️ ${p.like_count || 0} · ⭐ ${p.favorite_count || 0}</div>
+            </div>
+          </div>
+          <div class="post-card__media">
+            ${p.media_type === "video"
+              ? `<video src="${p.media_url}" controls playsinline></video>`
+              : `<img src="${p.media_url}" alt="穿搭" />`}
+          </div>
+          <div class="post-card__body">${p.content || "分享了一套穿搭"}</div>
+        </article>
+      `).join("");
+    }).catch((e) => {
+      document.getElementById("list").innerHTML = `<div class="empty">${e.message}</div>`;
+    });
+  </script>
+</body>
+</html>

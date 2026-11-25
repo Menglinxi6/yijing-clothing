@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 发布穿搭</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <div class="app-shell" style="padding-bottom:24px">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" onclick="history.back()">←</button>
+      <h1>发布分享</h1>
+      <span style="width:36px"></span>
+    </header>
+
+    <section class="section">
+      <div class="card">
+        <p class="muted" id="publish-hint" style="margin:0 0 12px">发布后按身份进入对应页面</p>
+        <div class="field">
+          <label>说点什么</label>
+          <textarea id="content" placeholder="分享你的今日穿搭灵感..."></textarea>
+        </div>
+        <div class="field">
+          <label>上传图片或视频</label>
+          <input type="file" id="media" accept="image/*,video/*" hidden />
+          <div class="upload-box" id="upload-box" role="button" tabindex="0" aria-label="选择图片或视频">
+            <div class="upload-box__plus" id="upload-plus">+</div>
+            <p class="upload-box__tip" id="upload-tip">点击选择图片 / 视频</p>
+            <div class="upload-box__preview" id="preview" hidden></div>
+          </div>
+        </div>
+        <button class="btn" id="submit">发布到分享</button>
+      </div>
+    </section>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    const user = requireLogin();
+    const isButler = Number(user?.is_merchant) === 1;
+    document.getElementById("publish-hint").textContent = isButler
+      ? "你是认证管家，发布后会出现在「管家」页"
+      : "发布后会出现在「分享」页；升级管家后发布进入管家页";
+    document.getElementById("submit").textContent = isButler ? "发布到管家" : "发布到分享";
+
+    const mediaInput = document.getElementById("media");
+    const uploadBox = document.getElementById("upload-box");
+    const preview = document.getElementById("preview");
+    const uploadPlus = document.getElementById("upload-plus");
+    const uploadTip = document.getElementById("upload-tip");
+    let objectUrl = null;
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1600);
+    }
+
+    function openPicker() {
+      mediaInput.click();
+    }
+
+    uploadBox.addEventListener("click", (e) => {
+      // 已选媒体时，点空白处可重选；点视频控件不触发
+      if (e.target.closest("video, img")) return;
+      openPicker();
+    });
+    uploadBox.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openPicker();
+      }
+    });
+
+    mediaInput.addEventListener("change", () => {
+      const file = mediaInput.files[0];
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+        objectUrl = null;
+      }
+      if (!file) {
+        preview.hidden = true;
+        preview.classList.remove("is-show");
+        preview.innerHTML = "";
+        uploadPlus.hidden = false;
+        uploadTip.hidden = false;
+        uploadBox.classList.remove("has-media");
+        return;
+      }
+
+      objectUrl = URL.createObjectURL(file);
+      uploadPlus.hidden = true;
+      uploadTip.hidden = true;
+      preview.hidden = false;
+      preview.classList.add("is-show");
+      uploadBox.classList.add("has-media");
+
+      if (file.type.startsWith("video/")) {
+        preview.innerHTML = `
+          <video src="${objectUrl}" controls playsinline webkit-playsinline preload="metadata"></video>
+          <button type="button" class="upload-box__change" id="change-media">重新选择</button>
+        `;
+      } else {
+        preview.innerHTML = `
+          <img src="${objectUrl}" alt="预览" />
+          <button type="button" class="upload-box__change" id="change-media">重新选择</button>
+        `;
+      }
+
+      document.getElementById("change-media").addEventListener("click", (e) => {
+        e.stopPropagation();
+        openPicker();
+      });
+    });
+
+    document.getElementById("submit").addEventListener("click", async () => {
+      const file = mediaInput.files[0];
+      if (!file) return toast("请先点击加号选择图片或视频");
+      const fd = new FormData();
+      fd.append("content", document.getElementById("content").value.trim());
+      fd.append("media", file);
+      const btn = document.getElementById("submit");
+      btn.disabled = true;
+      btn.textContent = "发布中...";
+      try {
+        await api("/api/posts", { method: "POST", body: fd });
+        toast("发布成功");
+        const go = isButler ? "/pages/share.html" : "/pages/community.html";
+        setTimeout(() => (location.href = go), 600);
+      } catch (e) {
+        toast(e.message);
+        btn.disabled = false;
+        btn.textContent = isButler ? "发布到管家" : "发布到分享";
+      }
+    });
+  </script>
+</body>
+</html>

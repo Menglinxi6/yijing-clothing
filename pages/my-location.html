@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 我的位置</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <div class="app-shell" style="padding-bottom:24px">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/mine.html'">←</button>
+      <h1>我的位置</h1>
+      <span style="width:36px"></span>
+    </header>
+    <section class="section">
+      <div class="card">
+        <div class="field">
+          <label>常用地址</label>
+          <textarea id="location" placeholder="例如：上海市徐汇区某某路 88 号"></textarea>
+        </div>
+        <button class="btn" id="save">保存位置</button>
+        <p class="muted" style="margin-top:10px;text-align:center">上门管家会参考此地址提供服务</p>
+      </div>
+    </section>
+  </div>
+  <div class="toast" id="toast"></div>
+  <script src="/js/common.js"></script>
+  <script>
+    requireLogin();
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1600);
+    }
+    api("/api/me").then((me) => {
+      document.getElementById("location").value = me.location || "";
+    });
+    document.getElementById("save").onclick = async () => {
+      try {
+        const data = await api("/api/profile/update", {
+          method: "POST",
+          body: { location: document.getElementById("location").value.trim() },
+        });
+        setUser({ ...getUser(), ...data });
+        toast("位置已保存");
+      } catch (e) {
+        toast(e.message);
+      }
+    };
+  </script>
+</body>
+</html>

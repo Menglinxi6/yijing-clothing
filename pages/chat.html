@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 消息</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+  <style>
+    .msg-tabs {
+      display: flex;
+      gap: 8px;
+      padding: 0 16px 8px;
+    }
+    .msg-tab {
+      border: 1px solid #ece7df;
+      background: #fff;
+      border-radius: 999px;
+      padding: 8px 14px;
+      font: inherit;
+      font-size: 0.85rem;
+      color: #6b6358;
+      cursor: pointer;
+    }
+    .msg-tab.is-active {
+      background: #fff1e4;
+      border-color: #f0d2b4;
+      color: #c45c26;
+      font-weight: 600;
+    }
+    .ctx-menu {
+      position: fixed;
+      z-index: 9999;
+      min-width: 160px;
+      background: #fff;
+      border: 1px solid #ece7df;
+      border-radius: 12px;
+      box-shadow: 0 10px 28px rgba(40, 30, 20, 0.14);
+      padding: 6px;
+      display: none;
+    }
+    .ctx-menu.show { display: block; }
+    .ctx-menu button {
+      display: block;
+      width: 100%;
+      border: 0;
+      background: transparent;
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font: inherit;
+      cursor: pointer;
+      color: #2b241c;
+    }
+    .ctx-menu button:hover,
+    .ctx-menu button:active { background: #fff7ef; }
+    .ctx-menu button.danger { color: #c0392b; }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <h1>消息</h1>
+      <div class="topbar__right">
+        <span class="muted" id="unread-total"></span>
+        <button class="history-btn" id="find-user-btn" type="button" hidden>找用户</button>
+      </div>
+    </header>
+
+    <div class="msg-tabs" id="msg-tabs">
+      <button type="button" class="msg-tab is-active" data-tab="normal">正常会话</button>
+      <button type="button" class="msg-tab" data-tab="customers" id="tab-customers" hidden>客户信息</button>
+    </div>
+
+    <div class="section" style="padding-top:0">
+      <p class="muted" style="margin:0 0 8px" id="hint">右键（手机长按）可删除聊天记录或隐藏会话</p>
+    </div>
+    <div class="chat-list" id="conversations"><div class="empty">加载中...</div></div>
+
+    <div class="section" id="user-picker" hidden>
+      <div class="card">
+        <div class="field" style="margin:0">
+          <label>选择用户发起官方会话</label>
+          <div id="user-list" class="admin-user-pick"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="tabbar"></div>
+  </div>
+
+  <div class="ctx-menu" id="ctx-menu">
+    <button type="button" id="ctx-clear" class="danger">删除聊天记录</button>
+    <button type="button" id="ctx-hide">隐藏会话</button>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    const user = requireLogin();
+    let menuConvId = null;
+    let pressTimer = null;
+    let currentTab = new URLSearchParams(location.search).get("tab") === "customers" ? "customers" : "normal";
+    let isButler = false;
+    let isAdmin = false;
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1600);
+    }
+
+    if (user) {
+      mountBottomNav("chat");
+      bindContextMenu();
+      initPage();
+    }
+
+    async function initPage() {
+      try {
+        const me = await api("/api/me");
+        setUser({ ...getUser(), ...me });
+        isButler = Number(me.is_merchant) === 1;
+        isAdmin = Number(me.is_admin) === 1;
+        // 仅管家/官方显示「客户信息」
+        document.getElementById("tab-customers").hidden = !(isButler || isAdmin);
+        document.getElementById("find-user-btn").hidden = !isAdmin;
+        if (!(isButler || isAdmin) && currentTab === "customers") {
+          currentTab = "normal";
+        }
+        syncTabs();
+        loadList();
+      } catch (e) {
+        toast(e.message);
+        loadList();
+      }
+    }
+
+    function syncTabs() {
+      document.querySelectorAll(".msg-tab").forEach((el) => {
+        el.classList.toggle("is-active", el.dataset.tab === currentTab);
+      });
+      document.getElementById("hint").textContent =
+        currentTab === "customers"
+          ? isAdmin
+            ? "客户/平台相关会话；可点右上角「找用户」"
+            : "客户咨询、预约相关会话在这里"
+          : "右键（手机长按）可删除聊天记录或隐藏会话";
+    }
+
+    document.getElementById("msg-tabs").addEventListener("click", (e) => {
+      const btn = e.target.closest(".msg-tab");
+      if (!btn || btn.hidden) return;
+      currentTab = btn.dataset.tab;
+      document.getElementById("user-picker").hidden = true;
+      syncTabs();
+      loadList();
+    });
+
+    function hideMenu() {
+      document.getElementById("ctx-menu").classList.remove("show");
+      menuConvId = null;
+    }
+
+    function showMenu(x, y, convId) {
+      menuConvId = convId;
+      const menu = document.getElementById("ctx-menu");
+      menu.classList.add("show");
+      const pad = 8;
+      const mw = menu.offsetWidth || 160;
+      const mh = menu.offsetHeight || 90;
+      const left = Math.min(x, window.innerWidth - mw - pad);
+      const top = Math.min(y, window.innerHeight - mh - pad);
+      menu.style.left = `${Math.max(pad, left)}px`;
+      menu.style.top = `${Math.max(pad, top)}px`;
+    }
+
+    function bindContextMenu() {
+      document.addEventListener("click", hideMenu);
+      document.addEventListener("scroll", hideMenu, true);
+
+      document.getElementById("ctx-clear").onclick = async (e) => {
+        e.stopPropagation();
+        const id = menuConvId;
+        hideMenu();
+        if (!id) return;
+        if (!confirm("确定删除该会话的全部聊天记录？")) return;
+        try {
+          await api(`/api/conversations/${id}/messages`, { method: "DELETE" });
+          toast("聊天记录已删除");
+          loadList();
+        } catch (err) {
+          toast(err.message || "删除失败");
+        }
+      };
+
+      document.getElementById("ctx-hide").onclick = async (e) => {
+        e.stopPropagation();
+        const id = menuConvId;
+        hideMenu();
+        if (!id) return;
+        try {
+          await api(`/api/conversations/${id}/hide`, { method: "POST", body: {} });
+          toast("已隐藏");
+          loadList();
+        } catch (err) {
+          toast(err.message || "隐藏失败");
+        }
+      };
+    }
+
+    function bindItemEvents(convBox) {
+      convBox.querySelectorAll(".list-item[data-id]").forEach((el) => {
+        const id = Number(el.dataset.id);
+        const name = el.dataset.name || "聊天";
+        const merchant = Number(el.dataset.merchant || 0);
+
+        el.addEventListener("click", () => openChat(id, name, merchant));
+
+        el.addEventListener("contextmenu", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          showMenu(e.clientX, e.clientY, id);
+        });
+
+        el.addEventListener(
+          "touchstart",
+          (e) => {
+            const t = e.touches[0];
+            pressTimer = setTimeout(() => {
+              showMenu(t.clientX, t.clientY, id);
+            }, 480);
+          },
+          { passive: true }
+        );
+        el.addEventListener("touchend", () => clearTimeout(pressTimer));
+        el.addEventListener("touchmove", () => clearTimeout(pressTimer));
+      });
+    }
+
+    async function loadNormal() {
+      const convBox = document.getElementById("conversations");
+      const convs = await api("/api/conversations");
+      const totalUnread = convs.reduce((s, c) => s + Number(c.unread_count || 0), 0);
+      document.getElementById("unread-total").textContent = totalUnread
+        ? `未读 ${totalUnread}`
+        : "暂无未读";
+
+      convBox.innerHTML = convs.length
+        ? convs
+            .map((c) => {
+              const unread = Number(c.unread_count || 0);
+              const unreadHtml = unread
+                ? `<span class="conv-unread">${unread}条未读</span>`
+                : "";
+              const name = (c.peer_name || "用户").replace(/"/g, "&quot;");
+              return `
+            <div class="list-item ${unread ? "has-unread" : ""}" data-id="${c.id}" data-name="${name}" data-merchant="0">
+              <div class="avatar">${c.peer_avatar ? `<img src="${c.peer_avatar}" alt="">` : (c.peer_name || "?").slice(0, 1)}</div>
+              <div class="list-item__meta">
+                <strong>${c.peer_name || "用户"} ${unreadHtml}</strong>
+                <span>${c.last_message || "开始聊天吧"}</span>
+              </div>
+              ${unread ? `<span class="conv-badge">+${unread > 99 ? "99" : unread}</span>` : ""}
+            </div>`;
+            })
+            .join("")
+        : `<div class="empty">暂无会话<br/>关注用户后可私聊，或预约管家咨询</div>`;
+      bindItemEvents(convBox);
+    }
+
+    async function loadCustomers() {
+      const convBox = document.getElementById("conversations");
+      const list = await api("/api/conversations/customers");
+      document.getElementById("unread-total").textContent = list.length
+        ? `客户 ${list.length}`
+        : "暂无客户";
+
+      if (!list.length) {
+        convBox.innerHTML = `<div class="empty">${
+          isAdmin
+            ? "暂无平台会话<br/>可点右上角「找用户」发起沟通"
+            : "暂无客户会话<br/>客户预约咨询后会出现在这里"
+        }</div>`;
+        return;
+      }
+
+      convBox.innerHTML = list
+        .map((c) => {
+          const tag = c.is_service
+            ? `<span class="chat-tag">服务咨询</span>`
+            : isAdmin && c.is_participant === false
+              ? `<span class="chat-tag chat-tag--muted">平台旁听</span>`
+              : `<span class="chat-tag chat-tag--soft">客户私聊</span>`;
+          const name = String(c.peer_name || "客户").replace(/"/g, "&quot;");
+          return `
+            <div class="list-item" data-id="${c.id}" data-name="${name}" data-merchant="${c.is_service ? 1 : 0}">
+              <div class="avatar">${c.peer_avatar ? `<img src="${c.peer_avatar}" alt="">` : (c.peer_name || "?").slice(0, 1)}</div>
+              <div class="list-item__meta">
+                <strong>${c.peer_name || "客户"} ${tag}</strong>
+                <span>${c.last_message || "暂无消息"}</span>
+              </div>
+            </div>`;
+        })
+        .join("");
+      bindItemEvents(convBox);
+    }
+
+    async function loadList() {
+      const convBox = document.getElementById("conversations");
+      convBox.innerHTML = `<div class="empty">加载中...</div>`;
+      try {
+        if (currentTab === "customers") await loadCustomers();
+        else await loadNormal();
+        refreshUnreadBadge();
+      } catch (e) {
+        convBox.innerHTML = `<div class="empty">${e.message}</div>`;
+      }
+    }
+
+    function openChat(id, name, merchant) {
+      let url = `/pages/chat-room.html?id=${id}&name=${encodeURIComponent(name || "聊天")}`;
+      if (merchant) url += `&merchant=1`;
+      location.href = url;
+    }
+
+    document.getElementById("find-user-btn").onclick = async () => {
+      const picker = document.getElementById("user-picker");
+      picker.hidden = !picker.hidden;
+      if (picker.hidden) return;
+      try {
+        const users = await api("/api/admin/users");
+        const box = document.getElementById("user-list");
+        box.innerHTML = users
+          .filter((u) => Number(u.id) !== Number(user.id) && Number(u.status) === 1)
+          .slice(0, 80)
+          .map(
+            (u) => `
+            <button type="button" class="admin-pick-item" data-id="${u.id}" data-name="${String(u.nickname || "").replace(/"/g, "&quot;")}">
+              <strong>${u.nickname || "用户"}</strong>
+              <span class="muted">${u.account}${Number(u.is_merchant) ? " · 管家" : ""}</span>
+            </button>`
+          )
+          .join("");
+      } catch (e) {
+        toast(e.message);
+      }
+    };
+
+    document.getElementById("user-list").addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-id]");
+      if (!btn) return;
+      try {
+        const conv = await api("/api/conversations", {
+          method: "POST",
+          body: { peer_id: Number(btn.dataset.id) },
+        });
+        openChat(conv.id, btn.dataset.name || "用户", 0);
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+  </script>
+</body>
+</html>

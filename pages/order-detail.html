@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 订单详情</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+  <style>
+    .detail-hero {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+    }
+    .detail-hero img {
+      width: 72px;
+      height: 72px;
+      object-fit: cover;
+      border-radius: 12px;
+      background: #efe8de;
+    }
+    .detail-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 0;
+      border-bottom: 1px solid #f0ebe3;
+      font-size: 0.9rem;
+    }
+    .detail-row:last-child { border-bottom: 0; }
+    .detail-row span:first-child { color: #8a8378; flex-shrink: 0; }
+    .detail-row span:last-child { text-align: right; word-break: break-all; }
+    .detail-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 4px;
+    }
+    .detail-actions .btn { width: auto; padding: 10px 16px; flex: 1; min-width: 120px; }
+  </style>
+</head>
+<body>
+  <div class="app-shell" style="padding-bottom:24px">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" id="back">←</button>
+      <h1>订单详情</h1>
+      <span style="width:36px"></span>
+    </header>
+
+    <section class="section">
+      <div class="card" id="summary"><div class="muted">加载中...</div></div>
+    </section>
+
+    <section class="section" style="margin-top:12px">
+      <div class="card" id="info"></div>
+    </section>
+
+    <section class="section" style="margin-top:12px">
+      <div class="detail-actions" id="actions"></div>
+    </section>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    requireLogin();
+    const orderId = Number(new URLSearchParams(location.search).get("id") || 0);
+    let order = null;
+
+    document.getElementById("back").onclick = () => {
+      if (history.length > 1) history.back();
+      else location.href = "/pages/my-orders.html";
+    };
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1600);
+    }
+
+    function normalizeStatus(status) {
+      if (status === "待确认") return "待付款";
+      return status || "-";
+    }
+
+    function row(label, value) {
+      if (value == null || value === "") return "";
+      return `<div class="detail-row"><span>${label}</span><span>${value}</span></div>`;
+    }
+
+    function render() {
+      const o = order;
+      const status = normalizeStatus(o.status);
+      document.getElementById("summary").innerHTML = `
+        <div class="detail-hero">
+          ${o.image_url ? `<img src="${o.image_url}" alt="">` : ""}
+          <div style="flex:1;min-width:0">
+            <strong>${o.title || "订单"}</strong>
+            <div class="muted" style="margin-top:4px">${o.merchant_name || "上门管家"}</div>
+            <div style="margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:8px">
+              <span style="font-weight:700;color:#c45c26">¥${Number(o.amount || 0).toFixed(2)}</span>
+              <span class="order-status">${status}</span>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const timeRange =
+        o.time_start || o.time_end
+          ? `${o.time_start || "--:--"} - ${o.time_end || "--:--"}`
+          : "";
+      document.getElementById("info").innerHTML =
+        row("订单编号", o.id) +
+        row("下单时间", formatTime(o.created_at)) +
+        row("上门日期", o.service_date ? String(o.service_date).slice(0, 10) : "") +
+        row("上门时段", timeRange) +
+        row("上门地址", o.address || "") +
+        row("备注", o.remark || "") +
+        row("管家服务", o.merchant_title || "") +
+        (o.rating
+          ? row("我的评分", `${"★".repeat(Number(o.rating))}${"☆".repeat(5 - Number(o.rating))}`)
+          : "") +
+        (o.review_content ? row("评价内容", o.review_content) : "");
+
+      const box = document.getElementById("actions");
+      if (status === "待付款") {
+        box.innerHTML = `
+          <button class="btn" data-act="pay">去付款</button>
+          <button class="btn btn--ghost" data-act="refund">申请退款</button>
+        `;
+      } else if (status === "待收货") {
+        box.innerHTML = `
+          <button class="btn" data-act="receive">确认收货</button>
+          <button class="btn btn--ghost" data-act="refund">申请退款</button>
+        `;
+      } else if (status === "退款中") {
+        box.innerHTML = `<button class="btn" data-act="refund_done">查看退款进度</button>`;
+      } else if (status === "待评价") {
+        box.innerHTML = `<button class="btn" data-act="review">去评价</button>`;
+      } else if (status === "已评价") {
+        box.innerHTML = `<button class="btn btn--ghost" data-act="view-review">查看评价</button>`;
+      } else {
+        box.innerHTML = `<button class="btn btn--ghost" onclick="location.href='/pages/my-orders.html'">返回订单列表</button>`;
+      }
+    }
+
+    document.getElementById("actions").addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-act]");
+      if (!btn) return;
+      const action = btn.dataset.act;
+      if (action === "pay") {
+        location.href = `/pages/pay.html?id=${orderId}`;
+        return;
+      }
+      if (action === "review" || action === "view-review") {
+        location.href = `/pages/review.html?id=${orderId}`;
+        return;
+      }
+      if (action === "receive" && !confirm("确认已完成上门服务并收货？")) return;
+      if (action === "refund" && !confirm("确认申请退款？")) return;
+      if (action === "refund_done") toast("退款处理中，稍后将到账");
+
+      try {
+        await api(`/api/orders/${orderId}/status`, {
+          method: "POST",
+          body: { action },
+        });
+        const tips = {
+          receive: "已确认收货",
+          refund: "已提交退款",
+          refund_done: "退款已完成",
+        };
+        toast(tips[action] || "操作成功");
+        await load();
+      } catch (err) {
+        toast(err.message || "操作失败");
+      }
+    });
+
+    async function load() {
+      if (!orderId) {
+        document.getElementById("summary").innerHTML = `<div class="empty">订单不存在</div>`;
+        return;
+      }
+      try {
+        order = await api(`/api/orders/${orderId}`);
+        render();
+      } catch (e) {
+        document.getElementById("summary").innerHTML = `<div class="empty">${e.message}</div>`;
+        document.getElementById("info").innerHTML = "";
+        document.getElementById("actions").innerHTML = "";
+      }
+    }
+
+    load();
+  </script>
+</body>
+</html>

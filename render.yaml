@@ -1,0 +1,28 @@
+# Render Blueprint：连接仓库后可一键创建 Web Service
+# https://dashboard.render.com/blueprints
+services:
+  - type: web
+    name: yijing-clothing
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: cd server && npm install
+    startCommand: cd server && node init-db.js && node migrate-all.js && node index.js
+    healthCheckPath: /
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: "3306"
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_NAME
+        sync: false
+      - key: DB_SSL
+        value: "true"

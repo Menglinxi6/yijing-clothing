@@ -1,0 +1,15 @@
+Navicat 连接信息（phpStudy MySQL 5.7）
+
+连接名：衣境服装库
+主机：127.0.0.1
+端口：3306
+用户名：root
+密码：root
+数据库：yijing_clothing
+
+演示账号：demo@yijing.com / 123456
+
+表说明：
+- users      用户登录注册
+- categories 服饰分类
+- clothes    衣物信息
