@@ -1562,6 +1562,30 @@ img, video { max-width: 100%; display: block; }
   line-height: 1;
 }
 
+.wardrobe-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 16px 8px;
+}
+.wardrobe-filters--season {
+  padding-bottom: 4px;
+}
+.wardrobe-filters .chip {
+  border: 0;
+  border-radius: 999px;
+  padding: 7px 12px;
+  font-size: 0.8rem;
+  background: #ece7df;
+  color: #5a534a;
+  cursor: pointer;
+}
+.wardrobe-filters .chip.is-active {
+  background: #2f4a3c;
+  color: #fff;
+  font-weight: 600;
+}
+
 .clothes-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

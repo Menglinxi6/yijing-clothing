@@ -48,7 +48,7 @@ async function main() {
   if (catCount[0].c === 0) {
     await conn.query(
       `INSERT INTO categories (name, sort) VALUES
-      ('上衣',1),('裤子',2),('裙子',3),('外套',4),('鞋子',5),('配饰',6)`
+      ('上衣',1),('裤子',2),('裙子',3),('外套',4),('大衣',5),('鞋子',6),('配饰',7),('包包',8)`
     );
   }
 

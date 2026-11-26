@@ -91,6 +91,8 @@
     </section>
 
     <div class="recommend">—— 我的衣橱 ——</div>
+    <div class="wardrobe-filters" id="cat-filters"></div>
+    <div class="wardrobe-filters wardrobe-filters--season" id="season-filters"></div>
     <div class="clothes-grid" id="clothes"></div>
   </div>
   <div class="toast" id="toast"></div>
@@ -105,6 +107,10 @@
     let quota = { count: 0, freeLimit: FREE_LIMIT, unlocked: false, canAdd: true, unlockFee: UNLOCK_FEE };
     let editingId = null;
     let clothesCache = [];
+    let categoriesCache = [];
+    let filterCat = "all";
+    let filterSeason = "all";
+    const SEASON_OPTS = ["全部季节", "春天", "夏天", "秋天", "冬天", "四季"];
 
     const imageInput = document.getElementById("image");
     const formTitle = document.getElementById("form-title");
@@ -234,28 +240,55 @@
 
     async function loadCategories() {
       const cats = await api("/api/categories");
-      document.getElementById("category").innerHTML = cats
+      categoriesCache = cats || [];
+      document.getElementById("category").innerHTML = categoriesCache
         .map((c) => `<option value="${c.id}">${c.name}</option>`)
         .join("");
+      renderCatFilters();
+      renderSeasonFilters();
     }
 
-    async function loadClothes() {
-      const data = await api("/api/clothes");
-      const list = Array.isArray(data) ? data : data.list || [];
-      if (data && data.quota) quota = data.quota;
-      else {
-        try {
-          quota = await api("/api/clothes/quota");
-        } catch (_) {}
-      }
-      renderQuota();
+    function renderCatFilters() {
+      const box = document.getElementById("cat-filters");
+      const chips = [
+        `<button type="button" class="chip ${filterCat === "all" ? "is-active" : ""}" data-cat="all">全部类型</button>`,
+        ...categoriesCache.map(
+          (c) =>
+            `<button type="button" class="chip ${String(filterCat) === String(c.id) ? "is-active" : ""}" data-cat="${c.id}">${escapeHtml(
+              c.name
+            )}</button>`
+        ),
+      ];
+      box.innerHTML = chips.join("");
+    }
 
+    function renderSeasonFilters() {
+      const box = document.getElementById("season-filters");
+      box.innerHTML = SEASON_OPTS.map((name) => {
+        const key = name === "全部季节" ? "all" : name;
+        return `<button type="button" class="chip ${filterSeason === key ? "is-active" : ""}" data-season="${key}">${name}</button>`;
+      }).join("");
+    }
+
+    function filteredClothes() {
+      return clothesCache.filter((c) => {
+        const catOk = filterCat === "all" || String(c.category_id) === String(filterCat);
+        const seasonOk = filterSeason === "all" || c.season === filterSeason;
+        return catOk && seasonOk;
+      });
+    }
+
+    function renderClothesList() {
       const box = document.getElementById("clothes");
-      if (!list.length) {
+      const list = filteredClothes();
+      if (!clothesCache.length) {
         box.innerHTML = `<div class="empty" style="grid-column:1/-1">衣橱还是空的，添加第一件衣服吧</div>`;
         return;
       }
-      clothesCache = list;
+      if (!list.length) {
+        box.innerHTML = `<div class="empty" style="grid-column:1/-1">这个分类下还没有衣物</div>`;
+        return;
+      }
       box.innerHTML = list
         .map(
           (c) => `
@@ -277,6 +310,36 @@
       `
         )
         .join("");
+    }
+
+    document.getElementById("cat-filters").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-cat]");
+      if (!btn) return;
+      filterCat = btn.dataset.cat;
+      renderCatFilters();
+      renderClothesList();
+    });
+
+    document.getElementById("season-filters").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-season]");
+      if (!btn) return;
+      filterSeason = btn.dataset.season;
+      renderSeasonFilters();
+      renderClothesList();
+    });
+
+    async function loadClothes() {
+      const data = await api("/api/clothes");
+      const list = Array.isArray(data) ? data : data.list || [];
+      if (data && data.quota) quota = data.quota;
+      else {
+        try {
+          quota = await api("/api/clothes/quota");
+        } catch (_) {}
+      }
+      renderQuota();
+      clothesCache = list;
+      renderClothesList();
     }
 
     function resetFormMode() {

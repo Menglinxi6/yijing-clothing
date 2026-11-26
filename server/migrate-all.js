@@ -20,6 +20,7 @@ const scripts = [
   "migrate-chat-media.js",
   "migrate-addresses.js",
   "migrate-wardrobe-unlock.js",
+  "migrate-clothes-categories.js",
 ];
 
 let failed = 0;
