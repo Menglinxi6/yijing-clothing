@@ -1,0 +1,29 @@
+# GitHub Actions：push 到 main 后自动 SSH 到阿里云执行部署脚本
+name: Deploy to Aliyun
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # 允许在 GitHub 网页上手动点「Run workflow」
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: SSH deploy
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          password: ${{ secrets.SERVER_PASSWORD }}
+          port: ${{ secrets.SERVER_PORT || 22 }}
+          script_stop: true
+          script: |
+            set -e
+            if [ -x /root/deploy-yijing.sh ]; then
+              bash /root/deploy-yijing.sh
+            else
+              echo "deploy-yijing.sh 不存在，请先在服务器装好三件套"
+              exit 1
+            fi
+            echo "GitHub Actions deploy finished"
