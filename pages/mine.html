@@ -35,10 +35,10 @@
           <div class="list-item__meta"><strong>客户订单</strong><span>客户预约我的服务单</span></div>
         </a>
 
-        <a class="menu-item" href="/pages/publish.html" id="publish-entry">
+        <a class="menu-item" href="/pages/publish.html" id="publish-entry" hidden>
           <div class="list-item__meta">
             <strong id="publish-title">管家分享</strong>
-            <span id="publish-desc">发布图片或视频</span>
+            <span id="publish-desc">发布后会出现在「管家」页</span>
           </div>
         </a>
         <a class="menu-item" href="/pages/analyze.html">
@@ -97,13 +97,15 @@
         const isAdmin = Number(me.is_admin) === 1;
 
         adminEntry.hidden = !isAdmin;
-        document.getElementById("publish-title").textContent = "管家分享";
+        const publishEntry = document.getElementById("publish-entry");
 
         if (isButler) {
           tag.hidden = false;
           tag.classList.add("is-show");
           upgradeBtn.hidden = true;
           clientOrders.hidden = false;
+          publishEntry.hidden = false;
+          document.getElementById("publish-title").textContent = "管家分享";
           document.getElementById("publish-desc").textContent = "发布后会出现在「管家」页";
         } else {
           tag.hidden = true;
@@ -111,7 +113,8 @@
           upgradeBtn.hidden = isAdmin;
           if (!isAdmin) upgradeBtn.textContent = "升级为管家";
           clientOrders.hidden = true;
-          document.getElementById("publish-desc").textContent = "发布后会出现在「分享」页";
+          // 普通用户看不到管家分享，也没有客户订单/客户聊天入口
+          publishEntry.hidden = true;
         }
       } catch (e) {
         toast(e.message);

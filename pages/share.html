@@ -13,12 +13,12 @@
       <h1>管家</h1>
       <div class="topbar__right">
         <a class="history-btn" href="/pages/butler-book.html">上门预约</a>
-        <a class="icon-btn" href="/pages/publish.html" title="发布">+</a>
+        <a class="icon-btn" id="publish-plus" href="/pages/publish.html" title="发布" hidden>+</a>
       </div>
     </header>
 
     <div class="section" style="padding-bottom:0">
-      <p class="muted" style="margin:0">认证管家发布的内容；点右上角 + 也可分享（按身份进入对应页）</p>
+      <p class="muted" style="margin:0" id="share-hint">认证管家发布的穿搭与服务内容</p>
     </div>
 
     <div class="post-list" id="list"><div class="empty">加载中...</div></div>
@@ -31,6 +31,12 @@
     const user = requireLogin();
     if (user) {
       mountBottomNav("butler");
+      const isButler = Number(user.is_merchant) === 1;
+      const plus = document.getElementById("publish-plus");
+      plus.hidden = !isButler;
+      document.getElementById("share-hint").textContent = isButler
+        ? "你是认证管家，点右上角 + 可发布到本页"
+        : "这里只展示认证管家的内容；升级为管家后才能发布";
       loadPosts();
     }
 
