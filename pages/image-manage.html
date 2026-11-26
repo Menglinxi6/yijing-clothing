@@ -60,17 +60,18 @@
           <select id="category"></select>
         </div>
         <div class="field">
-          <label>颜色 / 季节</label>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-            <input id="color" placeholder="颜色，如黑色" />
-            <select id="season">
-              <option value="春天">春天</option>
-              <option value="夏天">夏天</option>
-              <option value="秋天">秋天</option>
-              <option value="冬天">冬天</option>
-              <option value="四季">四季</option>
-            </select>
-          </div>
+          <label>颜色</label>
+          <input id="color" placeholder="例如 黑色、米色、花色" />
+        </div>
+        <div class="field">
+          <label>季节（下拉选择）</label>
+          <select id="season">
+            <option value="春天">春天</option>
+            <option value="夏天">夏天</option>
+            <option value="秋天">秋天</option>
+            <option value="冬天">冬天</option>
+            <option value="四季" selected>四季</option>
+          </select>
         </div>
         <div class="field">
           <label>图片（可选）</label>
@@ -285,7 +286,7 @@
       cancelEditBtn.hidden = true;
       document.getElementById("name").value = "";
       document.getElementById("color").value = "";
-      document.getElementById("season").value = "春天";
+      document.getElementById("season").value = "四季";
       resetUpload();
     }
 
