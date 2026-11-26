@@ -19,6 +19,7 @@ const scripts = [
   "migrate-platform-fees.js",
   "migrate-chat-media.js",
   "migrate-addresses.js",
+  "migrate-wardrobe-unlock.js",
 ];
 
 let failed = 0;

@@ -44,11 +44,45 @@ function fail(res, message = "error", code = 1) {
 async function getUser(req) {
   const userId = Number(req.headers["x-user-id"] || req.query.userId || 0);
   if (!userId) return null;
-  const [rows] = await pool.query(
-    "SELECT id, nickname, account, avatar, is_merchant, is_admin, created_at FROM users WHERE id=? AND status=1",
-    [userId]
-  );
-  return rows[0] || null;
+  try {
+    const [rows] = await pool.query(
+      "SELECT id, nickname, account, avatar, is_merchant, is_admin, wardrobe_unlocked, created_at FROM users WHERE id=? AND status=1",
+      [userId]
+    );
+    return rows[0] || null;
+  } catch (e) {
+    if (e.code !== "ER_BAD_FIELD_ERROR") throw e;
+    const [rows] = await pool.query(
+      "SELECT id, nickname, account, avatar, is_merchant, is_admin, created_at FROM users WHERE id=? AND status=1",
+      [userId]
+    );
+    return rows[0] ? { ...rows[0], wardrobe_unlocked: 0 } : null;
+  }
+}
+
+const WARDROBE_FREE_LIMIT = 30;
+const WARDROBE_UNLOCK_FEE = 9.9;
+
+async function getWardrobeQuota(userId) {
+  const [[cnt]] = await pool.query("SELECT COUNT(*) AS c FROM clothes WHERE user_id=?", [userId]);
+  let unlocked = 0;
+  try {
+    const [urows] = await pool.query(
+      "SELECT wardrobe_unlocked FROM users WHERE id=? LIMIT 1",
+      [userId]
+    );
+    unlocked = Number(urows[0]?.wardrobe_unlocked || 0) === 1 ? 1 : 0;
+  } catch (e) {
+    if (e.code !== "ER_BAD_FIELD_ERROR") throw e;
+  }
+  const count = Number(cnt.c || 0);
+  return {
+    count,
+    freeLimit: WARDROBE_FREE_LIMIT,
+    unlocked: unlocked === 1,
+    canAdd: unlocked === 1 || count < WARDROBE_FREE_LIMIT,
+    unlockFee: WARDROBE_UNLOCK_FEE,
+  };
 }
 
 function requireAdmin(user) {
@@ -2047,6 +2081,17 @@ app.post("/api/conversations/:id/hide", async (req, res) => {
 });
 
 /* ---------- 衣橱（形象管理） ---------- */
+app.get("/api/clothes/quota", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    ok(res, await getWardrobeQuota(user.id));
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取衣橱额度失败");
+  }
+});
+
 app.get("/api/clothes", async (req, res) => {
   try {
     const user = await getUser(req);
@@ -2059,9 +2104,35 @@ app.get("/api/clothes", async (req, res) => {
        ORDER BY c.id DESC`,
       [user.id]
     );
-    ok(res, rows);
+    const quota = await getWardrobeQuota(user.id);
+    ok(res, { list: rows, quota });
   } catch (e) {
     fail(res, "获取衣橱失败");
+  }
+});
+
+app.post("/api/clothes/unlock", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (Number(user.wardrobe_unlocked) === 1) {
+      return ok(res, { unlocked: true }, "已解锁");
+    }
+    if (!req.body?.paid) return fail(res, "请先完成支付");
+    await pool.query("UPDATE users SET wardrobe_unlocked=1 WHERE id=?", [user.id]);
+    try {
+      await pool.query(
+        `INSERT INTO platform_fees (user_id, order_id, fee_type, amount, remark)
+         VALUES (?, NULL, 'wardrobe_unlock', ?, '衣橱永久解锁格子')`,
+        [user.id, WARDROBE_UNLOCK_FEE]
+      );
+    } catch (_) {
+      /* platform_fees 可能尚未迁移，不影响解锁 */
+    }
+    ok(res, { unlocked: true, unlockFee: WARDROBE_UNLOCK_FEE }, "衣橱格子已永久解锁");
+  } catch (e) {
+    console.error(e);
+    fail(res, "解锁失败");
   }
 });
 
@@ -2069,6 +2140,13 @@ app.post("/api/clothes", upload.single("image"), async (req, res) => {
   try {
     const user = await getUser(req);
     if (!user) return fail(res, "请先登录", 401);
+    const quota = await getWardrobeQuota(user.id);
+    if (!quota.canAdd) {
+      return fail(
+        res,
+        `衣橱免费格子已满（${WARDROBE_FREE_LIMIT}件），支付 ¥${WARDROBE_UNLOCK_FEE} 可永久解锁`
+      );
+    }
     const { name, category_id, color, season, remark } = req.body;
     if (!name) return fail(res, "请填写衣物名称");
     const image = req.file ? `/uploads/${req.file.filename}` : null;
@@ -2077,7 +2155,7 @@ app.post("/api/clothes", upload.single("image"), async (req, res) => {
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [user.id, category_id || null, name, color || null, season || null, image, remark || null]
     );
-    ok(res, { id: result.insertId }, "添加成功");
+    ok(res, { id: result.insertId, quota: await getWardrobeQuota(user.id) }, "添加成功");
   } catch (e) {
     fail(res, "添加失败");
   }
