@@ -47,7 +47,7 @@
 
     <section class="section" style="margin-top:12px">
       <div class="card">
-        <h3 style="margin:0 0 12px;font-size:1rem">添加衣物到衣橱</h3>
+        <h3 style="margin:0 0 12px;font-size:1rem" id="form-title">添加衣物到衣橱</h3>
         <div class="quota-bar" id="quota-bar">
           <span>免费格子 <strong id="quota-text">-/30</strong></span>
         </div>
@@ -83,6 +83,7 @@
         </div>
         <div class="btn-row">
           <button class="btn" id="add-btn">加入衣橱</button>
+          <button class="btn btn--soft" id="cancel-edit-btn" type="button" hidden>取消修改</button>
           <button class="btn btn--blue" id="butler-btn" type="button">隔夜预约上门管家</button>
         </div>
       </div>
@@ -101,8 +102,13 @@
     const FREE_LIMIT = 30;
     const UNLOCK_FEE = 9.9;
     let quota = { count: 0, freeLimit: FREE_LIMIT, unlocked: false, canAdd: true, unlockFee: UNLOCK_FEE };
+    let editingId = null;
+    let clothesCache = [];
 
     const imageInput = document.getElementById("image");
+    const formTitle = document.getElementById("form-title");
+    const addBtn = document.getElementById("add-btn");
+    const cancelEditBtn = document.getElementById("cancel-edit-btn");
     const uploadBox = document.getElementById("upload-box");
     const preview = document.getElementById("preview");
     const uploadPlus = document.getElementById("upload-plus");
@@ -248,24 +254,99 @@
         box.innerHTML = `<div class="empty" style="grid-column:1/-1">衣橱还是空的，添加第一件衣服吧</div>`;
         return;
       }
+      clothesCache = list;
       box.innerHTML = list
         .map(
           (c) => `
-        <div class="clothes-item">
+        <div class="clothes-item" data-id="${c.id}">
           ${
             c.image
-              ? `<img src="${c.image}" alt="${c.name}" />`
+              ? `<img src="${c.image}" alt="${escapeHtml(c.name)}" />`
               : `<div style="height:120px;background:#eee;display:grid;place-items:center;color:#999">暂无图</div>`
           }
           <div class="info">
-            <strong>${c.name}</strong>
-            <span>${c.category_name || "未分类"} · ${c.color || "—"} · ${c.season || "—"}</span>
+            <strong>${escapeHtml(c.name)}</strong>
+            <span>${escapeHtml(c.category_name || "未分类")} · ${escapeHtml(c.color || "—")} · ${escapeHtml(c.season || "—")}</span>
+          </div>
+          <div class="clothes-actions">
+            <button type="button" class="act-edit" data-act="edit">修改</button>
+            <button type="button" class="act-del" data-act="del">删除</button>
           </div>
         </div>
       `
         )
         .join("");
     }
+
+    function resetFormMode() {
+      editingId = null;
+      formTitle.textContent = "添加衣物到衣橱";
+      addBtn.textContent = "加入衣橱";
+      cancelEditBtn.hidden = true;
+      document.getElementById("name").value = "";
+      document.getElementById("color").value = "";
+      document.getElementById("season").value = "春天";
+      resetUpload();
+    }
+
+    function startEdit(item) {
+      editingId = item.id;
+      formTitle.textContent = "修改衣物";
+      addBtn.textContent = "保存修改";
+      cancelEditBtn.hidden = false;
+      document.getElementById("name").value = item.name || "";
+      document.getElementById("color").value = item.color || "";
+      document.getElementById("season").value = item.season || "四季";
+      if (item.category_id) document.getElementById("category").value = String(item.category_id);
+      resetUpload();
+      if (item.image) {
+        uploadPlus.hidden = true;
+        uploadTip.hidden = true;
+        preview.hidden = false;
+        preview.classList.add("is-show");
+        uploadBox.classList.add("has-media");
+        preview.innerHTML = `
+          <img src="${item.image}" alt="当前图片" />
+          <button type="button" class="upload-box__change" id="change-media">更换图片</button>
+        `;
+        document.getElementById("change-media").addEventListener("click", (e) => {
+          e.stopPropagation();
+          openPicker();
+        });
+      }
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    document.getElementById("clothes").addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-act]");
+      if (!btn) return;
+      const card = btn.closest(".clothes-item");
+      if (!card) return;
+      const id = Number(card.dataset.id);
+      const item = clothesCache.find((x) => Number(x.id) === id);
+      if (!item) return;
+
+      if (btn.dataset.act === "edit") {
+        startEdit(item);
+        return;
+      }
+      if (btn.dataset.act === "del") {
+        if (!confirm(`确定删除「${item.name}」？`)) return;
+        try {
+          await api(`/api/clothes/${id}`, { method: "DELETE" });
+          toast("已删除");
+          if (editingId === id) resetFormMode();
+          await loadClothes();
+        } catch (err) {
+          toast(err.message);
+        }
+      }
+    });
+
+    cancelEditBtn.addEventListener("click", () => {
+      resetFormMode();
+      toast("已取消修改");
+    });
 
     function resetUpload() {
       imageInput.value = "";
@@ -281,14 +362,16 @@
       uploadBox.classList.remove("has-media");
     }
 
-    document.getElementById("add-btn").addEventListener("click", async () => {
-      if (!quota.canAdd && !quota.unlocked) {
+    addBtn.addEventListener("click", async () => {
+      const name = document.getElementById("name").value.trim();
+      if (!name) return toast("请填写名称");
+
+      if (!editingId && !quota.canAdd && !quota.unlocked) {
         toast(`免费 ${FREE_LIMIT} 件已满，请先解锁`);
         await unlockWardrobe();
         return;
       }
-      const name = document.getElementById("name").value.trim();
-      if (!name) return toast("请填写名称");
+
       const fd = new FormData();
       fd.append("name", name);
       fd.append("category_id", document.getElementById("category").value);
@@ -296,15 +379,22 @@
       fd.append("season", document.getElementById("season").value);
       const file = imageInput.files[0];
       if (file) fd.append("image", file);
+
       try {
-        await api("/api/clothes", { method: "POST", body: fd });
-        toast("已加入衣橱");
-        document.getElementById("name").value = "";
-        document.getElementById("color").value = "";
-        resetUpload();
+        if (editingId) {
+          await api(`/api/clothes/${editingId}`, { method: "PUT", body: fd });
+          toast("已修改");
+          resetFormMode();
+        } else {
+          await api("/api/clothes", { method: "POST", body: fd });
+          toast("已加入衣橱");
+          document.getElementById("name").value = "";
+          document.getElementById("color").value = "";
+          resetUpload();
+        }
         loadClothes();
       } catch (e) {
-        if (String(e.message || "").includes("永久解锁")) {
+        if (!editingId && String(e.message || "").includes("永久解锁")) {
           toast(e.message);
           await unlockWardrobe();
           return;

@@ -2161,6 +2161,60 @@ app.post("/api/clothes", upload.single("image"), async (req, res) => {
   }
 });
 
+app.put("/api/clothes/:id", upload.single("image"), async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const id = Number(req.params.id);
+    if (!id) return fail(res, "无效衣物");
+    const [owned] = await pool.query("SELECT id, image FROM clothes WHERE id=? AND user_id=?", [
+      id,
+      user.id,
+    ]);
+    if (!owned.length) return fail(res, "衣物不存在");
+    const { name, category_id, color, season, remark } = req.body;
+    if (!name || !String(name).trim()) return fail(res, "请填写衣物名称");
+    const image = req.file ? `/uploads/${req.file.filename}` : owned[0].image;
+    await pool.query(
+      `UPDATE clothes
+       SET category_id=?, name=?, color=?, season=?, image=?, remark=?
+       WHERE id=? AND user_id=?`,
+      [
+        category_id || null,
+        String(name).trim(),
+        color || null,
+        season || null,
+        image,
+        remark || null,
+        id,
+        user.id,
+      ]
+    );
+    ok(res, { id }, "已修改");
+  } catch (e) {
+    console.error(e);
+    fail(res, "修改失败");
+  }
+});
+
+app.delete("/api/clothes/:id", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const id = Number(req.params.id);
+    if (!id) return fail(res, "无效衣物");
+    const [result] = await pool.query("DELETE FROM clothes WHERE id=? AND user_id=?", [
+      id,
+      user.id,
+    ]);
+    if (!result.affectedRows) return fail(res, "衣物不存在");
+    ok(res, { quota: await getWardrobeQuota(user.id) }, "已删除");
+  } catch (e) {
+    console.error(e);
+    fail(res, "删除失败");
+  }
+});
+
 app.get("/api/categories", async (_req, res) => {
   try {
     const [rows] = await pool.query("SELECT * FROM categories ORDER BY sort ASC");

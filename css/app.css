@@ -1583,6 +1583,28 @@ img, video { max-width: 100%; display: block; }
 .clothes-item .info { padding: 10px; }
 .clothes-item .info strong { display: block; font-size: 0.9rem; }
 .clothes-item .info span { color: var(--muted); font-size: 0.75rem; }
+.clothes-item .clothes-actions {
+  display: flex;
+  gap: 8px;
+  padding: 0 10px 10px;
+}
+.clothes-item .clothes-actions button {
+  flex: 1;
+  border: 0;
+  border-radius: 10px;
+  padding: 7px 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.clothes-item .clothes-actions .act-edit {
+  background: #eef3f0;
+  color: #2f4a3c;
+}
+.clothes-item .clothes-actions .act-del {
+  background: #fdeeee;
+  color: #b42318;
+}
 
 .toast {
   position: fixed;
