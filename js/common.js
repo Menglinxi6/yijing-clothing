@@ -52,6 +52,131 @@ function formatTime(value) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** 常见城市名（可无「市」后缀），用于从搜索词里识别 */
+const KNOWN_CITIES = [
+  "北京", "上海", "天津", "重庆",
+  "石家庄", "保定", "唐山", "秦皇岛", "邯郸", "邢台", "张家口", "承德", "沧州", "廊坊", "衡水",
+  "太原", "大同", "济南", "青岛", "郑州", "洛阳", "西安", "武汉", "长沙", "南京", "苏州", "杭州",
+  "合肥", "福州", "厦门", "南昌", "广州", "深圳", "珠海", "佛山", "东莞", "南宁", "海口",
+  "成都", "重庆", "贵阳", "昆明", "拉萨", "兰州", "西宁", "银川", "乌鲁木齐", "呼和浩特",
+  "沈阳", "大连", "长春", "哈尔滨", "宁波", "温州", "无锡", "常州", "徐州", "烟台", "潍坊",
+  "临沂", "淄博", "济宁", "泰安", "威海", "德州", "聊城", "滨州", "菏泽",
+];
+
+/** 从详细地址/搜索词里抽出城市名，用于地区筛选 */
+function extractCity(address, fallbackCity) {
+  const normalize = (raw) => {
+    let s = String(raw || "").trim();
+    if (!s) return "";
+    s = s.replace(/^中国/, "");
+    const direct = s.match(/(北京|上海|天津|重庆)市?/);
+    if (direct) return `${direct[1]}市`;
+    // 「河北省保定市」→ 保定市
+    const afterProv = s.match(/(?:省|自治区)([\u4e00-\u9fa5]{2,8}(?:市|州|盟|地区))/);
+    if (afterProv) return afterProv[1];
+    const withSuffix = s.match(/([\u4e00-\u9fa5]{2,8}(?:市|州|盟|地区))/);
+    if (withSuffix) return withSuffix[1];
+    // 「石家庄 勒泰」这种搜索词：没有「市」也能识别
+    for (const name of KNOWN_CITIES) {
+      if (s.includes(name)) return name.endsWith("市") ? name : `${name}市`;
+    }
+    return "";
+  };
+
+  const fromHint = normalize(fallbackCity);
+  if (fromHint) return fromHint;
+  if (fallbackCity && String(fallbackCity).trim()) {
+    const h = String(fallbackCity).trim().replace(/省$/, "");
+    if (h && !/[省市州盟]$/.test(h) && !h.endsWith("地区")) return `${h}市`;
+  }
+  return normalize(address);
+}
+
+function readPickedLocation(maxAgeMs = 30 * 60 * 1000) {
+  try {
+    const raw = localStorage.getItem("yijing_picked_address");
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data?.address) return null;
+    if (maxAgeMs && data.ts && Date.now() - data.ts > maxAgeMs) return null;
+    const city = extractCity(data.address, data.city);
+    return {
+      address: String(data.address).trim(),
+      city,
+      lng: data.lng != null && data.lng !== "" ? Number(data.lng) : null,
+      lat: data.lat != null && data.lat !== "" ? Number(data.lat) : null,
+      ts: data.ts || Date.now(),
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function clearPickedLocation() {
+  try {
+    localStorage.removeItem("yijing_picked_address");
+  } catch (_) {}
+}
+
+const USER_GEO_KEY = "yijing_user_geo";
+
+function saveUserGeo(data) {
+  const payload = {
+    lng: Number(data.lng),
+    lat: Number(data.lat),
+    address: String(data.address || "").trim(),
+    city: extractCity(data.address, data.city),
+    ts: Date.now(),
+  };
+  if (!Number.isFinite(payload.lng) || !Number.isFinite(payload.lat)) return null;
+  try {
+    localStorage.setItem(USER_GEO_KEY, JSON.stringify(payload));
+  } catch (_) {}
+  return payload;
+}
+
+function readUserGeo(maxAgeMs = 24 * 60 * 60 * 1000) {
+  try {
+    const raw = localStorage.getItem(USER_GEO_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data || !Number.isFinite(Number(data.lng)) || !Number.isFinite(Number(data.lat))) {
+      return null;
+    }
+    if (maxAgeMs && data.ts && Date.now() - data.ts > maxAgeMs) return null;
+    return {
+      lng: Number(data.lng),
+      lat: Number(data.lat),
+      address: data.address || "",
+      city: data.city || extractCity(data.address || ""),
+      ts: data.ts || Date.now(),
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function geoQuery(extra = {}) {
+  const g = readUserGeo();
+  const q = new URLSearchParams();
+  const skip = new Set(["不限", "全部", ""]);
+  Object.keys(extra || {}).forEach((k) => {
+    const v = String(extra[k] ?? "").trim();
+    if (!v || skip.has(v)) return;
+    q.set(k, v);
+  });
+  const hasRegion =
+    q.has("province") || q.has("city") || q.has("district");
+  // 没选省市区时，才用定位+服务半径
+  if (g && !hasRegion) {
+    q.set("lng", String(g.lng));
+    q.set("lat", String(g.lat));
+    q.set("nearby", "1");
+  }
+  const s = q.toString();
+  return s ? `?${s}` : "";
+}
+
 function ensureLightbox() {
   if (document.getElementById("img-lightbox")) return;
   const box = document.createElement("div");

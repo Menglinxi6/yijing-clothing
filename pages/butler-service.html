@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 服务位置</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <div class="app-shell" style="padding-bottom:24px">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/mine.html'">←</button>
+      <h1>服务位置</h1>
+      <span style="width:36px"></span>
+    </header>
+
+    <section class="section">
+      <div class="card">
+        <p class="muted" style="margin:0 0 12px">
+          设置你的服务中心点和半径。用户定位后，只有在你半径内才会看到你（例如：天津中心，半径 80 公里）。
+        </p>
+
+        <div class="field">
+          <label>服务中心位置</label>
+          <button type="button" class="loc-pick-btn" id="pick-location">
+            <span id="loc-text">点击地图选择位置</span>
+            <span class="muted">去地图选点 →</span>
+          </button>
+        </div>
+
+        <div class="field">
+          <label>服务半径（公里）</label>
+          <input id="radius" type="number" min="5" max="300" step="1" value="80" />
+          <p class="muted" style="margin:8px 0 0">建议 30～100，最大 300</p>
+        </div>
+
+        <button class="btn" id="save">保存</button>
+      </div>
+    </section>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    const user = requireLogin();
+    if (user && Number(user.is_merchant) !== 1) {
+      location.replace("/pages/mine.html");
+    }
+
+    const fromPicker = new URLSearchParams(location.search).get("picked") === "1";
+    let picked = fromPicker ? readPickedLocation(60 * 60 * 1000) : null;
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1800);
+    }
+
+    function renderLoc() {
+      const el = document.getElementById("loc-text");
+      if (picked?.address) {
+        el.innerHTML = `<strong>${picked.city || "已选位置"}</strong><br/><span class="muted">${picked.address}</span>`;
+      } else {
+        el.textContent = "点击地图选择位置";
+      }
+    }
+
+    async function loadMe() {
+      try {
+        const m = await api("/api/merchant/me");
+        // 刚从地图选完回来：绝不能用库里的旧保定盖掉新选的勒泰
+        if (!fromPicker && !picked && (m.city || m.address)) {
+          picked = {
+            city: m.city || "",
+            address: m.address || "",
+            lng: m.lng != null ? Number(m.lng) : null,
+            lat: m.lat != null ? Number(m.lat) : null,
+          };
+        }
+        if (m.service_radius_km) {
+          document.getElementById("radius").value = Number(m.service_radius_km) || 80;
+        }
+        renderLoc();
+      } catch (e) {
+        toast(e.message);
+        renderLoc();
+      }
+    }
+
+    document.getElementById("pick-location").onclick = () => {
+      location.href =
+        `/pages/map-picker.html?mode=butler&return=${encodeURIComponent("/pages/butler-service.html")}`;
+    };
+
+    if (fromPicker) {
+      history.replaceState({}, "", "/pages/butler-service.html");
+      renderLoc();
+      if (picked?.address) {
+        toast("已带入地图选点，请点「保存」生效");
+      }
+    }
+
+    async function saveLoc() {
+      picked = picked || readPickedLocation(60 * 60 * 1000);
+      if (!picked?.address) return toast("请先选择服务位置");
+      if (!picked.city) {
+        picked.city =
+          typeof extractCity === "function" ? extractCity(picked.address, "") : "";
+      }
+      if (!picked.city) return toast("未能识别城市，请重新用地图搜索「石家庄 勒泰」再选");
+      if (!Number.isFinite(Number(picked.lng)) || !Number.isFinite(Number(picked.lat))) {
+        return toast("请重新用地图选点，需要经纬度");
+      }
+      let radius = Number(document.getElementById("radius").value);
+      if (!Number.isFinite(radius) || radius < 5) radius = 80;
+      const btn = document.getElementById("save");
+      btn.disabled = true;
+      btn.textContent = "保存中...";
+      try {
+        await api("/api/merchant/location", {
+          method: "PUT",
+          body: {
+            city: picked.city,
+            address: picked.address,
+            lng: picked.lng,
+            lat: picked.lat,
+            service_radius_km: radius,
+          },
+        });
+        clearPickedLocation();
+        toast("已保存：" + picked.city);
+        setTimeout(() => (location.href = "/pages/mine.html"), 700);
+      } catch (e) {
+        toast(e.message);
+        btn.disabled = false;
+        btn.textContent = "保存";
+      }
+    }
+
+    document.getElementById("save").onclick = saveLoc;
+
+    loadMe();
+  </script>
+</body>
+</html>

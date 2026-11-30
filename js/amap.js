@@ -209,6 +209,7 @@ async function locateAddressByAmap(opts = {}) {
     wgsLng: pos.lng,
     wgsLat: pos.lat,
     address: geo.address,
+    city: geo.city || "",
     accuracy: pos.accuracy,
     source: geo.source,
     fromCache: false,

@@ -16,7 +16,34 @@
     </header>
 
     <div class="section">
-      <p class="muted" style="margin:0 0 10px">请先选择服务分类，再找对应管家沟通价格</p>
+      <p class="muted" style="margin:0 0 10px">先定位，再按管家服务半径匹配；也可辅以分类筛选</p>
+      <div class="geo-bar" id="geo-bar">
+        <div class="geo-bar__text" id="geo-text">定位后只显示把你圈进服务半径的管家</div>
+        <div class="geo-bar__actions">
+          <button type="button" id="geo-locate">自动定位</button>
+          <button type="button" id="geo-pick">手动选点</button>
+        </div>
+      </div>
+      <div class="region-cascade" id="region-cascade">
+        <div class="region-cascade__item">
+          <label for="region-province">省</label>
+          <select id="region-province" aria-label="选择省">
+            <option value="不限">不限</option>
+          </select>
+        </div>
+        <div class="region-cascade__item">
+          <label for="region-city">市</label>
+          <select id="region-city" aria-label="选择市" disabled>
+            <option value="不限">先选省</option>
+          </select>
+        </div>
+        <div class="region-cascade__item">
+          <label for="region-district">区县</label>
+          <select id="region-district" aria-label="选择区县" disabled>
+            <option value="不限">先选市</option>
+          </select>
+        </div>
+      </div>
       <div class="merchant-cats" id="cats">
         <button class="merchant-cat is-active" data-cat="全部">全部</button>
         <button class="merchant-cat" data-cat="妆造管理">妆造管理</button>
@@ -31,14 +58,57 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js"></script>
+  <script src="/js/amap-config.js" charset="utf-8"></script>
+  <script src="/js/amap.js" charset="utf-8"></script>
+  <script src="/js/common.js" charset="utf-8"></script>
+  <script src="/js/regions.js?v=4" charset="utf-8"></script>
   <script>
     const user = requireLogin();
     let currentCat = "全部";
+    let getRegion = () => ({ province: "不限", city: "不限", district: "不限" });
 
-    if (user) {
+    function syncRegionWithGeo(opts = {}) {
+      const g = readUserGeo();
+      if (!g?.city || typeof getRegion.setFromCity !== "function") return false;
+      return getRegion.setFromCity(g.city, opts);
+    }
+
+    function bootButlerBook() {
+      if (!user) return;
       mountBottomNav("butler");
+      if (new URLSearchParams(location.search).get("picked") === "1") {
+        const picked = readPickedLocation(60 * 60 * 1000);
+        if (picked?.lng != null && picked?.lat != null) {
+          saveUserGeo(picked);
+          clearPickedLocation();
+        }
+        history.replaceState({}, "", "/pages/butler-book.html");
+      }
+      try {
+        if (typeof bindRegionCascade !== "function") {
+          throw new Error("地区数据未加载，请 Ctrl+F5 强刷");
+        }
+        getRegion = bindRegionCascade(
+          { province: "region-province", city: "region-city", district: "region-district" },
+          () => loadMerchants()
+        );
+        syncRegionWithGeo({ silent: true });
+      } catch (e) {
+        console.error(e);
+        toast(e.message || "地区选择初始化失败");
+      }
+      renderGeoBar();
       loadMerchants();
+    }
+
+    function renderGeoBar() {
+      const g = readUserGeo();
+      const el = document.getElementById("geo-text");
+      if (g) {
+        el.textContent = `我的位置：${g.city || ""}${g.address ? " · " + g.address : ""}`;
+      } else {
+        el.textContent = "尚未定位：请自动定位或手动选点";
+      }
     }
 
     function toast(msg) {
@@ -52,9 +122,11 @@
       const box = document.getElementById("list");
       box.innerHTML = `<div class="empty">加载中...</div>`;
       try {
-        const list = await api(`/api/merchants?category=${encodeURIComponent(currentCat)}`);
+        const region = getRegion();
+        const extra = { category: currentCat, ...regionToQuery(region) };
+        const list = await api(`/api/merchants${geoQuery(extra)}`);
         if (!list.length) {
-          box.innerHTML = `<div class="empty">该分类暂无管家<br/>可切换其他分类看看</div>`;
+          box.innerHTML = `<div class="empty">该筛选下暂无管家<br/>可换省市区，或切回「不限」看附近</div>`;
           return;
         }
         box.innerHTML = list.map((m) => `
@@ -67,6 +139,7 @@
                   <span class="merchant-card__title">${m.title || "上门管家"}</span>
                 </div>
                 <strong class="merchant-card__name" data-act="works" title="查看作品">${m.name}</strong>
+                ${m.city || m.address ? `<p class="post-loc">${m.city ? `📍 ${m.city}` : "📍"}${m.address ? ` · ${m.address}` : ""}${m.distance_km != null ? ` · ${m.distance_km}km内` : ""}${m.service_radius_km ? ` · 半径${m.service_radius_km}km` : ""}</p>` : `<p class="muted">暂未填写服务位置</p>`}
                 <p>${m.info || ""}</p>
               </div>
               <button class="merchant-card__btn" data-act="consult">立刻预约了解</button>
@@ -78,11 +151,40 @@
       }
     }
 
+    document.getElementById("geo-locate").onclick = async () => {
+      const btn = document.getElementById("geo-locate");
+      btn.disabled = true;
+      btn.textContent = "定位中...";
+      try {
+        const loc = await locateAddressByAmap({ force: true });
+        saveUserGeo({
+          lng: loc.lng,
+          lat: loc.lat,
+          address: loc.address,
+          city: loc.city,
+        });
+        const synced = syncRegionWithGeo({ silent: true });
+        renderGeoBar();
+        toast(synced ? `定位成功，已同步到${loc.city || "当前城市"}` : "定位成功");
+        loadMerchants();
+      } catch (e) {
+        toast(e.message || "定位失败，请手动选点");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "自动定位";
+      }
+    };
+
+    document.getElementById("geo-pick").onclick = () => {
+      location.href =
+        `/pages/map-picker.html?mode=butler&return=${encodeURIComponent("/pages/butler-book.html")}`;
+    };
+
     document.getElementById("cats").addEventListener("click", (e) => {
       const btn = e.target.closest(".merchant-cat");
       if (!btn) return;
       currentCat = btn.dataset.cat;
-      document.querySelectorAll(".merchant-cat").forEach((el) => {
+      document.querySelectorAll("#cats .merchant-cat").forEach((el) => {
         el.classList.toggle("is-active", el === btn);
       });
       loadMerchants();
@@ -121,6 +223,8 @@
         actEl.textContent = "立刻预约了解";
       }
     });
+
+    bootButlerBook();
   </script>
 </body>
 </html>

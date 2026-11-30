@@ -18,7 +18,16 @@ app.use(express.urlencoded({ extended: true }));
 app.use("/uploads", express.static(UPLOAD_DIR));
 app.use("/assets", express.static(path.join(ROOT, "assets")));
 app.use("/css", express.static(path.join(ROOT, "css")));
-app.use("/js", express.static(path.join(ROOT, "js")));
+app.use(
+  "/js",
+  express.static(path.join(ROOT, "js"), {
+    setHeaders(res, filePath) {
+      if (filePath.endsWith(".js")) {
+        res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+      }
+    },
+  })
+);
 app.use("/pages", express.static(path.join(ROOT, "pages")));
 app.use(express.static(ROOT));
 
@@ -41,6 +50,113 @@ function fail(res, message = "error", code = 1) {
   res.status(400).json({ code, message, data: null });
 }
 
+/** 从前端 regions.js 解析 REGION_TREE（帖子只存市名，筛省时要用下属城市） */
+function loadRegionTree() {
+  try {
+    const src = fs.readFileSync(path.join(ROOT, "js", "regions.js"), "utf8");
+    const key = "const REGION_TREE = ";
+    const start = src.indexOf(key);
+    if (start < 0) return {};
+    const brace = src.indexOf("{", start);
+    let depth = 0;
+    let end = -1;
+    for (let i = brace; i < src.length; i++) {
+      const ch = src[i];
+      if (ch === "{") depth += 1;
+      else if (ch === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          end = i;
+          break;
+        }
+      }
+    }
+    if (end < 0) return {};
+    return Function(`"use strict"; return (${src.slice(brace, end + 1)});`)();
+  } catch (_) {
+    return {};
+  }
+}
+const REGION_TREE = loadRegionTree();
+
+function citiesInProvince(province) {
+  const node = REGION_TREE[province];
+  return node ? Object.keys(node) : [];
+}
+
+function cityBelongsToProvince(cityName, province) {
+  if (!cityName || !province) return false;
+  const raw = String(cityName).trim();
+  const short = raw.replace(/市$/, "");
+  return citiesInProvince(province).some((city) => {
+    const cs = city.replace(/市$/, "");
+    return city === raw || cs === short || (cs && raw.includes(cs));
+  });
+}
+
+function locationMatchesRegion(city, address, { province, city: citySel, district }) {
+  const c = String(city || "").trim();
+  const a = String(address || "").trim();
+  const blob = `${c}${a}`;
+  const hasProv = province && province !== "不限";
+  const hasCity = citySel && citySel !== "不限" && citySel !== "全部";
+  const hasDist = district && district !== "不限";
+  if (hasCity) {
+    const cs = citySel.replace(/市$/, "");
+    if (c !== citySel && c !== cs && !blob.includes(cs)) return false;
+  } else if (hasProv) {
+    const ps = province.replace(/省|市$/, "");
+    const byText = blob.includes(province) || (ps && blob.includes(ps));
+    const byCity = c && cityBelongsToProvince(c, province);
+    if (!byText && !byCity) return false;
+  }
+  if (hasDist && !blob.includes(district)) return false;
+  return true;
+}
+
+/** 球面距离（公里），坐标按 GCJ-02/WGS 近似均可 */
+function haversineKm(lng1, lat1, lng2, lat2) {
+  const toRad = (d) => (Number(d) * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function parseUserGeo(req) {
+  const lng = Number(req.query.lng);
+  const lat = Number(req.query.lat);
+  const nearby = String(req.query.nearby || "") === "1";
+  if (!nearby || !Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+  return { lng, lat };
+}
+
+function filterByServiceRadius(rows, userGeo, getPoint) {
+  if (!userGeo) return rows;
+  return rows
+    .map((row) => {
+      const pt = getPoint(row);
+      if (!pt || !Number.isFinite(pt.lng) || !Number.isFinite(pt.lat)) {
+        return { ...row, distance_km: null, in_range: false };
+      }
+      const radius = Math.max(1, Number(pt.radiusKm || row.service_radius_km || 80));
+      const distance_km = Number(
+        haversineKm(userGeo.lng, userGeo.lat, pt.lng, pt.lat).toFixed(1)
+      );
+      return {
+        ...row,
+        distance_km,
+        service_radius_km: radius,
+        in_range: distance_km <= radius,
+      };
+    })
+    .filter((r) => r.in_range)
+    .sort((a, b) => (a.distance_km ?? 9999) - (b.distance_km ?? 9999));
+}
+
 async function getUser(req) {
   const userId = Number(req.headers["x-user-id"] || req.query.userId || 0);
   if (!userId) return null;
@@ -60,8 +176,8 @@ async function getUser(req) {
   }
 }
 
-const WARDROBE_FREE_LIMIT = 30;
-const WARDROBE_UNLOCK_FEE = 9.9;
+const WARDROBE_FREE_LIMIT = 10;
+const WARDROBE_UNLOCK_FEE = 5;
 
 async function getWardrobeQuota(userId) {
   const [[cnt]] = await pool.query("SELECT COUNT(*) AS c FROM clothes WHERE user_id=?", [userId]);
@@ -454,12 +570,25 @@ app.post("/api/merchant/upgrade", async (req, res) => {
     const category = String(req.body?.category || "").trim();
     const title = String(req.body?.title || "").trim();
     const info = String(req.body?.info || "").trim();
+    const city = String(req.body?.city || "").trim();
+    const address = String(req.body?.address || "").trim();
+    const lng =
+      req.body?.lng != null && req.body.lng !== "" ? Number(req.body.lng) : null;
+    const lat =
+      req.body?.lat != null && req.body.lat !== "" ? Number(req.body.lat) : null;
+    let radius = Number(req.body?.service_radius_km);
+    if (!Number.isFinite(radius) || radius <= 0) radius = 80;
+    radius = Math.min(300, Math.max(5, Math.round(radius)));
     const agreed = Boolean(req.body?.agreed);
     const paid = Boolean(req.body?.paid);
     const allowed = ["妆造管理", "资深形象", "衣橱管理"];
     if (!allowed.includes(category)) return fail(res, "请选择管家类型");
     if (!title) return fail(res, "请填写职称称呼");
     if (!info || info.length < 6) return fail(res, "请填写主要负责内容");
+    if (!city || !address) return fail(res, "请选择你的服务地区和具体位置");
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+      return fail(res, "请用地图选点，以便按服务半径匹配客户");
+    }
     if (!agreed) return fail(res, "请先阅读并同意《管家须知》");
     if (!paid) return fail(res, "请先支付升级费用 ¥10");
 
@@ -473,15 +602,17 @@ app.post("/api/merchant/upgrade", async (req, res) => {
     if (exist.length) {
       await pool.query(
         `UPDATE merchants
-         SET name=?, title=?, category=?, info=?, status=1
+         SET name=?, title=?, category=?, info=?, city=?, address=?, lng=?, lat=?,
+             service_radius_km=?, status=1
          WHERE id=?`,
-        [name, title, category, info, exist[0].id]
+        [name, title, category, info, city, address, lng, lat, radius, exist[0].id]
       );
     } else {
       await pool.query(
-        `INSERT INTO merchants (user_id, name, title, category, info, image_url, sort, status)
-         VALUES (?, ?, ?, ?, ?, '/assets/merchants/butler1.jpg', 99, 1)`,
-        [user.id, name, title, category, info]
+        `INSERT INTO merchants
+         (user_id, name, title, category, info, city, address, lng, lat, service_radius_km, image_url, sort, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '/assets/merchants/butler1.jpg', 99, 1)`,
+        [user.id, name, title, category, info, city, address, lng, lat, radius]
       );
     }
 
@@ -504,20 +635,131 @@ app.post("/api/merchant/upgrade", async (req, res) => {
   }
 });
 
+app.get("/api/merchant/me", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (Number(user.is_merchant) !== 1) return fail(res, "你还不是管家");
+    const [rows] = await pool.query(
+      `SELECT id, name, title, category, info, city, address, lng, lat,
+              service_radius_km, image_url, status
+       FROM merchants WHERE user_id=? AND status=1 LIMIT 1`,
+      [user.id]
+    );
+    if (!rows.length) return fail(res, "未找到管家资料");
+    ok(res, rows[0]);
+  } catch (e) {
+    fail(res, "获取管家资料失败");
+  }
+});
+
+app.put("/api/merchant/location", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (Number(user.is_merchant) !== 1) return fail(res, "你还不是管家");
+
+    const city = String(req.body?.city || "").trim();
+    const address = String(req.body?.address || "").trim();
+    const lng =
+      req.body?.lng != null && req.body.lng !== "" ? Number(req.body.lng) : null;
+    const lat =
+      req.body?.lat != null && req.body.lat !== "" ? Number(req.body.lat) : null;
+    let radius = Number(req.body?.service_radius_km);
+    if (!Number.isFinite(radius) || radius <= 0) radius = 80;
+    radius = Math.min(300, Math.max(5, Math.round(radius)));
+    if (!city || !address) return fail(res, "请选择服务地区和具体位置");
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+      return fail(res, "请用地图选点保存经纬度");
+    }
+
+    const [exist] = await pool.query(
+      "SELECT id FROM merchants WHERE user_id=? LIMIT 1",
+      [user.id]
+    );
+    if (!exist.length) return fail(res, "未找到管家资料，请先完成升级");
+
+    await pool.query(
+      `UPDATE merchants
+       SET city=?, address=?, lng=?, lat=?, service_radius_km=?
+       WHERE user_id=?`,
+      [city, address, lng, lat, radius, user.id]
+    );
+    const [rows] = await pool.query(
+      `SELECT id, city, address, lng, lat, service_radius_km
+       FROM merchants WHERE user_id=? LIMIT 1`,
+      [user.id]
+    );
+    ok(res, rows[0], "服务位置已更新");
+  } catch (e) {
+    console.error(e);
+    fail(res, "更新服务位置失败");
+  }
+});
+
 app.get("/api/merchants", async (req, res) => {
   try {
     const category = String(req.query.category || "全部");
+    const province = String(req.query.province || "").trim();
+    const city = String(req.query.city || "").trim();
+    const district = String(req.query.district || "").trim();
+    const userGeo = parseUserGeo(req);
     let sql = "SELECT * FROM merchants WHERE status=1";
     const params = [];
     if (category && category !== "全部") {
       sql += " AND category=?";
       params.push(category);
     }
+    // 省市区联动：有市时按市筛；仅有省时按该省下属城市（帖子/名片通常不写「河北省」）
+    const hasCityFilter = city && city !== "不限" && city !== "全部";
+    if (province && province !== "不限" && !hasCityFilter) {
+      const cities = citiesInProvince(province);
+      if (cities.length) {
+        const ph = cities.map(() => "?").join(",");
+        sql += ` AND (city IN (${ph}) OR address LIKE ? OR city LIKE ?)`;
+        params.push(...cities, `%${province}%`, `%${province.replace(/省|市$/, "")}%`);
+      } else {
+        sql += " AND (address LIKE ? OR city LIKE ?)";
+        params.push(`%${province}%`, `%${province.replace(/省|市$/, "")}%`);
+      }
+    }
+    if (hasCityFilter) {
+      sql += " AND (city=? OR city=? OR address LIKE ?)";
+      params.push(city, city.replace(/市$/, ""), `%${city.replace(/市$/, "")}%`);
+    }
+    if (district && district !== "不限") {
+      sql += " AND address LIKE ?";
+      params.push(`%${district}%`);
+    }
     sql += " ORDER BY sort ASC, id ASC";
-    const [rows] = await pool.query(sql, params);
+    let [rows] = await pool.query(sql, params);
+    const hasRegion =
+      (province && province !== "不限") ||
+      (city && city !== "不限" && city !== "全部") ||
+      (district && district !== "不限");
+    if (userGeo && !hasRegion) {
+      rows = filterByServiceRadius(rows, userGeo, (m) => ({
+        lng: Number(m.lng),
+        lat: Number(m.lat),
+        radiusKm: Number(m.service_radius_km || 80),
+      }));
+    }
     ok(res, rows);
   } catch (e) {
     fail(res, "获取管家失败");
+  }
+});
+
+app.get("/api/merchants/cities", async (_req, res) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT city, COUNT(*) AS c FROM merchants
+       WHERE status=1 AND IFNULL(city,'')<>''
+       GROUP BY city ORDER BY c DESC, city ASC`
+    );
+    ok(res, rows.map((r) => r.city).filter(Boolean));
+  } catch (e) {
+    fail(res, "获取地区失败");
   }
 });
 
@@ -1120,8 +1362,16 @@ app.get("/api/geocode/reverse", async (req, res) => {
           }
           text = cleanCnAddress(text);
           if (text) {
+            const ac = regeo.addressComponent || {};
+            let city = ac.city;
+            if (Array.isArray(city)) city = city.filter(Boolean)[0] || "";
+            city = String(city || ac.province || "").trim();
+            if (city && !/[市州盟]$/.test(city) && !city.endsWith("地区")) {
+              city = `${city}市`;
+            }
             return ok(res, {
               address: text,
+              city,
               source: "amap",
               lng: gcj.lng,
               lat: gcj.lat,
@@ -1369,9 +1619,15 @@ app.get("/api/posts", async (req, res) => {
     const userId = user?.id || 0;
     // scope: share=普通用户发布 | butler=已升级管家发布 | recommend=赞数多的管家推荐
     const scope = String(req.query.scope || "all");
+    const province = String(req.query.province || "").trim();
+    const city = String(req.query.city || "").trim();
+    const district = String(req.query.district || "").trim();
+    const userGeo = parseUserGeo(req);
     let where = "1=1";
     let order = "p.created_at DESC";
     let limit = 100;
+    const params = [userId, userId, userId];
+    const butlerScope = scope === "butler" || scope === "recommend";
 
     if (scope === "share") {
       where = "IFNULL(u.is_merchant,0)=0";
@@ -1383,23 +1639,137 @@ app.get("/api/posts", async (req, res) => {
       limit = 30;
     }
 
-    const [rows] = await pool.query(
+    // 动态内容优先按「帖子自己的位置」筛；帖子 city 多为「石家庄市」不含省名
+    const hasCityFilter =
+      city && city !== "不限" && city !== "全部";
+    if (province && province !== "不限" && !hasCityFilter) {
+      const cities = citiesInProvince(province);
+      const pk = `%${province}%`;
+      const pk2 = `%${province.replace(/省|市$/, "")}%`;
+      if (cities.length) {
+        const ph = cities.map(() => "?").join(",");
+        where += ` AND (
+          IFNULL(p.city,'') IN (${ph})
+          OR IFNULL(p.address,'') LIKE ? OR IFNULL(p.city,'') LIKE ?
+          OR (
+            IFNULL(p.address,'')='' AND IFNULL(p.city,'')=''
+            AND (
+              IFNULL(m.city,'') IN (${ph})
+              OR IFNULL(m.address,'') LIKE ? OR IFNULL(m.city,'') LIKE ?
+            )
+          )
+        )`;
+        params.push(...cities, pk, pk2, ...cities, pk, pk2);
+      } else {
+        where += ` AND (
+          IFNULL(p.address,'') LIKE ? OR IFNULL(p.city,'') LIKE ?
+          OR (
+            IFNULL(p.address,'')='' AND IFNULL(p.city,'')=''
+            AND (IFNULL(m.address,'') LIKE ? OR IFNULL(m.city,'') LIKE ?)
+          )
+        )`;
+        params.push(pk, pk2, pk, pk2);
+      }
+    }
+    if (hasCityFilter) {
+      const short = city.replace(/市$/, "");
+      where += ` AND (
+        IFNULL(p.city,'')=? OR IFNULL(p.city,'')=? OR IFNULL(p.address,'') LIKE ?
+        OR (
+          IFNULL(p.city,'')='' AND IFNULL(p.address,'')=''
+          AND (IFNULL(m.city,'')=? OR IFNULL(m.city,'')=? OR IFNULL(m.address,'') LIKE ?)
+        )
+      )`;
+      params.push(city, short, `%${short}%`, city, short, `%${short}%`);
+    }
+    if (district && district !== "不限") {
+      where += ` AND (
+        IFNULL(p.address,'') LIKE ?
+        OR (IFNULL(p.address,'')='' AND IFNULL(m.address,'') LIKE ?)
+      )`;
+      params.push(`%${district}%`, `%${district}%`);
+    }
+
+    let [rows] = await pool.query(
       `SELECT p.*, u.nickname, u.avatar, u.is_merchant,
+        m.city AS merchant_city, m.address AS merchant_address,
+        m.lng AS merchant_lng, m.lat AS merchant_lat,
+        m.service_radius_km AS merchant_radius_km,
         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id=p.id AND pl.user_id=?) AS liked,
         EXISTS(SELECT 1 FROM post_favorites pf WHERE pf.post_id=p.id AND pf.user_id=?) AS favorited,
         EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=p.user_id) AS followed,
         (SELECT COUNT(*) FROM post_comments pc WHERE pc.post_id=p.id) AS comment_count
        FROM posts p
        JOIN users u ON u.id=p.user_id
+       LEFT JOIN merchants m ON m.user_id=p.user_id AND m.status=1
        WHERE ${where}
        ORDER BY ${order}
        LIMIT ${limit}`,
-      [userId, userId, userId]
+      params
     );
+
+    const hasRegion =
+      (province && province !== "不限") ||
+      hasCityFilter ||
+      (district && district !== "不限");
+
+    // 二次校验：用省市归属表，避免「河北省」字面匹配不到「石家庄市」
+    if (hasRegion) {
+      rows = rows.filter((row) => {
+        const postCity = String(row.city || "").trim();
+        const postAddr = String(row.address || "").trim();
+        const mCity = String(row.merchant_city || "").trim();
+        const mAddr = String(row.merchant_address || "").trim();
+        const useMerchant = !postCity && !postAddr;
+        return locationMatchesRegion(useMerchant ? mCity : postCity, useMerchant ? mAddr : postAddr, {
+          province,
+          city,
+          district,
+        });
+      });
+    }
+
+    // 省市区都「不限」时，才按定位+服务半径
+    // 优先用「帖子自己的坐标」：管家后来改名片城市时，不该把旧帖算到新城市去
+    if (userGeo && butlerScope && !hasRegion) {
+      rows = filterByServiceRadius(rows, userGeo, (p) => {
+        const postLng = Number(p.lng);
+        const postLat = Number(p.lat);
+        const hasPost =
+          Number.isFinite(postLng) &&
+          Number.isFinite(postLat) &&
+          !(postLng === 0 && postLat === 0);
+        return {
+          lng: hasPost ? postLng : Number(p.merchant_lng),
+          lat: hasPost ? postLat : Number(p.merchant_lat),
+          radiusKm: Number(p.merchant_radius_km || 80),
+        };
+      });
+    }
     ok(res, rows);
   } catch (e) {
     console.error(e);
     fail(res, "获取分享失败");
+  }
+});
+
+app.get("/api/posts/cities", async (req, res) => {
+  try {
+    const scope = String(req.query.scope || "butler");
+    let where = "IFNULL(p.city,'')<>''";
+    if (scope === "butler") where += " AND IFNULL(u.is_merchant,0)=1";
+    else if (scope === "share") where += " AND IFNULL(u.is_merchant,0)=0";
+    const [rows] = await pool.query(
+      `SELECT p.city, COUNT(*) AS c
+       FROM posts p
+       JOIN users u ON u.id=p.user_id
+       WHERE ${where}
+       GROUP BY p.city
+       ORDER BY c DESC, p.city ASC`
+    );
+    ok(res, rows.map((r) => r.city).filter(Boolean));
+  } catch (e) {
+    fail(res, "获取地区失败");
   }
 });
 
@@ -1468,14 +1838,36 @@ app.post("/api/posts", upload.single("media"), async (req, res) => {
     if (!req.file) return fail(res, "请上传图片或视频");
 
     const content = (req.body.content || "").trim();
+    const city = String(req.body.city || "").trim();
+    const address = String(req.body.address || "").trim();
+    const lng =
+      req.body.lng != null && req.body.lng !== "" ? Number(req.body.lng) : null;
+    const lat =
+      req.body.lat != null && req.body.lat !== "" ? Number(req.body.lat) : null;
     const mime = req.file.mimetype || "";
     const mediaType = mime.startsWith("video/") ? "video" : "image";
     const mediaUrl = `/uploads/${req.file.filename}`;
 
+    // 管家发布必须选服务位置，避免跨城混在一起
+    if (Number(user.is_merchant) === 1 && (!city || !address)) {
+      return fail(res, "请先选择服务地区和具体位置");
+    }
+
     const [result] = await pool.query(
-      "INSERT INTO posts (user_id, content, media_type, media_url) VALUES (?, ?, ?, ?)",
-      [user.id, content, mediaType, mediaUrl]
+      `INSERT INTO posts (user_id, content, city, address, lng, lat, media_type, media_url)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [user.id, content, city, address, lng, lat, mediaType, mediaUrl]
     );
+
+    // 同步更新管家名片上的服务地区（方便上门预约按城筛选）
+    if (Number(user.is_merchant) === 1 && city && address) {
+      await pool.query(
+        `UPDATE merchants
+         SET city=?, address=?, lng=COALESCE(?, lng), lat=COALESCE(?, lat)
+         WHERE user_id=? AND status=1`,
+        [city, address, lng, lat, user.id]
+      );
+    }
 
     ok(
       res,
@@ -1483,6 +1875,10 @@ app.post("/api/posts", upload.single("media"), async (req, res) => {
         id: result.insertId,
         user_id: user.id,
         content,
+        city,
+        address,
+        lng,
+        lat,
         media_type: mediaType,
         media_url: mediaUrl,
         like_count: 0,

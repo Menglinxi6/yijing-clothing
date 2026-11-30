@@ -62,6 +62,103 @@ img, video { max-width: 100%; display: block; }
   gap: 8px;
 }
 
+.icon-btn[hidden],
+.upgrade-btn[hidden],
+#publish-plus[hidden],
+.role-badge[hidden] {
+  display: none !important;
+}
+.role-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-decoration: none;
+  color: #fff;
+  background: linear-gradient(135deg, #e8893a, #c45c26);
+  white-space: nowrap;
+}
+.role-badge.is-butler {
+  background: #eef6ef;
+  color: #2f6b3c;
+  border: 1px solid #b7d4bc;
+  cursor: default;
+}
+.geo-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  background: #fffaf4;
+  border: 1px solid #f0e4d4;
+  border-radius: 14px;
+  font-size: 0.82rem;
+}
+.geo-bar__text {
+  flex: 1;
+  min-width: 140px;
+  color: #5a5046;
+  line-height: 1.4;
+  word-break: break-all;
+}
+.geo-bar__actions {
+  display: flex;
+  gap: 6px;
+}
+.geo-bar__actions button {
+  border: 1px solid #e2d5c4;
+  background: #fff;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 0.78rem;
+  color: #6b5340;
+  cursor: pointer;
+}
+.region-cascade {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.region-cascade__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.region-cascade__item label {
+  width: 2.2em;
+  flex-shrink: 0;
+  font-size: 0.84rem;
+  color: #6a635a;
+  font-weight: 600;
+}
+.region-cascade select,
+.city-select {
+  flex: 1;
+  width: 100%;
+  appearance: none;
+  border: 1px solid #e2d5c4;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%238a8378' d='M1 1l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 12px center;
+  border-radius: 12px;
+  padding: 10px 36px 10px 12px;
+  font: inherit;
+  font-size: 0.9rem;
+  color: #3d3831;
+  outline: none;
+}
+.region-cascade select:focus,
+.city-select:focus {
+  border-color: #c45c26;
+}
+.region-cascade select:disabled {
+  background-color: #f3f0ea;
+  color: #a39b90;
+}
 .icon-btn {
   width: 36px;
   height: 36px;
@@ -1162,6 +1259,29 @@ img, video { max-width: 100%; display: block; }
   border-bottom: 0;
 }
 
+.loc-pick-btn {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  padding: 12px 14px;
+  border: 1px dashed #d9d0c4;
+  border-radius: 14px;
+  background: #fffaf4;
+  font: inherit;
+  color: #3d3831;
+  cursor: pointer;
+}
+.loc-pick-btn:active { background: #fff3e6; }
+.post-loc {
+  margin-top: 4px;
+  font-size: 0.78rem;
+  color: #8a6a45;
+  line-height: 1.4;
+  word-break: break-all;
+}
 .merchant-cats {
   display: flex;
   gap: 8px;

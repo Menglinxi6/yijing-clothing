@@ -22,6 +22,14 @@
           <label>说点什么</label>
           <textarea id="content" placeholder="分享你的今日穿搭灵感..."></textarea>
         </div>
+        <div class="field" id="location-field" hidden>
+          <label>服务位置（必选）</label>
+          <button type="button" class="loc-pick-btn" id="pick-location">
+            <span id="loc-text">点击选择城市和具体位置</span>
+            <span class="muted">去地图选点 →</span>
+          </button>
+          <p class="muted" style="margin:8px 0 0">用户会按地区筛选管家，请选真实服务城市，不要用电脑自动定位。</p>
+        </div>
         <div class="field">
           <label>上传图片或视频</label>
           <input type="file" id="media" accept="image/*,video/*" hidden />
@@ -42,9 +50,38 @@
     const user = requireLogin();
     const isButler = Number(user?.is_merchant) === 1;
     document.getElementById("publish-hint").textContent = isButler
-      ? "你是认证管家，发布后会出现在「管家」页"
+      ? "你是认证管家，发布后会出现在「管家」页，并按所选地区展示"
       : "发布后会出现在「分享」页；升级管家后发布进入管家页";
     document.getElementById("submit").textContent = isButler ? "发布到管家" : "发布到分享";
+    document.getElementById("location-field").hidden = !isButler;
+
+    let picked = isButler ? readPickedLocation() : null;
+    const locText = document.getElementById("loc-text");
+
+    function renderLoc() {
+      if (!isButler) return;
+      if (picked?.address) {
+        locText.innerHTML = `<strong>${picked.city || "已选位置"}</strong><br/><span class="muted">${picked.address}</span>`;
+      } else {
+        locText.textContent = "点击选择城市和具体位置";
+      }
+    }
+    renderLoc();
+
+    document.getElementById("pick-location")?.addEventListener("click", () => {
+      location.href =
+        `/pages/map-picker.html?mode=butler&return=${encodeURIComponent("/pages/publish.html")}`;
+    });
+
+    // 从地图选点返回
+    if (isButler) {
+      const params = new URLSearchParams(location.search);
+      if (params.get("picked") === "1") {
+        picked = readPickedLocation(60 * 60 * 1000);
+        renderLoc();
+        history.replaceState({}, "", "/pages/publish.html");
+      }
+    }
 
     const mediaInput = document.getElementById("media");
     const uploadBox = document.getElementById("upload-box");
@@ -65,7 +102,6 @@
     }
 
     uploadBox.addEventListener("click", (e) => {
-      // 已选媒体时，点空白处可重选；点视频控件不触发
       if (e.target.closest("video, img")) return;
       openPicker();
     });
@@ -120,14 +156,27 @@
     document.getElementById("submit").addEventListener("click", async () => {
       const file = mediaInput.files[0];
       if (!file) return toast("请先点击加号选择图片或视频");
+      if (isButler) {
+        picked = picked || readPickedLocation(60 * 60 * 1000);
+        if (!picked?.city || !picked?.address) {
+          return toast("请先选择服务地区和具体位置");
+        }
+      }
       const fd = new FormData();
       fd.append("content", document.getElementById("content").value.trim());
       fd.append("media", file);
+      if (isButler && picked) {
+        fd.append("city", picked.city || "");
+        fd.append("address", picked.address || "");
+        if (picked.lng != null) fd.append("lng", String(picked.lng));
+        if (picked.lat != null) fd.append("lat", String(picked.lat));
+      }
       const btn = document.getElementById("submit");
       btn.disabled = true;
       btn.textContent = "发布中...";
       try {
         await api("/api/posts", { method: "POST", body: fd });
+        if (isButler) clearPickedLocation();
         toast("发布成功");
         const go = isButler ? "/pages/share.html" : "/pages/community.html";
         setTimeout(() => (location.href = go), 600);

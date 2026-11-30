@@ -41,6 +41,12 @@
             <span id="publish-desc">发布后会出现在「管家」页</span>
           </div>
         </a>
+        <a class="menu-item" href="/pages/butler-service.html" id="service-loc-entry" hidden>
+          <div class="list-item__meta">
+            <strong>服务位置与半径</strong>
+            <span id="service-loc-desc">设置中心点和服务半径（公里）</span>
+          </div>
+        </a>
         <a class="menu-item" href="/pages/analyze.html">
           <div class="list-item__meta"><strong>智能方案分析</strong><span>身高体重 · 身型脸型 · AI匹配</span></div>
         </a>
@@ -98,6 +104,7 @@
 
         adminEntry.hidden = !isAdmin;
         const publishEntry = document.getElementById("publish-entry");
+        const locEntry = document.getElementById("service-loc-entry");
 
         if (isButler) {
           tag.hidden = false;
@@ -105,8 +112,10 @@
           upgradeBtn.hidden = true;
           clientOrders.hidden = false;
           publishEntry.hidden = false;
+          locEntry.hidden = false;
           document.getElementById("publish-title").textContent = "管家分享";
           document.getElementById("publish-desc").textContent = "发布后会出现在「管家」页";
+          loadServiceLoc();
         } else {
           tag.hidden = true;
           tag.classList.remove("is-show");
@@ -115,9 +124,26 @@
           clientOrders.hidden = true;
           // 普通用户看不到管家分享，也没有客户订单/客户聊天入口
           publishEntry.hidden = true;
+          locEntry.hidden = true;
         }
       } catch (e) {
         toast(e.message);
+      }
+    }
+
+    async function loadServiceLoc() {
+      try {
+        const m = await api("/api/merchant/me");
+        const desc = document.getElementById("service-loc-desc");
+        if (m.city || m.address) {
+          const r = Number(m.service_radius_km || 80);
+          desc.textContent = `${m.city || ""}${m.address ? " · " + m.address : ""} · 半径 ${r}km`;
+        } else {
+          desc.textContent = "尚未设置，点击去配置";
+        }
+      } catch (_) {
+        document.getElementById("service-loc-desc").textContent =
+          "尚未设置，点击去配置";
       }
     }
 

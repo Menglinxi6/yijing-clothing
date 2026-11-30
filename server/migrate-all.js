@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 一键执行全部迁移（可重复运行，已存在的字段/表会自动跳过）
  */
 const { spawnSync } = require("child_process");
@@ -21,6 +21,8 @@ const scripts = [
   "migrate-addresses.js",
   "migrate-wardrobe-unlock.js",
   "migrate-clothes-categories.js",
+  "migrate-post-location.js",
+  "migrate-service-radius.js",
 ];
 
 let failed = 0;

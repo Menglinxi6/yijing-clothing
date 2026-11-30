@@ -24,7 +24,7 @@ async function main() {
       `INSERT INTO banners (title, subtitle, image_url, sort) VALUES
       ('今日搭配推荐', '温柔通勤风一键复制', '/assets/banners/banner1.png', 1),
       ('衣橱整理计划', '把基础款穿出新鲜感', '/assets/banners/banner2.png', 2),
-      ('形象提升课堂', '专业穿搭教学 | 气质进阶', '/assets/banners/banner3.jpg', 3)`
+      ('形象提升课堂', '专业穿搭教学 | 气质进阶', '/assets/banners/banner3.jpg?v=2', 3)`
     );
   }
 

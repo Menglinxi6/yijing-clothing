@@ -103,6 +103,21 @@
           <textarea id="info" placeholder="例如：擅长换季收纳、通勤穿搭方案，提供上门整理与搭配建议"></textarea>
         </div>
 
+        <div class="field">
+          <label>服务中心位置（必选）</label>
+          <button type="button" class="loc-pick-btn" id="pick-location">
+            <span id="loc-text">点击选择你服务的城市和具体位置</span>
+            <span class="muted">去地图选点 →</span>
+          </button>
+          <p class="muted" style="margin:8px 0 0">请用地图搜索真实城市，例如「天津 和平区」。用户只在你的服务半径内能看到你。</p>
+        </div>
+
+        <div class="field">
+          <label>服务半径（公里）</label>
+          <input id="radius" type="number" min="5" max="300" step="1" value="80" />
+          <p class="muted" style="margin:8px 0 0">例如以天津为中心、半径 80 公里</p>
+        </div>
+
         <label class="agree-row">
           <input type="checkbox" id="agree" />
           <span>我已阅读并同意《管家须知》：升级费 ¥10（所有类型相同），每单成功抽成 ¥5。</span>
@@ -125,12 +140,34 @@
   <script>
     const user = requireLogin();
     let category = "衣橱管理";
+    let picked = readPickedLocation(60 * 60 * 1000);
 
     function toast(msg) {
       const el = document.getElementById("toast");
       el.textContent = msg;
       el.classList.add("show");
       setTimeout(() => el.classList.remove("show"), 1800);
+    }
+
+    function renderLoc() {
+      const el = document.getElementById("loc-text");
+      if (picked?.address) {
+        el.innerHTML = `<strong>${picked.city || "已选位置"}</strong><br/><span class="muted">${picked.address}</span>`;
+      } else {
+        el.textContent = "点击选择你服务的城市和具体位置";
+      }
+    }
+    renderLoc();
+
+    document.getElementById("pick-location").addEventListener("click", () => {
+      location.href =
+        `/pages/map-picker.html?mode=butler&return=${encodeURIComponent("/pages/upgrade-butler.html")}`;
+    });
+
+    if (new URLSearchParams(location.search).get("picked") === "1") {
+      picked = readPickedLocation(60 * 60 * 1000);
+      renderLoc();
+      history.replaceState({}, "", "/pages/upgrade-butler.html");
     }
 
     function renderCat() {
@@ -156,10 +193,17 @@
       const title = document.getElementById("title").value.trim();
       const info = document.getElementById("info").value.trim();
       const agreed = document.getElementById("agree").checked;
+      picked = picked || readPickedLocation(60 * 60 * 1000);
       if (!category) return toast("请选择管家类型");
       if (!title) return toast("请填写职称称呼");
       if (!info || info.length < 6) return toast("请简单写一下主要负责什么");
+      if (!picked?.city || !picked?.address) return toast("请先选择服务地区和具体位置");
+      if (!Number.isFinite(Number(picked.lng)) || !Number.isFinite(Number(picked.lat))) {
+        return toast("请重新用地图选点（需要经纬度）");
+      }
       if (!agreed) return toast("请先勾选同意《管家须知》");
+      let radius = Number(document.getElementById("radius").value);
+      if (!Number.isFinite(radius) || radius < 5) radius = 80;
 
       const paidOk = await showAlipayPay({
         amount: 10,
@@ -173,8 +217,20 @@
       try {
         const data = await api("/api/merchant/upgrade", {
           method: "POST",
-          body: { category, title, info, agreed: true, paid: true },
+          body: {
+            category,
+            title,
+            info,
+            city: picked.city,
+            address: picked.address,
+            lng: picked.lng,
+            lat: picked.lat,
+            service_radius_km: radius,
+            agreed: true,
+            paid: true,
+          },
         });
+        clearPickedLocation();
         setUser({ ...getUser(), ...data, is_merchant: 1 });
         toast("已支付 ¥10，升级成功");
         setTimeout(() => (location.href = "/pages/mine.html"), 700);

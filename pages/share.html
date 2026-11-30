@@ -18,7 +18,34 @@
     </header>
 
     <div class="section" style="padding-bottom:0">
-      <p class="muted" style="margin:0" id="share-hint">认证管家发布的穿搭与服务内容</p>
+      <p class="muted" style="margin:0 0 10px" id="share-hint">认证管家发布的穿搭与服务内容</p>
+      <div class="geo-bar" id="geo-bar">
+        <div class="geo-bar__text" id="geo-text">定位后只显示服务范围内的管家</div>
+        <div class="geo-bar__actions">
+          <button type="button" id="geo-locate">自动定位</button>
+          <button type="button" id="geo-pick">手动选点</button>
+        </div>
+      </div>
+      <div class="region-cascade" id="region-cascade">
+        <div class="region-cascade__item">
+          <label for="region-province">省</label>
+          <select id="region-province" aria-label="选择省">
+            <option value="不限">不限</option>
+          </select>
+        </div>
+        <div class="region-cascade__item">
+          <label for="region-city">市</label>
+          <select id="region-city" aria-label="选择市" disabled>
+            <option value="不限">先选省</option>
+          </select>
+        </div>
+        <div class="region-cascade__item">
+          <label for="region-district">区县</label>
+          <select id="region-district" aria-label="选择区县" disabled>
+            <option value="不限">先选市</option>
+          </select>
+        </div>
+      </div>
     </div>
 
     <div class="post-list" id="list"><div class="empty">加载中...</div></div>
@@ -26,18 +53,65 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js"></script>
+  <script src="/js/amap-config.js" charset="utf-8"></script>
+  <script src="/js/amap.js" charset="utf-8"></script>
+  <script src="/js/common.js" charset="utf-8"></script>
+  <script src="/js/regions.js?v=4" charset="utf-8"></script>
   <script>
     const user = requireLogin();
-    if (user) {
-      mountBottomNav("butler");
-      const isButler = Number(user.is_merchant) === 1;
+    let getRegion = () => ({ province: "不限", city: "不限", district: "不限" });
+
+    function absorbPickedUserGeo() {
+      if (new URLSearchParams(location.search).get("picked") !== "1") return;
+      const picked = readPickedLocation(60 * 60 * 1000);
+      if (picked?.lng != null && picked?.lat != null) {
+        saveUserGeo(picked);
+        clearPickedLocation();
+      }
+      history.replaceState({}, "", "/pages/share.html");
+    }
+
+    function renderGeoBar() {
+      const g = readUserGeo();
+      const el = document.getElementById("geo-text");
+      const region = getRegion();
+      const picking =
+        (region.province && region.province !== "不限") ||
+        (region.city && region.city !== "不限");
+      if (g) {
+        el.textContent = picking
+          ? `我的定位：${g.city || ""}${g.address ? " · " + g.address : ""}（下方已选地区，按省市区筛选）`
+          : `我的定位：${g.city || ""}${g.address ? " · " + g.address : ""}（下方为「不限」时按服务半径匹配）`;
+      } else {
+        el.textContent = "尚未定位：可自动定位，或直接选下方省市区";
+      }
+    }
+
+    /** 定位后把下方省/市同步成同一城市，避免两套口径 */
+    function syncRegionWithGeo(opts = {}) {
+      const g = readUserGeo();
+      if (!g?.city || typeof getRegion.setFromCity !== "function") return false;
+      return getRegion.setFromCity(g.city, opts);
+    }
+
+    async function refreshButlerUi() {
       const plus = document.getElementById("publish-plus");
-      plus.hidden = !isButler;
-      document.getElementById("share-hint").textContent = isButler
-        ? "你是认证管家，点右上角 + 可发布到本页"
-        : "这里只展示认证管家的内容；升级为管家后才能发布";
-      loadPosts();
+      try {
+        const me = await api("/api/me");
+        setUser({ ...getUser(), ...me });
+        const isButler = Number(me.is_merchant) === 1;
+        plus.hidden = !isButler;
+        plus.setAttribute("aria-hidden", isButler ? "false" : "true");
+        if (!isButler) plus.removeAttribute("href");
+        else plus.setAttribute("href", "/pages/publish.html");
+        document.getElementById("share-hint").textContent = isButler
+          ? "你是认证管家，点右上角 + 可发布；客户按定位+服务半径看到你"
+          : "先定位看附近管家内容；普通用户不能在此发布";
+      } catch (_) {
+        plus.hidden = true;
+        document.getElementById("share-hint").textContent =
+          "先定位看附近管家内容；普通用户不能在此发布";
+      }
     }
 
     function toast(msg) {
@@ -57,6 +131,7 @@
               <div>
                 <strong>${p.nickname || "管家"}</strong>
                 <div class="muted">${formatTime(p.created_at)} · 认证管家 · ♥ ${p.like_count || 0}</div>
+                ${p.city || p.address || p.merchant_city ? `<div class="post-loc">${(p.city || p.merchant_city) ? `📍 ${p.city || p.merchant_city}` : "📍"}${(p.address || p.merchant_address) ? ` · ${p.address || p.merchant_address}` : ""}${p.distance_km != null ? ` · ${p.distance_km}km` : ""}</div>` : ""}
               </div>
               ${isMine ? "" : `
                 <div class="follow-actions">
@@ -92,12 +167,54 @@
       `;
     }
 
+    function postMatchRegion(p, region) {
+      const postCity = String(p.city || "").trim();
+      const postAddr = String(p.address || "").trim();
+      const mCity = String(p.merchant_city || "").trim();
+      const mAddr = String(p.merchant_address || "").trim();
+      const useMerchant = !postCity && !postAddr;
+      if (typeof matchLocationToRegion === "function") {
+        return matchLocationToRegion(
+          useMerchant ? mCity : postCity,
+          useMerchant ? mAddr : postAddr,
+          region
+        );
+      }
+      const c = useMerchant ? mCity : postCity;
+      const a = useMerchant ? mAddr : postAddr;
+      if (region.city && region.city !== "不限") {
+        const cs = region.city.replace(/市$/, "");
+        return c === region.city || c === cs || `${c}${a}`.includes(cs);
+      }
+      return true;
+    }
+
     async function loadPosts() {
       const box = document.getElementById("list");
+      box.innerHTML = `<div class="empty">加载中...</div>`;
       try {
-        const posts = await api("/api/posts?scope=butler");
+        const region = getRegion();
+        const extra = { scope: "butler", ...regionToQuery(region) };
+        let posts = await api(`/api/posts${geoQuery(extra)}`);
+        const hasRegion =
+          (region.province && region.province !== "不限") ||
+          (region.city && region.city !== "不限") ||
+          (region.district && region.district !== "不限");
+        if (hasRegion) {
+          posts = (posts || []).filter((p) => postMatchRegion(p, region));
+        }
         if (!posts.length) {
-          box.innerHTML = `<div class="empty">暂无管家发布内容<br/>升级为管家后，发布会出现在这里</div>`;
+          const hasGeo = !!readUserGeo();
+          const tip = [region.province, region.city, region.district]
+            .filter((x) => x && x !== "不限")
+            .join("");
+          box.innerHTML = `<div class="empty">${
+            hasRegion
+              ? `「${tip}」暂无管家内容<br/>这里只看该地区发布的帖，不含其他城市`
+              : hasGeo
+                ? "附近暂无管家内容<br/>可换定位，或先选省市区筛选"
+                : "暂无管家发布内容<br/>请先定位，或选择省市区"
+          }</div>`;
           return;
         }
         box.innerHTML = posts.map(renderPost).join("");
@@ -105,6 +222,35 @@
         box.innerHTML = `<div class="empty">${e.message}</div>`;
       }
     }
+
+    document.getElementById("geo-locate").onclick = async () => {
+      const btn = document.getElementById("geo-locate");
+      btn.disabled = true;
+      btn.textContent = "定位中...";
+      try {
+        const loc = await locateAddressByAmap({ force: true });
+        saveUserGeo({
+          lng: loc.lng,
+          lat: loc.lat,
+          address: loc.address,
+          city: loc.city,
+        });
+        const synced = syncRegionWithGeo({ silent: true });
+        renderGeoBar();
+        toast(synced ? `定位成功，已同步到${loc.city || "当前城市"}` : "定位成功，已按服务半径筛选");
+        loadPosts();
+      } catch (e) {
+        toast(e.message || "定位失败，请手动选点");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "自动定位";
+      }
+    };
+
+    document.getElementById("geo-pick").onclick = () => {
+      location.href =
+        `/pages/map-picker.html?mode=butler&return=${encodeURIComponent("/pages/share.html")}`;
+    };
 
     document.getElementById("list").addEventListener("click", async (e) => {
       try {
@@ -156,6 +302,36 @@
       const sendBtn = input.parentElement?.querySelector('[data-act="send-comment"]');
       if (sendBtn) sendBtn.click();
     });
+
+    function initPage() {
+      if (!user) return;
+      mountBottomNav("butler");
+      const plus = document.getElementById("publish-plus");
+      plus.hidden = true;
+      absorbPickedUserGeo();
+      try {
+        if (typeof bindRegionCascade !== "function") {
+          throw new Error("地区数据未加载，请 Ctrl+F5 强刷");
+        }
+        getRegion = bindRegionCascade(
+          { province: "region-province", city: "region-city", district: "region-district" },
+          () => {
+            renderGeoBar();
+            loadPosts();
+          }
+        );
+        // 已有定位时，下方默认跟到同一城市（仍可手动改成「不限」看半径）
+        syncRegionWithGeo({ silent: true });
+      } catch (e) {
+        console.error(e);
+        toast(e.message || "地区选择初始化失败");
+      }
+      renderGeoBar();
+      loadPosts();
+      refreshButlerUi().catch(() => {});
+    }
+
+    initPage();
   </script>
 </body>
 </html>

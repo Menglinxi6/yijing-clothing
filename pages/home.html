@@ -13,7 +13,8 @@
       <h1>衣境</h1>
       <div class="topbar__right">
         <span class="muted" id="hello"></span>
-        <a class="icon-btn" href="/pages/publish.html" title="去分享">+</a>
+        <a class="role-badge" id="role-badge" href="/pages/upgrade-butler.html">升级为管家</a>
+        <a class="icon-btn" id="home-publish" href="/pages/community.html" title="去分享" hidden>+</a>
       </div>
     </header>
 
@@ -45,14 +46,63 @@
   </div>
   <div class="toast" id="toast"></div>
 
+  <script src="/js/amap-config.js"></script>
+  <script src="/js/amap.js"></script>
   <script src="/js/common.js"></script>
   <script>
     const user = requireLogin();
     if (user) {
       document.getElementById("hello").textContent = user.nickname || "你好";
       mountBottomNav("home");
+      refreshRoleBadge();
       initSwiper();
-      loadRecommend();
+      ensureUserGeo().then(loadRecommend);
+    }
+
+    async function refreshRoleBadge() {
+      const badge = document.getElementById("role-badge");
+      const pub = document.getElementById("home-publish");
+      try {
+        const me = await api("/api/me");
+        setUser({ ...getUser(), ...me });
+        const isButler = Number(me.is_merchant) === 1;
+        if (isButler) {
+          badge.classList.add("is-butler");
+          badge.removeAttribute("href");
+          badge.textContent = "你已成为管家";
+          badge.title = "可在「管家」页发布，并在「我的」设置服务半径";
+          // 管家去管家页发布；普通用户去分享页
+          pub.hidden = false;
+          pub.setAttribute("href", "/pages/share.html");
+          pub.title = "去管家发布";
+        } else {
+          badge.classList.remove("is-butler");
+          badge.setAttribute("href", "/pages/upgrade-butler.html");
+          badge.textContent = "升级为管家";
+          pub.hidden = false;
+          pub.setAttribute("href", "/pages/community.html");
+          pub.title = "去分享发布";
+        }
+      } catch (_) {
+        badge.textContent = "升级为管家";
+      }
+    }
+
+    async function ensureUserGeo() {
+      const exist = readUserGeo();
+      if (exist) return exist;
+      try {
+        if (typeof locateAddressByAmap === "function") {
+          const loc = await locateAddressByAmap({ force: false });
+          return saveUserGeo({
+            lng: loc.lng,
+            lat: loc.lat,
+            address: loc.address,
+            city: loc.city,
+          });
+        }
+      } catch (_) {}
+      return null;
     }
 
     function toast(msg) {
@@ -115,7 +165,7 @@
     async function loadRecommend() {
       const list = document.getElementById("recommend-list");
       try {
-        const posts = await api("/api/posts?scope=recommend");
+        const posts = await api(`/api/posts${geoQuery({ scope: "recommend" })}`);
         if (!posts.length) {
           list.innerHTML = `
             <div class="empty">
@@ -193,19 +243,26 @@
         return;
       }
 
-      track.innerHTML = banners.map((b) => `
-        <div class="swiper__slide">
-          <img src="${b.image_url}" alt="${b.title}" />
+      const lastIdx = banners.length - 1;
+      track.innerHTML = banners.map((b, i) => {
+        const isLast = i === lastIdx;
+        return `
+        <div class="swiper__slide"${isLast ? "" : ' data-static="1"'}>
+          <img src="${b.image_url}" alt="${b.title}" draggable="false" />
           <div class="swiper__caption">
             <h3>${b.title}</h3>
             <p>${b.subtitle || ""}</p>
           </div>
-          <div class="swiper__actions">
+          ${
+            isLast
+              ? `<div class="swiper__actions">
             <button type="button" class="swiper__book" data-go="book">预约咨询</button>
             <button type="button" class="swiper__book swiper__book--alt" data-go="book">预约试听</button>
-          </div>
-        </div>
-      `).join("");
+          </div>`
+              : ""
+          }
+        </div>`;
+      }).join("");
 
       track.querySelectorAll("[data-go='book']").forEach((btn) => {
         btn.addEventListener("click", (e) => {

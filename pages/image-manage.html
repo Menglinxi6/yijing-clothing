@@ -49,7 +49,7 @@
       <div class="card">
         <h3 style="margin:0 0 12px;font-size:1rem" id="form-title">添加衣物到衣橱</h3>
         <div class="quota-bar" id="quota-bar">
-          <span>免费格子 <strong id="quota-text">-/30</strong></span>
+          <span>免费格子 <strong id="quota-text">-/10</strong></span>
         </div>
         <div class="field">
           <label>名称</label>
@@ -85,7 +85,6 @@
         <div class="btn-row">
           <button class="btn" id="add-btn">加入衣橱</button>
           <button class="btn btn--soft" id="cancel-edit-btn" type="button" hidden>取消修改</button>
-          <button class="btn btn--blue" id="butler-btn" type="button">隔夜预约上门管家</button>
         </div>
       </div>
     </section>
@@ -102,8 +101,8 @@
   <script src="/js/alipay-pay.js"></script>
   <script>
     requireLogin();
-    const FREE_LIMIT = 30;
-    const UNLOCK_FEE = 9.9;
+    const FREE_LIMIT = 10;
+    const UNLOCK_FEE = 5;
     let quota = { count: 0, freeLimit: FREE_LIMIT, unlocked: false, canAdd: true, unlockFee: UNLOCK_FEE };
     let editingId = null;
     let clothesCache = [];
@@ -147,7 +146,7 @@
           full
             ? `<button type="button" class="btn" id="unlock-btn">¥${Number(
                 quota.unlockFee || UNLOCK_FEE
-              ).toFixed(1)} 永久解锁</button>`
+              )} 永久解锁</button>`
             : ""
         }
       `;
@@ -158,7 +157,7 @@
     async function unlockWardrobe() {
       const paidOk = await showAlipayPay({
         amount: Number(quota.unlockFee || UNLOCK_FEE),
-        reason: "衣橱永久解锁格子（超过免费 30 件）",
+        reason: "衣橱永久解锁格子（超过免费 10 件，¥5）",
       });
       if (!paidOk) return;
       try {
@@ -463,23 +462,6 @@
           await unlockWardrobe();
           return;
         }
-        toast(e.message);
-      }
-    });
-
-    document.getElementById("butler-btn").addEventListener("click", async () => {
-      const remark = prompt("隔夜预约上门管家\n可填写备注（地址/时间偏好）：", "希望明天上门整理衣橱");
-      if (remark === null) return;
-      try {
-        const tomorrow = new Date();
-        tomorrow.setDate(tomorrow.getDate() + 1);
-        const date = tomorrow.toISOString().slice(0, 10);
-        await api("/api/butler", {
-          method: "POST",
-          body: { appoint_date: date, remark: remark || "隔夜预约上门管家" },
-        });
-        toast("预约已提交");
-      } catch (e) {
         toast(e.message);
       }
     });
