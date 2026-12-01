@@ -1,29 +1,51 @@
-# GitHub Actions：push 到 main 后自动 SSH 到阿里云执行部署脚本
+# 只要 GitHub 自动化部署：
+# push 到 GitHub main → Actions 把代码拷到阿里云 → 重启 Node
+# 服务器不再 git pull（避免国内拉 GitHub 失败）
 name: Deploy to Aliyun
 
 on:
   push:
     branches: [main]
-  workflow_dispatch: # 允许在 GitHub 网页上手动点「Run workflow」
+  workflow_dispatch:
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: SSH deploy
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Upload code to Aliyun
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          password: ${{ secrets.SERVER_PASSWORD }}
+          port: 22
+          # 由 GitHub 云端直接拷文件，服务器不用再 git pull
+          source: ".,!**/node_modules/**,!.git/**"
+          target: /root/yijing-clothing
+          overwrite: true
+
+      - name: Install deps and restart
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.SERVER_HOST }}
           username: ${{ secrets.SERVER_USER }}
           password: ${{ secrets.SERVER_PASSWORD }}
-          port: ${{ secrets.SERVER_PORT || 22 }}
+          port: 22
           script_stop: true
           script: |
             set -e
-            if [ -x /root/deploy-yijing.sh ]; then
-              bash /root/deploy-yijing.sh
-            else
-              echo "deploy-yijing.sh 不存在，请先在服务器装好三件套"
-              exit 1
-            fi
+            set -a
+            source /root/yijing.env
+            set +a
+            cd /root/yijing-clothing/server
+            npm install --omit=dev
+            pkill -f "node index.js" || true
+            sleep 1
+            node init-db.js || true
+            node migrate-all.js || true
+            nohup node index.js > /root/yijing.log 2>&1 &
+            sleep 1
             echo "GitHub Actions deploy finished"
