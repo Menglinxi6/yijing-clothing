@@ -1,6 +1,5 @@
 # 只要 GitHub 自动化部署：
-# push 到 GitHub main → Actions 把代码拷到阿里云 → 重启 Node
-# 服务器不再 git pull（避免国内拉 GitHub 失败）
+# push → Actions 拷代码到阿里云 → 重启 Node（服务器不 git pull）
 name: Deploy to Aliyun
 
 on:
@@ -22,7 +21,6 @@ jobs:
           username: ${{ secrets.SERVER_USER }}
           password: ${{ secrets.SERVER_PASSWORD }}
           port: 22
-          # 由 GitHub 云端直接拷文件，服务器不用再 git pull
           source: ".,!**/node_modules/**,!.git/**"
           target: /root/yijing-clothing
           overwrite: true
@@ -35,17 +33,31 @@ jobs:
           password: ${{ secrets.SERVER_PASSWORD }}
           port: 22
           script_stop: true
+          command_timeout: 10m
           script: |
             set -e
             set -a
+            # shellcheck disable=SC1091
             source /root/yijing.env
             set +a
             cd /root/yijing-clothing/server
             npm install --omit=dev
-            pkill -f "node index.js" || true
+
+            # 不要用 pkill -f "node index.js"：会误杀当前 SSH 脚本本身
+            if command -v fuser >/dev/null 2>&1; then
+              fuser -k 3000/tcp 2>/dev/null || true
+            elif command -v lsof >/dev/null 2>&1; then
+              kill $(lsof -t -i:3000) 2>/dev/null || true
+            else
+              for pid in $(pgrep -f "/root/yijing-clothing/server/index.js" || true); do
+                kill "$pid" 2>/dev/null || true
+              done
+            fi
             sleep 1
+
             node init-db.js || true
             node migrate-all.js || true
-            nohup node index.js > /root/yijing.log 2>&1 &
+            nohup node /root/yijing-clothing/server/index.js > /root/yijing.log 2>&1 &
             sleep 1
             echo "GitHub Actions deploy finished"
+            exit 0
