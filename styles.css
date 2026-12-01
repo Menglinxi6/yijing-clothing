@@ -83,7 +83,8 @@ body {
 
 .visual__brand {
   margin: 0;
-  font-family: var(--font-display);
+  /* 中文用 Noto，避免 Cormorant 缺字出现异常拉丁残影 */
+  font-family: "Noto Sans SC", var(--font-display), sans-serif;
   font-size: clamp(3.6rem, 7vw, 5.4rem);
   font-weight: 600;
   line-height: 0.95;
