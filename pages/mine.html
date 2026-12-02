@@ -57,7 +57,7 @@
           <div class="list-item__meta"><strong>收货地址</strong><span>可添加多个，设置默认地址</span></div>
         </a>
         <a class="menu-item" href="/pages/admin.html" id="admin-entry" hidden>
-          <div class="list-item__meta"><strong>管理后台</strong><span>管理用户、内容、订单与管家</span></div>
+          <div class="list-item__meta"><strong>管理后台</strong><span>RBAC 权限 · 位置配置 · 百万点地图</span></div>
         </a>
       </div>
       <button class="btn btn--ghost" style="margin-top:16px" id="logout">退出登录</button>
@@ -101,8 +101,12 @@
         const adminEntry = document.getElementById("admin-entry");
         const isButler = Number(me.is_merchant) === 1;
         const isAdmin = Number(me.is_admin) === 1;
+        const canAdmin =
+          isAdmin ||
+          me.can_admin ||
+          (Array.isArray(me.permissions) && me.permissions.length > 0);
 
-        adminEntry.hidden = !isAdmin;
+        adminEntry.hidden = !canAdmin;
         const publishEntry = document.getElementById("publish-entry");
         const locEntry = document.getElementById("service-loc-entry");
 

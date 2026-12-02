@@ -149,14 +149,45 @@ const REGION_TREE = {
 
 const UNLIMITED = "不限";
 
+/** 后台下发的可选区域（空数组=不限制，全部开放） */
+let GEO_OPTIONS = {
+  enabled_provinces: [],
+  enabled_cities: [],
+  default_radius_km: 80,
+  force_locate: 0,
+};
+
+function setGeoOptions(opts) {
+  if (!opts || typeof opts !== "object") return GEO_OPTIONS;
+  GEO_OPTIONS = {
+    enabled_provinces: Array.isArray(opts.enabled_provinces)
+      ? opts.enabled_provinces
+      : [],
+    enabled_cities: Array.isArray(opts.enabled_cities) ? opts.enabled_cities : [],
+    default_radius_km: Number(opts.default_radius_km) || 80,
+    force_locate: Number(opts.force_locate) ? 1 : 0,
+  };
+  return GEO_OPTIONS;
+}
+
+function getGeoOptions() {
+  return GEO_OPTIONS;
+}
+
 function listProvinces() {
-  return Object.keys(REGION_TREE);
+  const all = Object.keys(REGION_TREE);
+  const enabled = GEO_OPTIONS.enabled_provinces || [];
+  if (!enabled.length) return all;
+  return all.filter((p) => enabled.includes(p));
 }
 
 function listCities(province) {
   if (!province || province === UNLIMITED) return [];
   const node = REGION_TREE[province];
-  return node ? Object.keys(node) : [];
+  const cities = node ? Object.keys(node) : [];
+  const enabledCities = GEO_OPTIONS.enabled_cities || [];
+  if (!enabledCities.length) return cities;
+  return cities.filter((c) => enabledCities.includes(c));
 }
 
 function listDistricts(province, city) {
@@ -275,8 +306,15 @@ function bindRegionCascade(ids, onChange) {
     fill(distEl, listDistricts(p, c), "不限");
   }
 
+  function resetProvinceOptions() {
+    const prev = provEl.value;
+    fill(provEl, listProvinces(), "不限");
+    if (prev && listProvinces().includes(prev)) provEl.value = prev;
+    refreshCities();
+  }
+
   // 初始：只能选省；市、区先灰掉
-  fill(provEl, listProvinces(), "不限");
+  resetProvinceOptions();
   fill(cityEl, [], "先选省");
   cityEl.disabled = true;
   fill(distEl, [], "先选市");
@@ -306,6 +344,10 @@ function bindRegionCascade(ids, onChange) {
   getRegionSelection.setFromCity = function setFromCity(cityName, opts = {}) {
     const hit = findProvinceOfCity(cityName);
     if (!hit) return false;
+    const allowedProv = listProvinces();
+    if (allowedProv.length && !allowedProv.includes(hit.province)) return false;
+    const allowedCities = listCities(hit.province);
+    if (allowedCities.length && !allowedCities.includes(hit.city)) return false;
     const silent = !!opts.silent;
     provEl.value = hit.province;
     refreshCities();
@@ -315,7 +357,27 @@ function bindRegionCascade(ids, onChange) {
     return true;
   };
 
+  getRegionSelection.refreshFromGeoOptions = resetProvinceOptions;
+
   return getRegionSelection;
+}
+
+/** 拉取后台位置白名单并应用到 REGION 下拉 */
+async function fetchAndApplyGeoOptions(fetchApi) {
+  try {
+    const fn =
+      typeof fetchApi === "function"
+        ? fetchApi
+        : typeof api === "function"
+          ? api
+          : null;
+    if (!fn) return getGeoOptions();
+    const data = await fn("/api/geo/options");
+    setGeoOptions(data || {});
+    return GEO_OPTIONS;
+  } catch (_) {
+    return GEO_OPTIONS;
+  }
 }
 
 /** 把选中的省市区转成接口查询参数（不限的不传） */

@@ -205,6 +205,115 @@ function requireAdmin(user) {
   return Boolean(user && Number(user.is_admin) === 1);
 }
 
+/** RBAC：用户权限码列表（兼容 is_admin=1 → 全部权限） */
+async function getUserPermissions(userId) {
+  if (!userId) return [];
+  try {
+    const [rows] = await pool.query(
+      `SELECT DISTINCT p.code
+       FROM user_roles ur
+       JOIN role_permissions rp ON rp.role_id = ur.role_id
+       JOIN permissions p ON p.id = rp.permission_id
+       WHERE ur.user_id = ?`,
+      [userId]
+    );
+    const codes = rows.map((r) => r.code);
+    if (codes.length) return codes;
+  } catch (e) {
+    if (e.code !== "ER_NO_SUCH_TABLE") throw e;
+  }
+  const [urows] = await pool.query(
+    "SELECT is_admin FROM users WHERE id=? LIMIT 1",
+    [userId]
+  );
+  if (Number(urows[0]?.is_admin) === 1) {
+    return [
+      "admin.overview",
+      "admin.users",
+      "admin.posts",
+      "admin.orders",
+      "admin.merchants",
+      "admin.roles",
+      "admin.geo",
+      "admin.map",
+    ];
+  }
+  return [];
+}
+
+async function getUserRoles(userId) {
+  try {
+    const [rows] = await pool.query(
+      `SELECT r.id, r.code, r.name
+       FROM user_roles ur
+       JOIN roles r ON r.id = ur.role_id
+       WHERE ur.user_id = ?`,
+      [userId]
+    );
+    return rows;
+  } catch (e) {
+    if (e.code === "ER_NO_SUCH_TABLE") return [];
+    throw e;
+  }
+}
+
+function hasPerm(perms, code) {
+  return Array.isArray(perms) && perms.includes(code);
+}
+
+async function requirePerm(user, code) {
+  if (!user) return false;
+  if (Number(user.is_admin) === 1) return true;
+  const perms = user.permissions || (await getUserPermissions(user.id));
+  user.permissions = perms;
+  return hasPerm(perms, code);
+}
+
+function parseJsonArray(val) {
+  if (Array.isArray(val)) return val;
+  if (val == null || val === "") return [];
+  if (typeof val === "object") return Array.isArray(val) ? val : [];
+  try {
+    const parsed = JSON.parse(val);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+async function loadGeoSettings() {
+  try {
+    const [rows] = await pool.query(
+      "SELECT enabled_provinces, enabled_cities, default_radius_km, force_locate FROM geo_settings WHERE id=1"
+    );
+    if (!rows.length) {
+      return {
+        enabled_provinces: [],
+        enabled_cities: [],
+        default_radius_km: 80,
+        force_locate: 0,
+      };
+    }
+    const row = rows[0];
+    return {
+      enabled_provinces: parseJsonArray(row.enabled_provinces),
+      enabled_cities: parseJsonArray(row.enabled_cities),
+      default_radius_km: Number(row.default_radius_km) || 80,
+      force_locate: Number(row.force_locate) ? 1 : 0,
+    };
+  } catch (e) {
+    if (e.code === "ER_NO_SUCH_TABLE") {
+      return {
+        enabled_provinces: [],
+        enabled_cities: [],
+        default_radius_km: 80,
+        force_locate: 0,
+      };
+    }
+    throw e;
+  }
+}
+
 /* ---------- 认证 ---------- */
 app.post("/api/auth/register", async (req, res) => {
   try {
@@ -260,10 +369,29 @@ app.get("/api/me", async (req, res) => {
        WHERE u.id = ?`,
       [user.id]
     );
-    ok(res, rows[0] || user);
+    const base = rows[0] || user;
+    const permissions = await getUserPermissions(user.id);
+    const roles = await getUserRoles(user.id);
+    ok(res, {
+      ...base,
+      permissions,
+      roles,
+      can_admin: permissions.length > 0 || Number(base.is_admin) === 1,
+    });
   } catch (e) {
     console.error(e);
     fail(res, "获取用户失败");
+  }
+});
+
+/** 前台公开：可选省市区白名单（空数组=全部开放） */
+app.get("/api/geo/options", async (_req, res) => {
+  try {
+    const settings = await loadGeoSettings();
+    ok(res, settings);
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取位置配置失败");
   }
 });
 
@@ -2620,12 +2748,12 @@ app.get("/api/categories", async (_req, res) => {
   }
 });
 
-/* ---------- 管理员 ---------- */
+/* ---------- 管理员（RBAC） ---------- */
 app.get("/api/admin/overview", async (req, res) => {
   try {
     const user = await getUser(req);
     if (!user) return fail(res, "请先登录", 401);
-    if (!requireAdmin(user)) return fail(res, "无管理员权限", 403);
+    if (!(await requirePerm(user, "admin.overview"))) return fail(res, "无权限", 403);
 
     const [[u]] = await pool.query("SELECT COUNT(*) AS c FROM users");
     const [[p]] = await pool.query("SELECT COUNT(*) AS c FROM posts");
@@ -2647,15 +2775,35 @@ app.get("/api/admin/users", async (req, res) => {
   try {
     const user = await getUser(req);
     if (!user) return fail(res, "请先登录", 401);
-    if (!requireAdmin(user)) return fail(res, "无管理员权限", 403);
+    if (!(await requirePerm(user, "admin.users"))) return fail(res, "无权限", 403);
     const [rows] = await pool.query(
       `SELECT id, nickname, account, avatar, signature, location, is_merchant, is_admin, status, created_at
        FROM users
        ORDER BY id DESC
        LIMIT 300`
     );
-    ok(res, rows);
+    let ur = [];
+    try {
+      const [roleRows] = await pool.query(
+        `SELECT ur.user_id, r.code, r.name
+         FROM user_roles ur
+         JOIN roles r ON r.id = ur.role_id`
+      );
+      ur = roleRows;
+    } catch (_) {
+      ur = [];
+    }
+    const roleMap = {};
+    for (const row of ur) {
+      if (!roleMap[row.user_id]) roleMap[row.user_id] = [];
+      roleMap[row.user_id].push({ code: row.code, name: row.name });
+    }
+    ok(
+      res,
+      rows.map((u) => ({ ...u, roles: roleMap[u.id] || [] }))
+    );
   } catch (e) {
+    console.error(e);
     fail(res, "获取用户失败");
   }
 });
@@ -2664,7 +2812,7 @@ app.post("/api/admin/users/:id/status", async (req, res) => {
   try {
     const user = await getUser(req);
     if (!user) return fail(res, "请先登录", 401);
-    if (!requireAdmin(user)) return fail(res, "无管理员权限", 403);
+    if (!(await requirePerm(user, "admin.users"))) return fail(res, "无权限", 403);
     const targetId = Number(req.params.id);
     const status = Number(req.body?.status);
     if (![0, 1].includes(status)) return fail(res, "状态无效");
@@ -2683,7 +2831,7 @@ app.post("/api/admin/users/:id/role", async (req, res) => {
   try {
     const user = await getUser(req);
     if (!user) return fail(res, "请先登录", 401);
-    if (!requireAdmin(user)) return fail(res, "无管理员权限", 403);
+    if (!(await requirePerm(user, "admin.users"))) return fail(res, "无权限", 403);
     const targetId = Number(req.params.id);
     const isMerchant = Number(req.body?.is_merchant) ? 1 : 0;
     if (targetId === user.id) return fail(res, "请用升级流程管理自己的管家身份");
@@ -2698,7 +2846,7 @@ app.get("/api/admin/posts", async (req, res) => {
   try {
     const user = await getUser(req);
     if (!user) return fail(res, "请先登录", 401);
-    if (!requireAdmin(user)) return fail(res, "无管理员权限", 403);
+    if (!(await requirePerm(user, "admin.posts"))) return fail(res, "无权限", 403);
     const [rows] = await pool.query(
       `SELECT p.*, u.nickname, u.account
        FROM posts p
@@ -2716,7 +2864,7 @@ app.post("/api/admin/posts/:id/delete", async (req, res) => {
   try {
     const user = await getUser(req);
     if (!user) return fail(res, "请先登录", 401);
-    if (!requireAdmin(user)) return fail(res, "无管理员权限", 403);
+    if (!(await requirePerm(user, "admin.posts"))) return fail(res, "无权限", 403);
     const postId = Number(req.params.id);
     await pool.query("DELETE FROM post_likes WHERE post_id=?", [postId]);
     await pool.query("DELETE FROM post_favorites WHERE post_id=?", [postId]);
@@ -2731,7 +2879,7 @@ app.get("/api/admin/orders", async (req, res) => {
   try {
     const user = await getUser(req);
     if (!user) return fail(res, "请先登录", 401);
-    if (!requireAdmin(user)) return fail(res, "无管理员权限", 403);
+    if (!(await requirePerm(user, "admin.orders"))) return fail(res, "无权限", 403);
     const [rows] = await pool.query(
       `SELECT o.*, u.nickname AS customer_name, u.account AS customer_account,
               m.name AS merchant_name
@@ -2751,7 +2899,7 @@ app.get("/api/admin/merchants", async (req, res) => {
   try {
     const user = await getUser(req);
     if (!user) return fail(res, "请先登录", 401);
-    if (!requireAdmin(user)) return fail(res, "无管理员权限", 403);
+    if (!(await requirePerm(user, "admin.merchants"))) return fail(res, "无权限", 403);
     const [rows] = await pool.query(
       `SELECT m.*, u.nickname AS user_nickname, u.account AS user_account
        FROM merchants m
@@ -2768,7 +2916,7 @@ app.post("/api/admin/merchants/:id/status", async (req, res) => {
   try {
     const user = await getUser(req);
     if (!user) return fail(res, "请先登录", 401);
-    if (!requireAdmin(user)) return fail(res, "无管理员权限", 403);
+    if (!(await requirePerm(user, "admin.merchants"))) return fail(res, "无权限", 403);
     const id = Number(req.params.id);
     const status = Number(req.body?.status);
     if (![0, 1].includes(status)) return fail(res, "状态无效");
@@ -2776,6 +2924,138 @@ app.post("/api/admin/merchants/:id/status", async (req, res) => {
     ok(res, { id, status }, status ? "已上架管家" : "已下架管家");
   } catch (e) {
     fail(res, "更新管家失败");
+  }
+});
+
+app.get("/api/admin/roles", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!(await requirePerm(user, "admin.roles"))) return fail(res, "无权限", 403);
+    const [roles] = await pool.query("SELECT id, code, name FROM roles ORDER BY id");
+    const [perms] = await pool.query("SELECT id, code, name FROM permissions ORDER BY id");
+    const [rp] = await pool.query(
+      `SELECT r.code AS role_code, p.code AS perm_code
+       FROM role_permissions rp
+       JOIN roles r ON r.id = rp.role_id
+       JOIN permissions p ON p.id = rp.permission_id`
+    );
+    const matrix = {};
+    for (const row of rp) {
+      if (!matrix[row.role_code]) matrix[row.role_code] = [];
+      matrix[row.role_code].push(row.perm_code);
+    }
+    const [users] = await pool.query(
+      `SELECT id, nickname, account, is_admin, is_merchant, status
+       FROM users ORDER BY id DESC LIMIT 200`
+    );
+    let ur = [];
+    try {
+      const [roleRows] = await pool.query(
+        `SELECT ur.user_id, r.code, r.name
+         FROM user_roles ur
+         JOIN roles r ON r.id = ur.role_id`
+      );
+      ur = roleRows;
+    } catch (_) {
+      ur = [];
+    }
+    const roleMap = {};
+    for (const row of ur) {
+      if (!roleMap[row.user_id]) roleMap[row.user_id] = [];
+      roleMap[row.user_id].push({ code: row.code, name: row.name });
+    }
+    ok(res, {
+      roles,
+      permissions: perms,
+      matrix,
+      users: users.map((u) => ({ ...u, roles: roleMap[u.id] || [] })),
+    });
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取角色失败");
+  }
+});
+
+app.post("/api/admin/users/:id/roles", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!(await requirePerm(user, "admin.roles"))) return fail(res, "无权限", 403);
+    const targetId = Number(req.params.id);
+    const roleCodes = Array.isArray(req.body?.role_codes)
+      ? req.body.role_codes.map(String)
+      : [];
+    const [target] = await pool.query("SELECT id FROM users WHERE id=?", [targetId]);
+    if (!target.length) return fail(res, "用户不存在");
+
+    await pool.query("DELETE FROM user_roles WHERE user_id=?", [targetId]);
+    let isSuper = false;
+    for (const code of roleCodes) {
+      const [[role]] = await pool.query("SELECT id, code FROM roles WHERE code=?", [code]);
+      if (!role) continue;
+      await pool.query(
+        "INSERT IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)",
+        [targetId, role.id]
+      );
+      if (role.code === "super_admin") isSuper = true;
+    }
+    await pool.query("UPDATE users SET is_admin=? WHERE id=?", [isSuper ? 1 : 0, targetId]);
+    const roles = await getUserRoles(targetId);
+    ok(res, { id: targetId, roles, is_admin: isSuper ? 1 : 0 }, "角色已保存");
+  } catch (e) {
+    console.error(e);
+    fail(res, "保存角色失败");
+  }
+});
+
+app.get("/api/admin/geo-settings", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!(await requirePerm(user, "admin.geo"))) return fail(res, "无权限", 403);
+    ok(res, await loadGeoSettings());
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取位置配置失败");
+  }
+});
+
+app.put("/api/admin/geo-settings", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!(await requirePerm(user, "admin.geo"))) return fail(res, "无权限", 403);
+    const enabled_provinces = Array.isArray(req.body?.enabled_provinces)
+      ? req.body.enabled_provinces.map(String)
+      : [];
+    const enabled_cities = Array.isArray(req.body?.enabled_cities)
+      ? req.body.enabled_cities.map(String)
+      : [];
+    const default_radius_km = Math.max(
+      1,
+      Math.min(500, Number(req.body?.default_radius_km) || 80)
+    );
+    const force_locate = Number(req.body?.force_locate) ? 1 : 0;
+    await pool.query(
+      `INSERT INTO geo_settings (id, enabled_provinces, enabled_cities, default_radius_km, force_locate)
+       VALUES (1, CAST(? AS JSON), CAST(? AS JSON), ?, ?)
+       ON DUPLICATE KEY UPDATE
+         enabled_provinces=VALUES(enabled_provinces),
+         enabled_cities=VALUES(enabled_cities),
+         default_radius_km=VALUES(default_radius_km),
+         force_locate=VALUES(force_locate)`,
+      [
+        JSON.stringify(enabled_provinces),
+        JSON.stringify(enabled_cities),
+        default_radius_km,
+        force_locate,
+      ]
+    );
+    ok(res, await loadGeoSettings(), "位置配置已保存");
+  } catch (e) {
+    console.error(e);
+    fail(res, "保存位置配置失败");
   }
 });
 

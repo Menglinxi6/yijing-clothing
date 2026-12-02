@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 百万点渲染演示</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+  <style>
+    html, body { height: 100%; margin: 0; }
+    .map-page {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 100vh;
+      background: #0f1419;
+      color: #e8eef5;
+    }
+    .map-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      padding: 10px 12px;
+      background: #162029;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    .map-toolbar h1 {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 600;
+      margin-right: auto;
+    }
+    .map-toolbar button {
+      border: 0;
+      border-radius: 8px;
+      padding: 8px 12px;
+      background: #2a3b4d;
+      color: #fff;
+      font-size: 0.86rem;
+      cursor: pointer;
+    }
+    .map-toolbar button.is-active {
+      background: #3d8bfd;
+    }
+    .map-stats {
+      font-size: 0.8rem;
+      opacity: 0.9;
+      width: 100%;
+      line-height: 1.5;
+    }
+    #map-container {
+      flex: 1;
+      min-height: 420px;
+    }
+    .map-tip {
+      padding: 8px 12px 14px;
+      font-size: 0.78rem;
+      opacity: 0.75;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <div class="map-page">
+    <div class="map-toolbar">
+      <button type="button" onclick="location.href='/pages/admin.html'">← 后台</button>
+      <h1>高德 MassMarks · 百万点</h1>
+      <button type="button" data-n="100000" class="cnt-btn">10万</button>
+      <button type="button" data-n="500000" class="cnt-btn">50万</button>
+      <button type="button" data-n="1000000" class="cnt-btn is-active">100万</button>
+      <div class="map-stats" id="stats">准备加载地图…</div>
+    </div>
+    <div id="map-container"></div>
+    <div class="map-tip">
+      答辩要点：普通 Marker 百万级会卡死；MassMarks 用 Canvas 批量绘制。点数据为全国范围算法生成（演示性能），可叠加真实管家坐标。缩放/平移观察流畅度。
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js"></script>
+  <script src="/js/amap-config.js"></script>
+  <script>
+    const me = requireLogin();
+    let map = null;
+    let massMarks = null;
+    let currentN = 1000000;
+    let merchantPts = [];
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1800);
+    }
+
+    function setStats(text) {
+      document.getElementById("stats").textContent = text;
+    }
+
+    /** 在中国大致范围内生成伪随机点（确定性种子，重复渲染稳定） */
+    function generatePoints(n) {
+      const pts = [];
+      // 经度约 73~135，纬度约 18~53
+      let seed = 20261201;
+      function rnd() {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      }
+      for (let i = 0; i < n; i++) {
+        const lng = 73 + rnd() * 62;
+        const lat = 18 + rnd() * 35;
+        pts.push({ lng, lat });
+      }
+      return pts;
+    }
+
+    function loadAmapScript() {
+      return new Promise((resolve, reject) => {
+        if (window.AMap) return resolve(window.AMap);
+        const cfg = getAmapConfig();
+        if (!cfg.key) return reject(new Error("未配置高德 JS Key"));
+        if (cfg.security) {
+          window._AMapSecurityConfig = { securityJsCode: cfg.security };
+        }
+        const s = document.createElement("script");
+        s.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(cfg.key)}&plugin=AMap.MassMarks`;
+        s.onload = () => resolve(window.AMap);
+        s.onerror = () => reject(new Error("高德 JSAPI 加载失败"));
+        document.head.appendChild(s);
+      });
+    }
+
+    async function ensureAccess() {
+      const data = await api("/api/me");
+      setUser({ ...getUser(), ...data });
+      const perms = data.permissions || [];
+      const allowed =
+        Number(data.is_admin) === 1 || perms.includes("admin.map");
+      if (!allowed) {
+        toast("无百万点演示权限");
+        setTimeout(() => (location.href = "/pages/admin.html"), 700);
+        return false;
+      }
+      return true;
+    }
+
+    async function loadMerchantPoints() {
+      try {
+        const rows = await api("/api/admin/merchants");
+        merchantPts = (rows || [])
+          .filter((m) => Number.isFinite(Number(m.lng)) && Number.isFinite(Number(m.lat)))
+          .map((m) => ({ lng: Number(m.lng), lat: Number(m.lat), name: m.name }));
+      } catch (_) {
+        merchantPts = [];
+      }
+    }
+
+    function renderMass(n) {
+      if (!map || !window.AMap) return;
+      currentN = n;
+      const t0 = performance.now();
+      const pts = generatePoints(n);
+      // 叠加真实管家点（少量）
+      for (const m of merchantPts) pts.push({ lng: m.lng, lat: m.lat });
+      const t1 = performance.now();
+
+      const style = [
+        {
+          url: "https://webapi.amap.com/theme/v1.3/markers/n/mark_bs.png",
+          anchor: new AMap.Pixel(5, 5),
+          size: new AMap.Size(11, 11),
+          zIndex: 3,
+        },
+      ];
+
+      const data = pts.map((p, i) => ({
+        lnglat: [p.lng, p.lat],
+        style: 0,
+        id: i,
+      }));
+
+      if (massMarks) {
+        map.remove(massMarks);
+        massMarks = null;
+      }
+
+      const t2 = performance.now();
+      massMarks = new AMap.MassMarks(data, {
+        opacity: 0.85,
+        zIndex: 111,
+        cursor: "pointer",
+        style,
+      });
+      massMarks.setMap(map);
+      const t3 = performance.now();
+
+      setStats(
+        `点数 ${(pts.length).toLocaleString()}（含管家 ${merchantPts.length}） · 生成 ${(t1 - t0).toFixed(
+          0
+        )}ms · 渲染 ${(t3 - t2).toFixed(0)}ms · 请缩放/拖动地图体验
+      );
+    }
+
+    async function initMap() {
+      setStats("正在加载高德 JSAPI…");
+      await loadAmapScript();
+      map = new AMap.Map("map-container", {
+        zoom: 5,
+        center: [105.5, 35.5],
+        viewMode: "2D",
+        mapStyle: "amap://styles/dark",
+      });
+      await loadMerchantPoints();
+      renderMass(currentN);
+    }
+
+    document.querySelectorAll(".cnt-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".cnt-btn").forEach((b) => b.classList.remove("is-active"));
+        btn.classList.add("is-active");
+        renderMass(Number(btn.dataset.n));
+      });
+    });
+
+    (async () => {
+      if (!(await ensureAccess())) return;
+      try {
+        await initMap();
+      } catch (e) {
+        setStats(e.message || "地图初始化失败");
+        toast(e.message || "地图初始化失败");
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -61,7 +61,7 @@
   <script src="/js/amap-config.js" charset="utf-8"></script>
   <script src="/js/amap.js" charset="utf-8"></script>
   <script src="/js/common.js" charset="utf-8"></script>
-  <script src="/js/regions.js?v=4" charset="utf-8"></script>
+  <script src="/js/regions.js?v=5" charset="utf-8"></script>
   <script>
     const user = requireLogin();
     let currentCat = "全部";
@@ -73,7 +73,7 @@
       return getRegion.setFromCity(g.city, opts);
     }
 
-    function bootButlerBook() {
+    async function bootButlerBook() {
       if (!user) return;
       mountBottomNav("butler");
       if (new URLSearchParams(location.search).get("picked") === "1") {
@@ -87,6 +87,9 @@
       try {
         if (typeof bindRegionCascade !== "function") {
           throw new Error("地区数据未加载，请 Ctrl+F5 强刷");
+        }
+        if (typeof fetchAndApplyGeoOptions === "function") {
+          await fetchAndApplyGeoOptions(api);
         }
         getRegion = bindRegionCascade(
           { province: "region-province", city: "region-city", district: "region-district" },

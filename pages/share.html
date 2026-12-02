@@ -56,7 +56,7 @@
   <script src="/js/amap-config.js" charset="utf-8"></script>
   <script src="/js/amap.js" charset="utf-8"></script>
   <script src="/js/common.js" charset="utf-8"></script>
-  <script src="/js/regions.js?v=4" charset="utf-8"></script>
+  <script src="/js/regions.js?v=5" charset="utf-8"></script>
   <script>
     const user = requireLogin();
     let getRegion = () => ({ province: "不限", city: "不限", district: "不限" });
@@ -303,7 +303,7 @@
       if (sendBtn) sendBtn.click();
     });
 
-    function initPage() {
+    async function initPage() {
       if (!user) return;
       mountBottomNav("butler");
       const plus = document.getElementById("publish-plus");
@@ -312,6 +312,13 @@
       try {
         if (typeof bindRegionCascade !== "function") {
           throw new Error("地区数据未加载，请 Ctrl+F5 强刷");
+        }
+        if (typeof fetchAndApplyGeoOptions === "function") {
+          await fetchAndApplyGeoOptions(api);
+        }
+        const geoCfg = typeof getGeoOptions === "function" ? getGeoOptions() : null;
+        if (geoCfg && Number(geoCfg.force_locate) === 1 && !readUserGeo()) {
+          toast("请先定位后再浏览附近管家内容");
         }
         getRegion = bindRegionCascade(
           { province: "region-province", city: "region-city", district: "region-district" },
@@ -331,7 +338,7 @@
       refreshButlerUi().catch(() => {});
     }
 
-    initPage();
+    initPage().catch((e) => toast(e.message || "页面初始化失败"));
   </script>
 </body>
 </html>
