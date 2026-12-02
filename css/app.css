@@ -1312,28 +1312,59 @@ img, video { max-width: 100%; display: block; }
 .post-cta__btn:disabled {
   opacity: 0.6;
 }
-.action-btn--chat,
-.action-btn--book {
-  flex: 0 0 auto;
-  border-radius: 999px !important;
-  padding: 6px 10px !important;
-  font-size: 0.78rem !important;
-  font-weight: 600;
-  white-space: nowrap;
+.head-cta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
-.action-btn--chat {
-  background: #fff !important;
-  border: 1px solid #e7d5c0 !important;
-  color: #c45c26 !important;
+.head-cta__btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 0;
+  background: linear-gradient(135deg, #f0a35a, #e07a2f);
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0;
+  line-height: 1;
 }
-.action-btn--book {
-  background: linear-gradient(135deg, #f0a35a, #e07a2f) !important;
-  border: 0 !important;
-  color: #fff !important;
+.head-cta__btn--chat {
+  background: #fff;
+  color: #c45c26;
+  border: 1px solid #e7d5c0;
+}
+.head-cta .follow-btn {
+  padding: 6px 10px;
+  font-size: 0.78rem;
 }
 .post-card__actions {
   flex-wrap: wrap;
   row-gap: 8px;
+}
+.mine-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 14px;
+  text-align: center;
+}
+.mine-stats strong {
+  display: block;
+  font-size: 1.1rem;
+}
+.mine-stats span {
+  font-size: 0.75rem;
+  color: #8a8278;
+}
+.menu-group-title {
+  margin: 16px 4px 8px;
+  font-size: 0.78rem;
+  color: #9a9186;
+  font-weight: 600;
+  letter-spacing: 0.04em;
 }
 .avatar-link,
 .name-link {

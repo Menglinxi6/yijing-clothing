@@ -153,7 +153,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=draft2"></script>
+  <script src="/js/common.js?v=react2"></script>
   <script>
     const me = requireLogin();
     const uid = Number(new URLSearchParams(location.search).get("id"));
@@ -298,10 +298,10 @@
           ${loc}
           <div class="post-card__body">
             <div class="post-card__actions">
-              <button class="action-btn ${Number(p.liked) ? "is-on" : ""}" data-act="like">
+              <button type="button" class="action-btn ${Number(p.liked) ? "is-on" : ""}" data-act="like" data-count="${Number(p.like_count) || 0}">
                 <span class="action-ico">${Number(p.liked) ? "❤️" : "🤍"}</span> ${Number(p.like_count) || 0}
               </button>
-              <button class="action-btn ${Number(p.favorited) ? "is-on" : ""}" data-act="favorite">
+              <button type="button" class="action-btn ${Number(p.favorited) ? "is-on" : ""}" data-act="favorite" data-count="${Number(p.favorite_count) || 0}">
                 <span class="action-ico star">${Number(p.favorited) ? "⭐" : "☆"}</span> ${Number(p.favorite_count) || 0}
               </button>
               ${commentBlockHtml(p.id, p.comment_count)}
@@ -349,12 +349,12 @@
       if (!card) return;
       const id = card.dataset.id;
       try {
-        if (btn.dataset.act === "like") {
-          await api(`/api/posts/${id}/like`, { method: "POST" });
-          loadPosts();
-        } else if (btn.dataset.act === "favorite") {
-          await api(`/api/posts/${id}/favorite`, { method: "POST" });
-          loadPosts();
+        const act = btn.dataset.act;
+        if (act === "like" || act === "favorite") {
+          e.preventDefault();
+          e.stopPropagation();
+          if (act === "like") await togglePostLike(btn, id);
+          else await togglePostFavorite(btn, id);
         }
       } catch (err) {
         toast(err.message);

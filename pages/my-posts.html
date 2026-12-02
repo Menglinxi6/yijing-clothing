@@ -18,7 +18,7 @@
     <div class="post-list" id="list"><div class="empty">加载中...</div></div>
   </div>
   <div class="toast" id="toast"></div>
-  <script src="/js/common.js?v=draft2"></script>
+  <script src="/js/common.js?v=react2"></script>
   <script>
     const me = requireLogin();
     const scope = new URLSearchParams(location.search).get("scope") || "share";
@@ -78,10 +78,10 @@
           ${locLine(p)}
           <div class="post-card__body">
             <div class="post-card__actions">
-              <button class="action-btn ${Number(p.liked) ? "is-on" : ""}" data-act="like">
+              <button type="button" class="action-btn ${Number(p.liked) ? "is-on" : ""}" data-act="like" data-count="${Number(p.like_count) || 0}">
                 <span class="action-ico">${Number(p.liked) ? "❤️" : "🤍"}</span> ${Number(p.like_count) || 0}
               </button>
-              <button class="action-btn ${Number(p.favorited) ? "is-on" : ""}" data-act="favorite">
+              <button type="button" class="action-btn ${Number(p.favorited) ? "is-on" : ""}" data-act="favorite" data-count="${Number(p.favorite_count) || 0}">
                 <span class="action-ico star">${Number(p.favorited) ? "⭐" : "☆"}</span> ${Number(p.favorite_count) || 0}
               </button>
               ${commentBlockHtml(p.id, p.comment_count)}
@@ -128,12 +128,11 @@
       const id = card.dataset.id;
       const act = btn.dataset.act;
       try {
-        if (act === "like") {
-          await api(`/api/posts/${id}/like`, { method: "POST" });
-          loadList();
-        } else if (act === "favorite") {
-          await api(`/api/posts/${id}/favorite`, { method: "POST" });
-          loadList();
+        if (act === "like" || act === "favorite") {
+          e.preventDefault();
+          e.stopPropagation();
+          if (act === "like") await togglePostLike(btn, id);
+          else await togglePostFavorite(btn, id);
         }
       } catch (err) {
         toast(err.message || "操作失败");

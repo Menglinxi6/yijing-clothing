@@ -48,7 +48,7 @@
 
   <script src="/js/amap-config.js"></script>
   <script src="/js/amap.js"></script>
-  <script src="/js/common.js"></script>
+  <script src="/js/common.js?v=react2"></script>
   <script>
     const user = requireLogin();
     if (user) {
@@ -145,13 +145,13 @@
           <div class="post-card__body">
             <div>${p.content || "分享了一套穿搭"}</div>
             <div class="post-card__actions">
-              <button class="action-btn ${Number(p.liked) ? "is-on" : ""}" data-act="like">
+              <button type="button" class="action-btn ${Number(p.liked) ? "is-on" : ""}" data-act="like" data-count="${Number(p.like_count) || 0}">
                 <span class="action-ico">${Number(p.liked) ? "❤️" : "🤍"}</span> ${p.like_count || 0}
               </button>
-              <button class="action-btn ${Number(p.favorited) ? "is-on" : ""}" data-act="favorite">
+              <button type="button" class="action-btn ${Number(p.favorited) ? "is-on" : ""}" data-act="favorite" data-count="${Number(p.favorite_count) || 0}">
                 <span class="action-ico star">${Number(p.favorited) ? "⭐" : "☆"}</span> ${p.favorite_count || 0}
               </button>
-              <button class="action-btn" data-act="share">分享</button>
+              <button type="button" class="action-btn" data-act="share">分享</button>
               ${commentBlockHtml(p.id, p.comment_count)}
               ${!isMine && Number(p.followed) ? `
                 <button class="action-btn is-on" data-act="chat" data-uid="${p.user_id}" data-name="${(p.nickname || "").replace(/"/g, "&quot;")}">私聊</button>
@@ -194,11 +194,11 @@
 
       try {
         if (act === "like") {
-          await api(`/api/posts/${id}/like`, { method: "POST" });
-          loadRecommend();
+          e.preventDefault();
+          await togglePostLike(btn, id);
         } else if (act === "favorite") {
-          await api(`/api/posts/${id}/favorite`, { method: "POST" });
-          loadRecommend();
+          e.preventDefault();
+          await togglePostFavorite(btn, id);
         } else if (act === "follow") {
           const data = await api(`/api/follow/${btn.dataset.uid}`, { method: "POST" });
           toast(data?.followed ? "已关注，可以私聊了" : "已取消关注");

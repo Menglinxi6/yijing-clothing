@@ -366,10 +366,73 @@ function escapeHtml(str) {
 
 function commentBlockHtml(postId, count = 0) {
   return `
-    <button class="action-btn" data-act="toggle-comments">
+    <button type="button" class="action-btn" data-act="toggle-comments">
       <span class="action-ico">💬</span> ${Number(count) || 0}
     </button>
   `;
+}
+
+/** 点赞/收藏后局部更新按钮，避免整页重绘闪烁 */
+function applyReactBtn(btn, { on, onIcon, offIcon, count }) {
+  if (!btn) return;
+  const n = Math.max(0, Number(count) || 0);
+  btn.classList.toggle("is-on", !!on);
+  btn.innerHTML = `<span class="action-ico${offIcon === "☆" || onIcon === "⭐" ? " star" : ""}">${
+    on ? onIcon : offIcon
+  }</span> ${n}`;
+  btn.dataset.count = String(n);
+  btn.dataset.on = on ? "1" : "0";
+}
+
+async function togglePostLike(btn, postId) {
+  if (!btn || btn.dataset.busy === "1") return null;
+  btn.dataset.busy = "1";
+  const wasOn = btn.classList.contains("is-on");
+  const cur = Number(btn.dataset.count != null ? btn.dataset.count : (btn.textContent.match(/\d+/) || [0])[0]);
+  // 先本地切换，避免整表重载闪烁
+  applyReactBtn(btn, {
+    on: !wasOn,
+    onIcon: "❤️",
+    offIcon: "🤍",
+    count: wasOn ? Math.max(0, cur - 1) : cur + 1,
+  });
+  try {
+    const data = await api(`/api/posts/${postId}/like`, { method: "POST" });
+    const on = Boolean(data?.liked);
+    const next = wasOn === on ? cur : on ? cur + 1 : Math.max(0, cur - 1);
+    applyReactBtn(btn, { on, onIcon: "❤️", offIcon: "🤍", count: next });
+    return data;
+  } catch (err) {
+    applyReactBtn(btn, { on: wasOn, onIcon: "❤️", offIcon: "🤍", count: cur });
+    throw err;
+  } finally {
+    btn.dataset.busy = "0";
+  }
+}
+
+async function togglePostFavorite(btn, postId) {
+  if (!btn || btn.dataset.busy === "1") return null;
+  btn.dataset.busy = "1";
+  const wasOn = btn.classList.contains("is-on");
+  const cur = Number(btn.dataset.count != null ? btn.dataset.count : (btn.textContent.match(/\d+/) || [0])[0]);
+  applyReactBtn(btn, {
+    on: !wasOn,
+    onIcon: "⭐",
+    offIcon: "☆",
+    count: wasOn ? Math.max(0, cur - 1) : cur + 1,
+  });
+  try {
+    const data = await api(`/api/posts/${postId}/favorite`, { method: "POST" });
+    const on = Boolean(data?.favorited);
+    const next = wasOn === on ? cur : on ? cur + 1 : Math.max(0, cur - 1);
+    applyReactBtn(btn, { on, onIcon: "⭐", offIcon: "☆", count: next });
+    return data;
+  } catch (err) {
+    applyReactBtn(btn, { on: wasOn, onIcon: "⭐", offIcon: "☆", count: cur });
+    throw err;
+  } finally {
+    btn.dataset.busy = "0";
+  }
 }
 
 function renderCommentList(comments) {

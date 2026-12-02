@@ -25,7 +25,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js"></script>
+  <script src="/js/common.js?v=react2"></script>
   <script>
     const user = requireLogin();
     if (user) {
@@ -71,13 +71,13 @@
           <div class="post-card__body">
             <div>${p.content || "分享了一套穿搭"}</div>
             <div class="post-card__actions">
-              <button class="action-btn ${Number(p.liked) ? "is-on" : ""}" data-act="like">
+              <button type="button" class="action-btn ${Number(p.liked) ? "is-on" : ""}" data-act="like" data-count="${Number(p.like_count) || 0}">
                 <span class="action-ico">${Number(p.liked) ? "❤️" : "🤍"}</span> ${p.like_count || 0}
               </button>
-              <button class="action-btn ${Number(p.favorited) ? "is-on" : ""}" data-act="favorite">
+              <button type="button" class="action-btn ${Number(p.favorited) ? "is-on" : ""}" data-act="favorite" data-count="${Number(p.favorite_count) || 0}">
                 <span class="action-ico star">${Number(p.favorited) ? "⭐" : "☆"}</span> ${p.favorite_count || 0}
               </button>
-              <button class="action-btn" data-act="share">分享</button>
+              <button type="button" class="action-btn" data-act="share">分享</button>
               ${commentBlockHtml(p.id, p.comment_count)}
             </div>
           </div>
@@ -112,11 +112,11 @@
       const act = btn.dataset.act;
       try {
         if (act === "like") {
-          await api(`/api/posts/${id}/like`, { method: "POST" });
-          loadPosts();
+          e.preventDefault();
+          await togglePostLike(btn, id);
         } else if (act === "favorite") {
-          await api(`/api/posts/${id}/favorite`, { method: "POST" });
-          loadPosts();
+          e.preventDefault();
+          await togglePostFavorite(btn, id);
         } else if (act === "follow") {
           const data = await api(`/api/follow/${btn.dataset.uid}`, { method: "POST" });
           toast(data?.followed ? "已关注，可以私聊了" : "已取消关注");
