@@ -134,12 +134,12 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js"></script>
+  <script src="/js/common.js?v=draft2"></script>
   <script src="/js/pay-config.js"></script>
   <script src="/js/alipay-pay.js"></script>
   <script>
     const user = requireLogin();
-    const DRAFT_KEY = "upgrade_butler";
+    const DRAFT_LS_KEY = "yijing_upgrade_butler_v1";
     let category = "妆造管理";
     let picked = readPickedLocation(60 * 60 * 1000);
 
@@ -166,17 +166,30 @@
     }
 
     function persistDraft() {
-      savePageDraft(DRAFT_KEY, {
+      const payload = {
         category,
         title: document.getElementById("title").value,
         info: document.getElementById("info").value,
         radius: document.getElementById("radius").value,
         agree: document.getElementById("agree").checked ? 1 : 0,
-      });
+        ts: Date.now(),
+      };
+      try {
+        localStorage.setItem(DRAFT_LS_KEY, JSON.stringify(payload));
+      } catch (_) {}
+      if (typeof savePageDraft === "function") savePageDraft("upgrade_butler", payload);
     }
 
     function restoreDraft() {
-      const draft = readPageDraft(DRAFT_KEY);
+      let draft = null;
+      try {
+        draft = JSON.parse(localStorage.getItem(DRAFT_LS_KEY) || "null");
+      } catch (_) {
+        draft = null;
+      }
+      if (!draft && typeof readPageDraft === "function") {
+        draft = readPageDraft("upgrade_butler");
+      }
       if (!draft) return;
       if (draft.category) category = String(draft.category);
       if (draft.title != null) document.getElementById("title").value = String(draft.title);
@@ -190,6 +203,13 @@
     renderLoc();
     renderCat();
 
+    document.getElementById("pick-location").addEventListener(
+      "click",
+      () => {
+        persistDraft();
+      },
+      true
+    );
     document.getElementById("pick-location").addEventListener("click", () => {
       persistDraft();
       location.href =
@@ -201,6 +221,8 @@
       restoreDraft();
       renderLoc();
       history.replaceState({}, "", "/pages/upgrade-butler.html");
+      setTimeout(restoreDraft, 0);
+      setTimeout(restoreDraft, 50);
     }
 
     document.getElementById("category-grid").addEventListener("click", (e) => {
@@ -263,7 +285,10 @@
           },
         });
         clearPickedLocation();
-        clearPageDraft(DRAFT_KEY);
+        try {
+          localStorage.removeItem(DRAFT_LS_KEY);
+        } catch (_) {}
+        if (typeof clearPageDraft === "function") clearPageDraft("upgrade_butler");
         setUser({ ...getUser(), ...data, is_merchant: 1 });
         toast("已支付 ¥10，升级成功");
         setTimeout(() => (location.href = "/pages/mine.html"), 700);

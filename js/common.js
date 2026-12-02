@@ -118,19 +118,22 @@ function clearPickedLocation() {
   } catch (_) {}
 }
 
-/** 去地图选点前暂存表单，返回后恢复（避免文字被清空） */
+/** 去地图选点前暂存表单，返回后恢复（localStorage，避免跳页后丢失） */
 function savePageDraft(key, data) {
+  const payload = JSON.stringify({ ...(data || {}), ts: Date.now() });
   try {
-    sessionStorage.setItem(
-      "yijing_draft_" + key,
-      JSON.stringify({ ...(data || {}), ts: Date.now() })
-    );
+    localStorage.setItem("yijing_draft_" + key, payload);
+  } catch (_) {}
+  try {
+    sessionStorage.setItem("yijing_draft_" + key, payload);
   } catch (_) {}
 }
 
 function readPageDraft(key, maxAgeMs = 2 * 60 * 60 * 1000) {
   try {
-    const raw = sessionStorage.getItem("yijing_draft_" + key);
+    const raw =
+      localStorage.getItem("yijing_draft_" + key) ||
+      sessionStorage.getItem("yijing_draft_" + key);
     if (!raw) return null;
     const data = JSON.parse(raw);
     if (!data) return null;
@@ -142,6 +145,9 @@ function readPageDraft(key, maxAgeMs = 2 * 60 * 60 * 1000) {
 }
 
 function clearPageDraft(key) {
+  try {
+    localStorage.removeItem("yijing_draft_" + key);
+  } catch (_) {}
   try {
     sessionStorage.removeItem("yijing_draft_" + key);
   } catch (_) {}

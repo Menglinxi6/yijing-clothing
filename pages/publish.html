@@ -45,7 +45,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js"></script>
+  <script src="/js/common.js?v=draft2"></script>
   <script>
     const user = requireLogin();
     const isButler = Number(user?.is_merchant) === 1;
@@ -55,9 +55,10 @@
     document.getElementById("submit").textContent = isButler ? "发布到管家" : "发布到分享";
     document.getElementById("location-field").hidden = !isButler;
 
-    let picked = isButler ? readPickedLocation() : null;
+    let picked = isButler ? readPickedLocation(60 * 60 * 1000) : null;
     const locText = document.getElementById("loc-text");
-    const DRAFT_KEY = "publish";
+    const contentEl = document.getElementById("content");
+    const DRAFT_LS_KEY = "yijing_publish_content_v1";
 
     function renderLoc() {
       if (!isButler) return;
@@ -68,30 +69,61 @@
       }
     }
 
-    function restoreDraft() {
-      const draft = readPageDraft(DRAFT_KEY);
-      if (!draft) return;
-      if (draft.content != null) {
-        document.getElementById("content").value = String(draft.content);
+    /** 不依赖 common.js 版本：本页直接读写 localStorage */
+    function persistDraft() {
+      const text = contentEl.value;
+      try {
+        localStorage.setItem(
+          DRAFT_LS_KEY,
+          JSON.stringify({ content: text, ts: Date.now() })
+        );
+      } catch (_) {}
+      if (typeof savePageDraft === "function") {
+        savePageDraft("publish", { content: text });
       }
     }
 
-    function persistDraft() {
-      savePageDraft(DRAFT_KEY, {
-        content: document.getElementById("content").value,
-      });
+    function restoreDraft() {
+      let text = null;
+      try {
+        const raw = localStorage.getItem(DRAFT_LS_KEY);
+        if (raw) {
+          const data = JSON.parse(raw);
+          if (data && data.content != null) text = String(data.content);
+        }
+      } catch (_) {}
+      if (text == null && typeof readPageDraft === "function") {
+        const draft = readPageDraft("publish");
+        if (draft && draft.content != null) text = String(draft.content);
+      }
+      if (text != null) contentEl.value = text;
+    }
+
+    function clearDraft() {
+      try {
+        localStorage.removeItem(DRAFT_LS_KEY);
+      } catch (_) {}
+      if (typeof clearPageDraft === "function") clearPageDraft("publish");
     }
 
     restoreDraft();
     renderLoc();
 
+    // 选点前强制落盘（捕获阶段，避免其它逻辑拦截）
+    document.getElementById("pick-location")?.addEventListener(
+      "click",
+      () => {
+        persistDraft();
+      },
+      true
+    );
     document.getElementById("pick-location")?.addEventListener("click", () => {
       persistDraft();
       location.href =
         `/pages/map-picker.html?mode=butler&return=${encodeURIComponent("/pages/publish.html")}`;
     });
 
-    // 从地图选点返回：恢复文字 + 带入地址
+    // 从地图选点返回：先恢复文字，再显示地址
     if (isButler) {
       const params = new URLSearchParams(location.search);
       if (params.get("picked") === "1") {
@@ -99,10 +131,16 @@
         restoreDraft();
         renderLoc();
         history.replaceState({}, "", "/pages/publish.html");
+        // 再补一次，防止个别浏览器时序问题
+        setTimeout(restoreDraft, 0);
+        setTimeout(restoreDraft, 50);
       }
     }
 
-    document.getElementById("content").addEventListener("input", persistDraft);
+    contentEl.addEventListener("input", persistDraft);
+    contentEl.addEventListener("blur", persistDraft);
+    window.addEventListener("pagehide", persistDraft);
+    window.addEventListener("beforeunload", persistDraft);
 
     const mediaInput = document.getElementById("media");
     const uploadBox = document.getElementById("upload-box");
@@ -198,7 +236,7 @@
       try {
         await api("/api/posts", { method: "POST", body: fd });
         if (isButler) clearPickedLocation();
-        clearPageDraft(DRAFT_KEY);
+        clearDraft();
         toast("发布成功");
         const go = isButler ? "/pages/share.html" : "/pages/community.html";
         setTimeout(() => (location.href = go), 600);
