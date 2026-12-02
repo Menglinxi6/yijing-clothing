@@ -40,11 +40,11 @@
           <p class="muted" style="margin:8px 0 0">用户会按地区筛选管家，请选真实服务城市，不要用电脑自动定位。</p>
         </div>
         <div class="field">
-          <label>上传图片或视频</label>
+          <label>图片或视频（可选）</label>
           <input type="file" id="media" accept="image/*,video/*" hidden />
           <div class="upload-box" id="upload-box" role="button" tabindex="0" aria-label="选择图片或视频">
             <div class="upload-box__plus" id="upload-plus">+</div>
-            <p class="upload-box__tip" id="upload-tip">点击选择图片 / 视频</p>
+            <p class="upload-box__tip" id="upload-tip">可选：点击添加图片 / 视频（纯文字也能发）</p>
             <div class="upload-box__preview" id="preview" hidden></div>
           </div>
           <p class="muted" id="keep-media-tip" hidden style="margin:8px 0 0">未重新选择时，将保留原来的图片/视频</p>
@@ -55,7 +55,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=nav1"></script>
+  <script src="/js/common.js?v=nav2"></script>
   <script>
     const user = requireLogin();
     const isButler = Number(user?.is_merchant) === 1;
@@ -348,8 +348,10 @@
 
     document.getElementById("submit").addEventListener("click", async () => {
       const file = mediaInput.files[0];
-      if (!file && !(editId && keepExistingMedia)) {
-        return toast("请先点击加号选择图片或视频");
+      const text = document.getElementById("content").value.trim();
+      const hasMedia = Boolean(file) || (editId && keepExistingMedia);
+      if (!text && !hasMedia) {
+        return toast("请填写文字，或上传图片/视频");
       }
       if (needLoc) {
         if (!selectedPostType) return toast("请选择发布类型：收纳 / 化妆 / 形象管理");
@@ -359,7 +361,7 @@
         }
       }
       const fd = new FormData();
-      fd.append("content", document.getElementById("content").value.trim());
+      fd.append("content", text);
       if (file) fd.append("media", file);
       if (toShare || !needLoc) fd.append("channel", "share");
       if (needLoc) {

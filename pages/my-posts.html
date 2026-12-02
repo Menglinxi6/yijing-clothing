@@ -18,7 +18,7 @@
     <div class="post-list" id="list"><div class="empty">加载中...</div></div>
   </div>
   <div class="toast" id="toast"></div>
-  <script src="/js/common.js?v=react3"></script>
+  <script src="/js/common.js?v=nav2"></script>
   <script>
     const me = requireLogin();
     const scope = new URLSearchParams(location.search).get("scope") || "share";
@@ -79,13 +79,7 @@
             </div>
           </div>
           <div class="post-card__caption">${p.content || "分享了一套穿搭"}</div>
-          <div class="post-card__media">
-            ${
-              p.media_type === "video"
-                ? `<video src="${p.media_url}" controls playsinline></video>`
-                : `<img src="${p.media_url}" alt="穿搭" />`
-            }
-          </div>
+          ${postMediaHtml(p)}
           ${locLine(p)}
           <div class="post-card__body">
             <div class="post-card__actions">

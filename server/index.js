@@ -2238,7 +2238,6 @@ app.post("/api/posts", upload.single("media"), async (req, res) => {
   try {
     const user = await getUser(req);
     if (!user) return fail(res, "请先登录", 401);
-    if (!req.file) return fail(res, "请上传图片或视频");
 
     const content = (req.body.content || "").trim();
     const city = String(req.body.city || "").trim();
@@ -2247,9 +2246,18 @@ app.post("/api/posts", upload.single("media"), async (req, res) => {
       req.body.lng != null && req.body.lng !== "" ? Number(req.body.lng) : null;
     const lat =
       req.body.lat != null && req.body.lat !== "" ? Number(req.body.lat) : null;
-    const mime = req.file.mimetype || "";
-    const mediaType = mime.startsWith("video/") ? "video" : "image";
-    const mediaUrl = `/uploads/${req.file.filename}`;
+
+    // 文字或图片/视频二选一即可（朋友圈、管家都支持纯文字）
+    let mediaType = "";
+    let mediaUrl = "";
+    if (req.file) {
+      const mime = req.file.mimetype || "";
+      mediaType = mime.startsWith("video/") ? "video" : "image";
+      mediaUrl = `/uploads/${req.file.filename}`;
+    }
+    if (!content && !mediaUrl) {
+      return fail(res, "请填写文字，或上传图片/视频");
+    }
 
     // 管家发「管家页」必须带位置；发朋友圈（channel=share）可不带
     const channel = String(req.body.channel || "").trim();

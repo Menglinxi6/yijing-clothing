@@ -466,6 +466,16 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
+/** 帖子媒体区：无图/视频时不渲染，支持纯文字发布 */
+function postMediaHtml(p) {
+  const url = p?.media_url;
+  if (!url) return "";
+  if (p.media_type === "video") {
+    return `<div class="post-card__media"><video src="${url}" controls playsinline preload="metadata"></video></div>`;
+  }
+  return `<div class="post-card__media"><img src="${url}" alt="穿搭" /></div>`;
+}
+
 function commentBlockHtml(postId, count = 0) {
   return `
     <button type="button" class="action-btn" data-act="toggle-comments">

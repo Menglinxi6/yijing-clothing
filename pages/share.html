@@ -64,7 +64,7 @@
 
   <script src="/js/amap-config.js" charset="utf-8"></script>
   <script src="/js/amap.js" charset="utf-8"></script>
-  <script src="/js/common.js?v=nav1" charset="utf-8"></script>
+  <script src="/js/common.js?v=nav2" charset="utf-8"></script>
   <script src="/js/regions.js?v=5" charset="utf-8"></script>
   <script>
     const user = requireLogin();
@@ -170,11 +170,7 @@
             </div>
           </div>
           <div class="post-card__caption">${p.content || "管家分享了一套穿搭"}</div>
-          <div class="post-card__media">
-            ${p.media_type === "video"
-              ? `<video src="${p.media_url}" controls playsinline preload="metadata"></video>`
-              : `<img src="${p.media_url}" alt="管家作品" />`}
-          </div>
+          ${postMediaHtml(p)}
           ${locHtml}
           <div class="post-card__body">
             <div class="post-card__actions">

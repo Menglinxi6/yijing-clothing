@@ -153,7 +153,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=nav1"></script>
+  <script src="/js/common.js?v=nav2"></script>
   <script>
     const me = requireLogin();
     const uid = Number(new URLSearchParams(location.search).get("id"));
@@ -287,13 +287,7 @@
       return `
         <article class="post-card" data-id="${p.id}">
           <div class="post-card__caption">${escapeHtml(p.content || "分享了一套穿搭")}</div>
-          <div class="post-card__media">
-            ${
-              p.media_type === "video"
-                ? `<video src="${p.media_url}" controls playsinline></video>`
-                : `<img src="${p.media_url}" alt="">`
-            }
-          </div>
+          ${postMediaHtml(p)}
           ${loc}
           <div class="post-card__body">
             <div class="post-card__actions">
