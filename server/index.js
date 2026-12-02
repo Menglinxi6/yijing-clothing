@@ -1331,11 +1331,15 @@ app.get("/api/posts/mine", async (req, res) => {
     const user = await getUser(req);
     if (!user) return fail(res, "请先登录", 401);
     const [rows] = await pool.query(
-      `SELECT p.*, u.nickname FROM posts p
+      `SELECT p.*, u.nickname, u.avatar,
+        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id=p.id AND pl.user_id=?) AS liked,
+        EXISTS(SELECT 1 FROM post_favorites pf WHERE pf.post_id=p.id AND pf.user_id=?) AS favorited,
+        (SELECT COUNT(*) FROM post_comments pc WHERE pc.post_id=p.id) AS comment_count
+       FROM posts p
        JOIN users u ON u.id=p.user_id
        WHERE p.user_id=?
        ORDER BY p.created_at DESC`,
-      [user.id]
+      [user.id, user.id, user.id]
     );
     ok(res, rows);
   } catch (e) {
@@ -1927,6 +1931,214 @@ app.post("/api/follow/:id", async (req, res) => {
     ok(res, { followed: true }, "关注成功");
   } catch (e) {
     fail(res, "关注失败");
+  }
+});
+
+/** 用户 / 管家主页资料 */
+app.get("/api/users/:id/profile", async (req, res) => {
+  try {
+    const me = await getUser(req);
+    if (!me) return fail(res, "请先登录", 401);
+    const uid = Number(req.params.id);
+    if (!uid) return fail(res, "用户无效");
+
+    const [users] = await pool.query(
+      `SELECT id, nickname, avatar, signature, location, is_merchant, is_admin, created_at
+       FROM users WHERE id=? AND status=1`,
+      [uid]
+    );
+    if (!users.length) return fail(res, "用户不存在");
+    const u = users[0];
+
+    const [[fans]] = await pool.query(
+      "SELECT COUNT(*) AS c FROM follows WHERE following_id=?",
+      [uid]
+    );
+    const [[following]] = await pool.query(
+      "SELECT COUNT(*) AS c FROM follows WHERE follower_id=?",
+      [uid]
+    );
+    const [[likes]] = await pool.query(
+      "SELECT COALESCE(SUM(like_count),0) AS c FROM posts WHERE user_id=?",
+      [uid]
+    );
+    const [[posts]] = await pool.query(
+      "SELECT COUNT(*) AS c FROM posts WHERE user_id=?",
+      [uid]
+    );
+
+    let followed = false;
+    if (me.id !== uid) {
+      const [f] = await pool.query(
+        "SELECT id FROM follows WHERE follower_id=? AND following_id=? LIMIT 1",
+        [me.id, uid]
+      );
+      followed = f.length > 0;
+    }
+
+    let merchant = null;
+    if (Number(u.is_merchant) === 1) {
+      const [mrows] = await pool.query(
+        `SELECT id, name, title, category, info, city, address, lng, lat,
+                service_radius_km, image_url, status
+         FROM merchants WHERE user_id=? AND status=1 LIMIT 1`,
+        [uid]
+      );
+      merchant = mrows[0] || null;
+    }
+
+    ok(res, {
+      ...u,
+      fans_count: Number(fans.c) || 0,
+      following_count: Number(following.c) || 0,
+      total_likes: Number(likes.c) || 0,
+      posts_count: Number(posts.c) || 0,
+      followed,
+      merchant,
+      is_self: me.id === uid,
+    });
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取主页失败");
+  }
+});
+
+/** 某用户发布的内容：scope=butler|share|all */
+app.get("/api/users/:id/posts", async (req, res) => {
+  try {
+    const me = await getUser(req);
+    if (!me) return fail(res, "请先登录", 401);
+    const uid = Number(req.params.id);
+    if (!uid) return fail(res, "用户无效");
+    const scope = String(req.query.scope || "all");
+
+    let where = "p.user_id=?";
+    const params = [me.id, me.id, uid];
+    if (scope === "butler") {
+      where += " AND (IFNULL(p.city,'')<>'' OR IFNULL(p.address,'')<>'')";
+    } else if (scope === "share") {
+      where += " AND IFNULL(p.city,'')='' AND IFNULL(p.address,'')=''";
+    }
+
+    const [rows] = await pool.query(
+      `SELECT p.*, u.nickname, u.avatar, u.is_merchant,
+        m.id AS merchant_id,
+        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id=p.id AND pl.user_id=?) AS liked,
+        EXISTS(SELECT 1 FROM post_favorites pf WHERE pf.post_id=p.id AND pf.user_id=?) AS favorited,
+        (SELECT COUNT(*) FROM post_comments pc WHERE pc.post_id=p.id) AS comment_count
+       FROM posts p
+       JOIN users u ON u.id=p.user_id
+       LEFT JOIN merchants m ON m.user_id=p.user_id AND m.status=1
+       WHERE ${where}
+       ORDER BY p.created_at DESC
+       LIMIT 100`,
+      params
+    );
+    ok(res, rows);
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取动态失败");
+  }
+});
+
+/** 用户/管家主页 */
+app.get("/api/users/:id/profile", async (req, res) => {
+  try {
+    const me = await getUser(req);
+    if (!me) return fail(res, "请先登录", 401);
+    const targetId = Number(req.params.id);
+    if (!targetId) return fail(res, "用户不存在");
+
+    const [users] = await pool.query(
+      `SELECT id, nickname, avatar, signature, location, is_merchant, is_admin, created_at
+       FROM users WHERE id=? AND status=1`,
+      [targetId]
+    );
+    if (!users.length) return fail(res, "用户不存在");
+    const u = users[0];
+
+    const [[fans]] = await pool.query(
+      "SELECT COUNT(*) AS c FROM follows WHERE following_id=?",
+      [targetId]
+    );
+    const [[following]] = await pool.query(
+      "SELECT COUNT(*) AS c FROM follows WHERE follower_id=?",
+      [targetId]
+    );
+    const [[likes]] = await pool.query(
+      "SELECT COALESCE(SUM(like_count),0) AS c FROM posts WHERE user_id=?",
+      [targetId]
+    );
+    const [[posts]] = await pool.query(
+      "SELECT COUNT(*) AS c FROM posts WHERE user_id=?",
+      [targetId]
+    );
+    const [followedRows] = await pool.query(
+      "SELECT id FROM follows WHERE follower_id=? AND following_id=? LIMIT 1",
+      [me.id, targetId]
+    );
+
+    let merchant = null;
+    if (Number(u.is_merchant) === 1) {
+      const [mrows] = await pool.query(
+        `SELECT id, name, title, category, info, city, address, image_url, service_radius_km, status
+         FROM merchants WHERE user_id=? AND status=1 LIMIT 1`,
+        [targetId]
+      );
+      merchant = mrows[0] || null;
+    }
+
+    ok(res, {
+      ...u,
+      fans_count: Number(fans.c || 0),
+      following_count: Number(following.c || 0),
+      likes_total: Number(likes.c || 0),
+      posts_count: Number(posts.c || 0),
+      followed: followedRows.length > 0,
+      is_self: me.id === targetId,
+      merchant,
+    });
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取主页失败");
+  }
+});
+
+/** 某用户的动态：scope=butler|share|all */
+app.get("/api/users/:id/posts", async (req, res) => {
+  try {
+    const me = await getUser(req);
+    if (!me) return fail(res, "请先登录", 401);
+    const targetId = Number(req.params.id);
+    if (!targetId) return fail(res, "用户不存在");
+    const scope = String(req.query.scope || "all");
+
+    let where = "p.user_id=?";
+    const params = [me.id, me.id, targetId];
+    if (scope === "butler") {
+      where += " AND (IFNULL(p.city,'')<>'' OR IFNULL(p.address,'')<>'')";
+    } else if (scope === "share") {
+      where += " AND IFNULL(p.city,'')='' AND IFNULL(p.address,'')=''";
+    }
+
+    const [rows] = await pool.query(
+      `SELECT p.*, u.nickname, u.avatar, u.is_merchant,
+        m.id AS merchant_id,
+        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id=p.id AND pl.user_id=?) AS liked,
+        EXISTS(SELECT 1 FROM post_favorites pf WHERE pf.post_id=p.id AND pf.user_id=?) AS favorited,
+        (SELECT COUNT(*) FROM post_comments pc WHERE pc.post_id=p.id) AS comment_count
+       FROM posts p
+       JOIN users u ON u.id=p.user_id
+       LEFT JOIN merchants m ON m.user_id=p.user_id AND m.status=1
+       WHERE ${where}
+       ORDER BY p.created_at DESC
+       LIMIT 100`,
+      params
+    );
+    ok(res, rows);
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取动态失败");
   }
 });
 

@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 主页</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+  <style>
+    .uh-hero {
+      padding: 18px 16px 14px;
+      background: linear-gradient(180deg, #fff7ef 0%, #f7f4ef 100%);
+      border-bottom: 1px solid #efe8df;
+    }
+    .uh-top {
+      display: flex;
+      gap: 14px;
+      align-items: center;
+    }
+    .uh-top .avatar {
+      width: 72px;
+      height: 72px;
+      font-size: 1.6rem;
+      flex-shrink: 0;
+    }
+    .uh-name {
+      font-size: 1.2rem;
+      margin: 0 0 4px;
+    }
+    .uh-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #fff1e4;
+      color: #c45c26;
+      font-size: 0.72rem;
+      font-weight: 600;
+      margin-left: 6px;
+    }
+    .uh-sign {
+      margin: 6px 0 0;
+      color: #7a7368;
+      font-size: 0.86rem;
+      line-height: 1.45;
+    }
+    .uh-stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 16px;
+      text-align: center;
+    }
+    .uh-stat strong {
+      display: block;
+      font-size: 1.15rem;
+    }
+    .uh-stat span {
+      font-size: 0.75rem;
+      color: #8a8278;
+    }
+    .uh-actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .uh-actions button {
+      flex: 1;
+      border: 0;
+      border-radius: 999px;
+      padding: 11px 12px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .uh-btn-follow {
+      background: #fff;
+      border: 1px solid #e7d5c0 !important;
+      color: #c45c26;
+    }
+    .uh-btn-follow.is-on {
+      background: #f3eee7;
+      color: #6b645c;
+      border-color: #e5dfd6 !important;
+    }
+    .uh-btn-chat {
+      background: linear-gradient(135deg, #f0a35a, #e07a2f);
+      color: #fff;
+    }
+    .uh-merchant {
+      margin-top: 12px;
+      padding: 10px 12px;
+      background: #fff;
+      border-radius: 12px;
+      font-size: 0.84rem;
+      color: #5c574f;
+      line-height: 1.5;
+    }
+    .uh-tabs {
+      display: flex;
+      gap: 0;
+      background: #fff;
+      border-bottom: 1px solid #efe8df;
+      position: sticky;
+      top: 0;
+      z-index: 5;
+    }
+    .uh-tab {
+      flex: 1;
+      border: 0;
+      background: transparent;
+      padding: 12px;
+      font-size: 0.92rem;
+      color: #7a7368;
+      cursor: pointer;
+      position: relative;
+    }
+    .uh-tab.is-on {
+      color: #c45c26;
+      font-weight: 700;
+    }
+    .uh-tab.is-on::after {
+      content: "";
+      position: absolute;
+      left: 28%;
+      right: 28%;
+      bottom: 0;
+      height: 3px;
+      border-radius: 3px 3px 0 0;
+      background: #e07a2f;
+    }
+    .uh-list {
+      padding: 12px 16px 28px;
+    }
+    .avatar-link {
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell" style="padding-bottom:24px">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" id="back-btn">←</button>
+      <h1 id="title">主页</h1>
+      <span style="width:36px"></span>
+    </header>
+
+    <section class="uh-hero" id="hero"><div class="muted">加载中...</div></section>
+    <div class="uh-tabs" id="tabs">
+      <button type="button" class="uh-tab is-on" data-tab="butler">管家分享</button>
+      <button type="button" class="uh-tab" data-tab="share">朋友圈</button>
+    </div>
+    <div class="uh-list post-list" id="list"><div class="empty">加载中...</div></div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js?v=draft2"></script>
+  <script>
+    const me = requireLogin();
+    const uid = Number(new URLSearchParams(location.search).get("id"));
+    let profile = null;
+    let tab = "butler";
+
+    document.getElementById("back-btn").onclick = () => {
+      if (history.length > 1) history.back();
+      else location.href = "/pages/share.html";
+    };
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1600);
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderHero() {
+      const p = profile;
+      const isButler = Number(p.is_merchant) === 1;
+      document.getElementById("title").textContent = p.nickname || "主页";
+      const m = p.merchant;
+      document.getElementById("hero").innerHTML = `
+        <div class="uh-top">
+          <div class="avatar">${
+            p.avatar ? `<img src="${p.avatar}" alt="">` : escapeHtml((p.nickname || "?").slice(0, 1))
+          }</div>
+          <div style="flex:1;min-width:0">
+            <h2 class="uh-name">${escapeHtml(p.nickname || "用户")}${
+              isButler ? `<span class="uh-badge">认证管家</span>` : ""
+            }</h2>
+            <div class="muted">${escapeHtml(p.location || (m && m.city) || "暂无地区")}</div>
+            <p class="uh-sign">${escapeHtml(p.signature || "这个人很懒，还没有签名")}</p>
+          </div>
+        </div>
+        <div class="uh-stats">
+          <div class="uh-stat"><strong>${p.fans_count || 0}</strong><span>粉丝</span></div>
+          <div class="uh-stat"><strong>${p.total_likes || 0}</strong><span>获赞</span></div>
+          <div class="uh-stat"><strong>${p.posts_count || 0}</strong><span>动态</span></div>
+        </div>
+        ${
+          p.is_self
+            ? `<div class="uh-actions"><button type="button" class="uh-btn-follow" onclick="location.href='/pages/profile.html'">编辑资料</button></div>`
+            : `<div class="uh-actions">
+                <button type="button" class="uh-btn-follow ${p.followed ? "is-on" : ""}" id="follow-btn">${
+                  p.followed ? "已关注" : "+ 关注"
+                }</button>
+                <button type="button" class="uh-btn-chat" id="chat-btn">私聊</button>
+              </div>`
+        }
+        ${
+          m
+            ? `<div class="uh-merchant">
+                <strong>${escapeHtml(m.name || p.nickname)}</strong>
+                · ${escapeHtml(m.category || "")} · ${escapeHtml(m.title || "上门管家")}<br/>
+                ${escapeHtml(m.info || "")}
+                ${
+                  m.city || m.address
+                    ? `<div class="post-loc" style="margin-top:6px">📍 ${escapeHtml(
+                        m.city || ""
+                      )}${m.address ? " · " + escapeHtml(m.address) : ""}</div>`
+                    : ""
+                }
+              </div>`
+            : ""
+        }
+      `;
+
+      if (!p.is_self) {
+        document.getElementById("follow-btn").onclick = async () => {
+          try {
+            const data = await api(`/api/follow/${uid}`, { method: "POST" });
+            profile.followed = Boolean(data?.followed);
+            if (profile.followed) profile.fans_count = Number(profile.fans_count || 0) + 1;
+            else profile.fans_count = Math.max(0, Number(profile.fans_count || 0) - 1);
+            renderHero();
+            toast(profile.followed ? "已关注" : "已取消关注");
+          } catch (e) {
+            toast(e.message);
+          }
+        };
+        document.getElementById("chat-btn").onclick = async () => {
+          try {
+            if (profile.merchant?.id) {
+              const data = await api(`/api/merchants/${profile.merchant.id}/consult`, {
+                method: "POST",
+              });
+              location.href =
+                `/pages/chat-room.html?id=${data.conversation_id}` +
+                `&name=${encodeURIComponent(data.merchant_name || profile.nickname || "聊天")}` +
+                `&merchant=1`;
+            } else {
+              const conv = await api("/api/conversations", {
+                method: "POST",
+                body: { peer_id: uid },
+              });
+              location.href = `/pages/chat-room.html?id=${conv.id}&name=${encodeURIComponent(
+                profile.nickname || "聊天"
+              )}`;
+            }
+          } catch (e) {
+            toast(e.message);
+          }
+        };
+      }
+
+      // 非管家默认看朋友圈
+      if (!isButler) {
+        tab = "share";
+        document.querySelectorAll(".uh-tab").forEach((el) => {
+          el.classList.toggle("is-on", el.dataset.tab === tab);
+        });
+      }
+    }
+
+    function renderPost(p) {
+      const loc =
+        p.city || p.address
+          ? `<div class="post-loc">${p.city ? `📍 ${escapeHtml(p.city)}` : "📍"}${
+              p.address ? ` · ${escapeHtml(p.address)}` : ""
+            }</div>`
+          : "";
+      return `
+        <article class="post-card" data-id="${p.id}">
+          <div class="post-card__caption">${escapeHtml(p.content || "分享了一套穿搭")}</div>
+          <div class="post-card__media">
+            ${
+              p.media_type === "video"
+                ? `<video src="${p.media_url}" controls playsinline></video>`
+                : `<img src="${p.media_url}" alt="">`
+            }
+          </div>
+          ${loc}
+          <div class="post-card__body">
+            <div class="post-card__actions">
+              <button class="action-btn ${Number(p.liked) ? "is-on" : ""}" data-act="like">
+                <span class="action-ico">${Number(p.liked) ? "❤️" : "🤍"}</span> ${Number(p.like_count) || 0}
+              </button>
+              <button class="action-btn ${Number(p.favorited) ? "is-on" : ""}" data-act="favorite">
+                <span class="action-ico star">${Number(p.favorited) ? "⭐" : "☆"}</span> ${Number(p.favorite_count) || 0}
+              </button>
+              ${commentBlockHtml(p.id, p.comment_count)}
+            </div>
+          </div>
+        </article>`;
+    }
+
+    async function loadPosts() {
+      const box = document.getElementById("list");
+      box.innerHTML = `<div class="empty">加载中...</div>`;
+      try {
+        const rows = await api(`/api/users/${uid}/posts?scope=${encodeURIComponent(tab)}`);
+        if (!rows.length) {
+          box.innerHTML = `<div class="empty">${
+            tab === "butler" ? "暂无管家分享" : "暂无朋友圈动态"
+          }</div>`;
+          return;
+        }
+        box.innerHTML = rows.map(renderPost).join("");
+      } catch (e) {
+        box.innerHTML = `<div class="empty">${e.message}</div>`;
+      }
+    }
+
+    document.getElementById("tabs").addEventListener("click", (e) => {
+      const btn = e.target.closest(".uh-tab");
+      if (!btn) return;
+      tab = btn.dataset.tab;
+      document.querySelectorAll(".uh-tab").forEach((el) => {
+        el.classList.toggle("is-on", el === btn);
+      });
+      loadPosts();
+    });
+
+    document.getElementById("list").addEventListener("click", async (e) => {
+      try {
+        if (await handlePostCommentAction(e, { reload: loadPosts })) return;
+      } catch (err) {
+        return toast(err.message);
+      }
+      const btn = e.target.closest("[data-act]");
+      if (!btn) return;
+      const card = btn.closest(".post-card");
+      if (!card) return;
+      const id = card.dataset.id;
+      try {
+        if (btn.dataset.act === "like") {
+          await api(`/api/posts/${id}/like`, { method: "POST" });
+          loadPosts();
+        } else if (btn.dataset.act === "favorite") {
+          await api(`/api/posts/${id}/favorite`, { method: "POST" });
+          loadPosts();
+        }
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    (async () => {
+      if (!uid) {
+        toast("缺少用户信息");
+        return;
+      }
+      try {
+        profile = await api(`/api/users/${uid}/profile`);
+        renderHero();
+        await loadPosts();
+      } catch (e) {
+        document.getElementById("hero").innerHTML = `<div class="empty">${e.message}</div>`;
+      }
+    })();
+  </script>
+</body>
+</html>

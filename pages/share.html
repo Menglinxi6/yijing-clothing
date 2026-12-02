@@ -135,10 +135,10 @@
       return `
         <article class="post-card" data-id="${p.id}" data-url="${p.media_url}" data-uid="${p.user_id}" data-mid="${mid}" data-name="${(p.nickname || "").replace(/"/g, "&quot;")}" data-content="${(p.content || "").replace(/"/g, "&quot;")}">
           <div class="post-card__head">
-            <div class="avatar">${p.avatar ? `<img src="${p.avatar}" alt="">` : (p.nickname || "?").slice(0, 1)}</div>
+            <div class="avatar avatar-link" data-act="profile" data-uid="${p.user_id}" title="查看主页">${p.avatar ? `<img src="${p.avatar}" alt="">` : (p.nickname || "?").slice(0, 1)}</div>
             <div class="post-card__head-main">
               <div>
-                <strong>${p.nickname || "管家"}</strong>
+                <strong class="name-link" data-act="profile" data-uid="${p.user_id}" style="cursor:pointer">${p.nickname || "管家"}</strong>
                 <div class="muted">${formatTime(p.created_at)} · 认证管家 · ♥ ${p.like_count || 0}</div>
               </div>
               ${isMine ? "" : `
@@ -157,24 +157,22 @@
               : `<img src="${p.media_url}" alt="管家作品" />`}
           </div>
           ${locHtml}
-          ${
-            isMine
-              ? ""
-              : `<div class="post-cta">
-                  <button type="button" class="post-cta__btn" data-act="contact">立刻联系</button>
-                  <button type="button" class="post-cta__btn post-cta__btn--primary" data-act="book">立即预约</button>
-                </div>`
-          }
           <div class="post-card__body">
             <div class="post-card__actions">
               <button class="action-btn ${Number(p.liked) ? "is-on" : ""}" data-act="like">
-                <span class="action-ico">${Number(p.liked) ? "❤️" : "🤍"}</span> ${p.like_count || 0}
+                <span class="action-ico">${Number(p.liked) ? "❤️" : "🤍"}</span> ${Number(p.like_count) || 0}
               </button>
               <button class="action-btn ${Number(p.favorited) ? "is-on" : ""}" data-act="favorite">
-                <span class="action-ico star">${Number(p.favorited) ? "⭐" : "☆"}</span> ${p.favorite_count || 0}
+                <span class="action-ico star">${Number(p.favorited) ? "⭐" : "☆"}</span> ${Number(p.favorite_count) || 0}
               </button>
               <button class="action-btn" data-act="share">分享</button>
               ${commentBlockHtml(p.id, p.comment_count)}
+              ${
+                isMine
+                  ? ""
+                  : `<button type="button" class="action-btn action-btn--chat" data-act="contact">立刻聊天</button>
+                     <button type="button" class="action-btn action-btn--book" data-act="book">立刻预约</button>`
+              }
             </div>
           </div>
         </article>
@@ -280,7 +278,11 @@
       const id = card.dataset.id;
       const act = btn.dataset.act;
       try {
-        if (act === "like") {
+        if (act === "profile") {
+          const uid = Number(btn.dataset.uid || card.dataset.uid);
+          if (uid) location.href = `/pages/user-home.html?id=${uid}`;
+          return;
+        } else if (act === "like") {
           await api(`/api/posts/${id}/like`, { method: "POST" });
           loadPosts();
         } else if (act === "favorite") {
