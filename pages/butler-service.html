@@ -48,6 +48,7 @@
       location.replace("/pages/mine.html");
     }
 
+    const DRAFT_KEY = "butler_service";
     const fromPicker = new URLSearchParams(location.search).get("picked") === "1";
     let picked = fromPicker ? readPickedLocation(60 * 60 * 1000) : null;
 
@@ -67,6 +68,19 @@
       }
     }
 
+    function persistDraft() {
+      savePageDraft(DRAFT_KEY, {
+        radius: document.getElementById("radius").value,
+      });
+    }
+
+    function restoreDraft() {
+      const draft = readPageDraft(DRAFT_KEY);
+      if (draft?.radius != null) {
+        document.getElementById("radius").value = String(draft.radius);
+      }
+    }
+
     async function loadMe() {
       try {
         const m = await api("/api/merchant/me");
@@ -79,23 +93,29 @@
             lat: m.lat != null ? Number(m.lat) : null,
           };
         }
-        if (m.service_radius_km) {
+        if (!fromPicker && m.service_radius_km) {
           document.getElementById("radius").value = Number(m.service_radius_km) || 80;
         }
+        restoreDraft();
         renderLoc();
       } catch (e) {
         toast(e.message);
+        restoreDraft();
         renderLoc();
       }
     }
 
+    document.getElementById("radius").addEventListener("input", persistDraft);
+
     document.getElementById("pick-location").onclick = () => {
+      persistDraft();
       location.href =
         `/pages/map-picker.html?mode=butler&return=${encodeURIComponent("/pages/butler-service.html")}`;
     };
 
     if (fromPicker) {
       history.replaceState({}, "", "/pages/butler-service.html");
+      restoreDraft();
       renderLoc();
       if (picked?.address) {
         toast("已带入地图选点，请点「保存」生效");
@@ -130,6 +150,7 @@
           },
         });
         clearPickedLocation();
+        clearPageDraft(DRAFT_KEY);
         toast("已保存：" + picked.city);
         setTimeout(() => (location.href = "/pages/mine.html"), 700);
       } catch (e) {

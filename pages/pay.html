@@ -74,19 +74,49 @@
     requireLogin();
     const params = new URLSearchParams(location.search);
     const orderId = params.get("id");
+    const DRAFT_KEY = "pay_" + (orderId || "0");
+    const fromPicker = params.get("picked") === "1";
     let order = null;
     let coords = { lng: null, lat: null };
 
+    function persistDraft() {
+      savePageDraft(DRAFT_KEY, {
+        address: document.getElementById("address").value,
+        remark: document.getElementById("remark").value,
+        service_date: document.getElementById("service_date").value,
+        time_start: document.getElementById("time_start").value,
+        time_end: document.getElementById("time_end").value,
+        lng: coords.lng,
+        lat: coords.lat,
+      });
+    }
+
+    function restoreDraft() {
+      const draft = readPageDraft(DRAFT_KEY);
+      if (!draft) return false;
+      if (draft.address != null) document.getElementById("address").value = String(draft.address);
+      if (draft.remark != null) document.getElementById("remark").value = String(draft.remark);
+      if (draft.service_date) document.getElementById("service_date").value = String(draft.service_date);
+      if (draft.time_start) document.getElementById("time_start").value = String(draft.time_start);
+      if (draft.time_end) document.getElementById("time_end").value = String(draft.time_end);
+      if (draft.lng != null && draft.lat != null) {
+        coords = { lng: Number(draft.lng), lat: Number(draft.lat) };
+      }
+      return true;
+    }
+
     // 从地图选点页返回
-    if (params.get("picked") === "1") {
+    if (fromPicker) {
       try {
         const picked = JSON.parse(localStorage.getItem("yijing_picked_address") || "null");
         if (picked && (!picked.orderId || String(picked.orderId) === String(orderId))) {
-          setTimeout(() => {
-            document.getElementById("address").value = picked.address || "";
-            coords = { lng: picked.lng, lat: picked.lat };
-            toast("已选择收货地址");
-          }, 300);
+          coords = { lng: picked.lng, lat: picked.lat };
+          savePageDraft(DRAFT_KEY, {
+            ...(readPageDraft(DRAFT_KEY) || {}),
+            address: picked.address || "",
+            lng: picked.lng,
+            lat: picked.lat,
+          });
         }
       } catch (_) {}
     }
@@ -122,6 +152,13 @@
       `;
       document.getElementById("amount").textContent = `¥${Number(order.amount || 0).toFixed(2)}`;
 
+      // 选点返回时优先恢复草稿，不要被默认地址盖掉
+      if (fromPicker && restoreDraft()) {
+        toast("已选择收货地址，其它填写已保留");
+        history.replaceState({}, "", `/pages/pay.html?id=${encodeURIComponent(orderId || "")}`);
+        return;
+      }
+
       // 预填默认收货地址
       try {
         const list = await api("/api/addresses");
@@ -153,9 +190,11 @@
       if (order.lng && order.lat) {
         coords = { lng: Number(order.lng), lat: Number(order.lat) };
       }
+      restoreDraft();
     }
 
     document.getElementById("pick-map-btn").onclick = () => {
+      persistDraft();
       // 不把错误的自动定位坐标传过去，避免一打开又跳到错城市
       const q = new URLSearchParams({
         return: "/pages/pay.html",
@@ -163,6 +202,11 @@
       });
       location.href = `/pages/map-picker.html?${q.toString()}`;
     };
+
+    ["address", "remark", "service_date", "time_start", "time_end"].forEach((id) => {
+      document.getElementById(id)?.addEventListener("input", persistDraft);
+      document.getElementById(id)?.addEventListener("change", persistDraft);
+    });
 
     document.getElementById("open-map-btn").onclick = () => {
       if (coords.lng && coords.lat) {
@@ -211,6 +255,7 @@
         try {
           await api("/api/profile/update", { method: "POST", body: { location: address } });
         } catch (_) {}
+        clearPageDraft(DRAFT_KEY);
         toast("付款成功");
         setTimeout(() => (location.href = "/pages/my-orders.html?tab=待收货"), 600);
       } catch (e) {

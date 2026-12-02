@@ -57,6 +57,7 @@
 
     let picked = isButler ? readPickedLocation() : null;
     const locText = document.getElementById("loc-text");
+    const DRAFT_KEY = "publish";
 
     function renderLoc() {
       if (!isButler) return;
@@ -66,22 +67,42 @@
         locText.textContent = "点击选择城市和具体位置";
       }
     }
+
+    function restoreDraft() {
+      const draft = readPageDraft(DRAFT_KEY);
+      if (!draft) return;
+      if (draft.content != null) {
+        document.getElementById("content").value = String(draft.content);
+      }
+    }
+
+    function persistDraft() {
+      savePageDraft(DRAFT_KEY, {
+        content: document.getElementById("content").value,
+      });
+    }
+
+    restoreDraft();
     renderLoc();
 
     document.getElementById("pick-location")?.addEventListener("click", () => {
+      persistDraft();
       location.href =
         `/pages/map-picker.html?mode=butler&return=${encodeURIComponent("/pages/publish.html")}`;
     });
 
-    // 从地图选点返回
+    // 从地图选点返回：恢复文字 + 带入地址
     if (isButler) {
       const params = new URLSearchParams(location.search);
       if (params.get("picked") === "1") {
         picked = readPickedLocation(60 * 60 * 1000);
+        restoreDraft();
         renderLoc();
         history.replaceState({}, "", "/pages/publish.html");
       }
     }
+
+    document.getElementById("content").addEventListener("input", persistDraft);
 
     const mediaInput = document.getElementById("media");
     const uploadBox = document.getElementById("upload-box");
@@ -177,6 +198,7 @@
       try {
         await api("/api/posts", { method: "POST", body: fd });
         if (isButler) clearPickedLocation();
+        clearPageDraft(DRAFT_KEY);
         toast("发布成功");
         const go = isButler ? "/pages/share.html" : "/pages/community.html";
         setTimeout(() => (location.href = go), 600);

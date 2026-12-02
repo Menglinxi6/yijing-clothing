@@ -118,6 +118,35 @@ function clearPickedLocation() {
   } catch (_) {}
 }
 
+/** 去地图选点前暂存表单，返回后恢复（避免文字被清空） */
+function savePageDraft(key, data) {
+  try {
+    sessionStorage.setItem(
+      "yijing_draft_" + key,
+      JSON.stringify({ ...(data || {}), ts: Date.now() })
+    );
+  } catch (_) {}
+}
+
+function readPageDraft(key, maxAgeMs = 2 * 60 * 60 * 1000) {
+  try {
+    const raw = sessionStorage.getItem("yijing_draft_" + key);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data) return null;
+    if (maxAgeMs && data.ts && Date.now() - data.ts > maxAgeMs) return null;
+    return data;
+  } catch (_) {
+    return null;
+  }
+}
+
+function clearPageDraft(key) {
+  try {
+    sessionStorage.removeItem("yijing_draft_" + key);
+  } catch (_) {}
+}
+
 const USER_GEO_KEY = "yijing_user_geo";
 
 function saveUserGeo(data) {

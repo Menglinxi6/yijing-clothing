@@ -85,11 +85,11 @@
         <p class="muted" style="margin:0 0 14px">填写你的管家类型和主要负责内容，客户预约时会看到这些信息。</p>
 
         <div class="field">
-          <label>管家类型</label>
-          <div class="option-grid" id="category-grid">
-            <div class="option" data-value="妆造管理"><span class="option__mark">✓</span><div class="option__emoji">💄</div><div class="option__label">妆造管理</div></div>
-            <div class="option" data-value="资深形象"><span class="option__mark">✓</span><div class="option__emoji">👗</div><div class="option__label">资深形象</div></div>
-            <div class="option" data-value="衣橱管理"><span class="option__mark">✓</span><div class="option__emoji">🗄</div><div class="option__label">衣橱管理</div></div>
+          <label>负责类型</label>
+          <div class="merchant-cats" id="category-grid" role="listbox" aria-label="负责类型">
+            <button type="button" class="merchant-cat is-active" data-value="妆造管理">妆造管理</button>
+            <button type="button" class="merchant-cat" data-value="资深形象">资深形象</button>
+            <button type="button" class="merchant-cat" data-value="衣橱管理">衣橱管理</button>
           </div>
         </div>
 
@@ -139,7 +139,8 @@
   <script src="/js/alipay-pay.js"></script>
   <script>
     const user = requireLogin();
-    let category = "衣橱管理";
+    const DRAFT_KEY = "upgrade_butler";
+    let category = "妆造管理";
     let picked = readPickedLocation(60 * 60 * 1000);
 
     function toast(msg) {
@@ -157,32 +158,63 @@
         el.textContent = "点击选择你服务的城市和具体位置";
       }
     }
+
+    function renderCat() {
+      document.querySelectorAll("#category-grid .merchant-cat").forEach((el) => {
+        el.classList.toggle("is-active", el.dataset.value === category);
+      });
+    }
+
+    function persistDraft() {
+      savePageDraft(DRAFT_KEY, {
+        category,
+        title: document.getElementById("title").value,
+        info: document.getElementById("info").value,
+        radius: document.getElementById("radius").value,
+        agree: document.getElementById("agree").checked ? 1 : 0,
+      });
+    }
+
+    function restoreDraft() {
+      const draft = readPageDraft(DRAFT_KEY);
+      if (!draft) return;
+      if (draft.category) category = String(draft.category);
+      if (draft.title != null) document.getElementById("title").value = String(draft.title);
+      if (draft.info != null) document.getElementById("info").value = String(draft.info);
+      if (draft.radius != null) document.getElementById("radius").value = String(draft.radius);
+      if (draft.agree != null) document.getElementById("agree").checked = Number(draft.agree) === 1;
+      renderCat();
+    }
+
+    restoreDraft();
     renderLoc();
+    renderCat();
 
     document.getElementById("pick-location").addEventListener("click", () => {
+      persistDraft();
       location.href =
         `/pages/map-picker.html?mode=butler&return=${encodeURIComponent("/pages/upgrade-butler.html")}`;
     });
 
     if (new URLSearchParams(location.search).get("picked") === "1") {
       picked = readPickedLocation(60 * 60 * 1000);
+      restoreDraft();
       renderLoc();
       history.replaceState({}, "", "/pages/upgrade-butler.html");
     }
 
-    function renderCat() {
-      document.querySelectorAll("#category-grid .option").forEach((el) => {
-        el.classList.toggle("is-active", el.dataset.value === category);
-      });
-    }
-
     document.getElementById("category-grid").addEventListener("click", (e) => {
-      const opt = e.target.closest(".option");
+      const opt = e.target.closest(".merchant-cat");
       if (!opt) return;
       category = opt.dataset.value;
       renderCat();
+      persistDraft();
     });
-    renderCat();
+
+    ["title", "info", "radius"].forEach((id) => {
+      document.getElementById(id).addEventListener("input", persistDraft);
+    });
+    document.getElementById("agree").addEventListener("change", persistDraft);
 
     if (user && Number(user.is_merchant) === 1) {
       toast("你已经是管家了");
@@ -231,6 +263,7 @@
           },
         });
         clearPickedLocation();
+        clearPageDraft(DRAFT_KEY);
         setUser({ ...getUser(), ...data, is_merchant: 1 });
         toast("已支付 ¥10，升级成功");
         setTimeout(() => (location.href = "/pages/mine.html"), 700);
