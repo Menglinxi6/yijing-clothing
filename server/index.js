@@ -2248,7 +2248,7 @@ app.post("/api/posts", upload.single("media"), async (req, res) => {
       req.body.lat != null && req.body.lat !== "" ? Number(req.body.lat) : null;
 
     // 文字或图片/视频二选一即可（朋友圈、管家都支持纯文字）
-    let mediaType = "";
+    let mediaType = "text";
     let mediaUrl = "";
     if (req.file) {
       const mime = req.file.mimetype || "";
@@ -2320,9 +2320,16 @@ app.post("/api/posts", upload.single("media"), async (req, res) => {
   } catch (e) {
     console.error(e);
     if (e.code === "ER_BAD_FIELD_ERROR") {
-      return fail(res, "请先执行 migrate-post-type.js 迁移");
+      return fail(res, "请先执行数据库迁移（post_type / text）");
     }
-    fail(res, "发布失败");
+    if (
+      e.code === "ER_TRUNCATED_WRONG_VALUE_FOR_FIELD" ||
+      e.code === "WARN_DATA_TRUNCATED" ||
+      String(e.message || "").includes("media_type")
+    ) {
+      return fail(res, "请先执行 migrate-post-text.js 以支持纯文字发布");
+    }
+    fail(res, e.message || "发布失败");
   }
 });
 

@@ -207,7 +207,7 @@
         : "";
       document.getElementById("post-box").innerHTML = `
         ${
-          p.media_url
+          p.media_url && p.media_type !== "text"
             ? `<div class="pd-media">${
                 p.media_type === "video"
                   ? `<video src="${p.media_url}" controls playsinline preload="metadata"></video>`
