@@ -1276,11 +1276,41 @@ img, video { max-width: 100%; display: block; }
 }
 .loc-pick-btn:active { background: #fff3e6; }
 .post-loc {
-  margin-top: 4px;
+  margin: 8px 16px 0;
   font-size: 0.78rem;
   color: #8a6a45;
   line-height: 1.4;
   word-break: break-all;
+}
+.post-card__caption {
+  padding: 10px 16px 4px;
+  font-size: 0.95rem;
+  line-height: 1.55;
+  color: var(--ink, #2c2823);
+}
+.post-cta {
+  display: flex;
+  gap: 10px;
+  padding: 10px 16px 4px;
+}
+.post-cta__btn {
+  flex: 1;
+  border: 1px solid var(--line, #e5dfd6);
+  background: #fff;
+  color: #3d3831;
+  border-radius: 999px;
+  padding: 10px 12px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.post-cta__btn--primary {
+  border-color: transparent;
+  background: linear-gradient(135deg, #f0a35a, #e07a2f);
+  color: #fff;
+}
+.post-cta__btn:disabled {
+  opacity: 0.6;
 }
 .merchant-cats {
   display: flex;

@@ -49,19 +49,27 @@
   <script>
     const user = requireLogin();
     const isButler = Number(user?.is_merchant) === 1;
-    document.getElementById("publish-hint").textContent = isButler
+    const toShare = new URLSearchParams(location.search).get("to") === "share";
+    // 管家发「朋友圈」不要求服务位置；发管家页才要求
+    const needLoc = isButler && !toShare;
+    document.getElementById("publish-hint").textContent = needLoc
       ? "你是认证管家，发布后会出现在「管家」页，并按所选地区展示"
-      : "发布后会出现在「分享」页；升级管家后发布进入管家页";
-    document.getElementById("submit").textContent = isButler ? "发布到管家" : "发布到分享";
-    document.getElementById("location-field").hidden = !isButler;
+      : toShare || !isButler
+        ? "发布后会出现在朋友圈 /「分享」页"
+        : "发布后会出现在「分享」页；升级管家后发布进入管家页";
+    document.getElementById("submit").textContent = needLoc
+      ? "发布到管家"
+      : "发布到朋友圈";
+    document.getElementById("location-field").hidden = !needLoc;
+    if (toShare) document.querySelector("h1").textContent = "朋友圈分享";
 
-    let picked = isButler ? readPickedLocation(60 * 60 * 1000) : null;
+    let picked = needLoc ? readPickedLocation(60 * 60 * 1000) : null;
     const locText = document.getElementById("loc-text");
     const contentEl = document.getElementById("content");
     const DRAFT_LS_KEY = "yijing_publish_content_v1";
 
     function renderLoc() {
-      if (!isButler) return;
+      if (!needLoc) return;
       if (picked?.address) {
         locText.innerHTML = `<strong>${picked.city || "已选位置"}</strong><br/><span class="muted">${picked.address}</span>`;
       } else {
@@ -124,7 +132,7 @@
     });
 
     // 从地图选点返回：先恢复文字，再显示地址
-    if (isButler) {
+    if (needLoc) {
       const params = new URLSearchParams(location.search);
       if (params.get("picked") === "1") {
         picked = readPickedLocation(60 * 60 * 1000);
@@ -215,7 +223,7 @@
     document.getElementById("submit").addEventListener("click", async () => {
       const file = mediaInput.files[0];
       if (!file) return toast("请先点击加号选择图片或视频");
-      if (isButler) {
+      if (needLoc) {
         picked = picked || readPickedLocation(60 * 60 * 1000);
         if (!picked?.city || !picked?.address) {
           return toast("请先选择服务地区和具体位置");
@@ -224,7 +232,8 @@
       const fd = new FormData();
       fd.append("content", document.getElementById("content").value.trim());
       fd.append("media", file);
-      if (isButler && picked) {
+      if (toShare || !needLoc) fd.append("channel", "share");
+      if (needLoc && picked) {
         fd.append("city", picked.city || "");
         fd.append("address", picked.address || "");
         if (picked.lng != null) fd.append("lng", String(picked.lng));
@@ -235,15 +244,17 @@
       btn.textContent = "发布中...";
       try {
         await api("/api/posts", { method: "POST", body: fd });
-        if (isButler) clearPickedLocation();
+        if (needLoc) clearPickedLocation();
         clearDraft();
         toast("发布成功");
-        const go = isButler ? "/pages/share.html" : "/pages/community.html";
+        const go = needLoc
+          ? "/pages/share.html"
+          : `/pages/my-posts.html?scope=${toShare || !isButler ? "share" : "share"}`;
         setTimeout(() => (location.href = go), 600);
       } catch (e) {
         toast(e.message);
         btn.disabled = false;
-        btn.textContent = isButler ? "发布到管家" : "发布到分享";
+        btn.textContent = needLoc ? "发布到管家" : "发布到朋友圈";
       }
     });
   </script>

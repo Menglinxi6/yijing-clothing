@@ -35,10 +35,16 @@
           <div class="list-item__meta"><strong>客户订单</strong><span>客户预约我的服务单</span></div>
         </a>
 
-        <a class="menu-item" href="/pages/publish.html" id="publish-entry" hidden>
+        <a class="menu-item" href="/pages/my-posts.html?scope=butler" id="butler-posts-entry" hidden>
           <div class="list-item__meta">
-            <strong id="publish-title">管家分享</strong>
-            <span id="publish-desc">发布后会出现在「管家」页</span>
+            <strong>管家分享</strong>
+            <span>查看我作为管家发布的内容</span>
+          </div>
+        </a>
+        <a class="menu-item" href="/pages/my-posts.html?scope=share" id="moments-entry">
+          <div class="list-item__meta">
+            <strong>我的朋友圈分享</strong>
+            <span>管家和买家都可查看自己的分享</span>
           </div>
         </a>
         <a class="menu-item" href="/pages/butler-service.html" id="service-loc-entry" hidden>
@@ -107,7 +113,7 @@
           (Array.isArray(me.permissions) && me.permissions.length > 0);
 
         adminEntry.hidden = !canAdmin;
-        const publishEntry = document.getElementById("publish-entry");
+        const butlerPostsEntry = document.getElementById("butler-posts-entry");
         const locEntry = document.getElementById("service-loc-entry");
 
         if (isButler) {
@@ -115,10 +121,8 @@
           tag.classList.add("is-show");
           upgradeBtn.hidden = true;
           clientOrders.hidden = false;
-          publishEntry.hidden = false;
+          butlerPostsEntry.hidden = false;
           locEntry.hidden = false;
-          document.getElementById("publish-title").textContent = "管家分享";
-          document.getElementById("publish-desc").textContent = "发布后会出现在「管家」页";
           loadServiceLoc();
         } else {
           tag.hidden = true;
@@ -126,8 +130,8 @@
           upgradeBtn.hidden = isAdmin;
           if (!isAdmin) upgradeBtn.textContent = "升级为管家";
           clientOrders.hidden = true;
-          // 普通用户看不到管家分享，也没有客户订单/客户聊天入口
-          publishEntry.hidden = true;
+          // 普通用户没有「管家分享」入口
+          butlerPostsEntry.hidden = true;
           locEntry.hidden = true;
         }
       } catch (e) {

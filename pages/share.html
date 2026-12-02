@@ -123,35 +123,49 @@
 
     function renderPost(p) {
       const isMine = Number(p.user_id) === Number(user.id);
+      const locCity = p.city || p.merchant_city || "";
+      const locAddr = p.address || p.merchant_address || "";
+      const locHtml =
+        locCity || locAddr
+          ? `<div class="post-loc">${locCity ? `📍 ${locCity}` : "📍"}${
+              locAddr ? ` · ${locAddr}` : ""
+            }${p.distance_km != null ? ` · ${p.distance_km}km` : ""}</div>`
+          : "";
+      const mid = p.merchant_id != null ? Number(p.merchant_id) : "";
       return `
-        <article class="post-card" data-id="${p.id}" data-url="${p.media_url}" data-content="${(p.content || "").replace(/"/g, "&quot;")}">
+        <article class="post-card" data-id="${p.id}" data-url="${p.media_url}" data-uid="${p.user_id}" data-mid="${mid}" data-name="${(p.nickname || "").replace(/"/g, "&quot;")}" data-content="${(p.content || "").replace(/"/g, "&quot;")}">
           <div class="post-card__head">
             <div class="avatar">${p.avatar ? `<img src="${p.avatar}" alt="">` : (p.nickname || "?").slice(0, 1)}</div>
             <div class="post-card__head-main">
               <div>
                 <strong>${p.nickname || "管家"}</strong>
                 <div class="muted">${formatTime(p.created_at)} · 认证管家 · ♥ ${p.like_count || 0}</div>
-                ${p.city || p.address || p.merchant_city ? `<div class="post-loc">${(p.city || p.merchant_city) ? `📍 ${p.city || p.merchant_city}` : "📍"}${(p.address || p.merchant_address) ? ` · ${p.address || p.merchant_address}` : ""}${p.distance_km != null ? ` · ${p.distance_km}km` : ""}</div>` : ""}
               </div>
               ${isMine ? "" : `
                 <div class="follow-actions">
                   <button class="follow-btn ${Number(p.followed) ? "is-on" : ""}" data-act="follow" data-uid="${p.user_id}">
                     ${Number(p.followed) ? "已关注" : "+ 关注"}
                   </button>
-                  ${Number(p.followed) ? `
-                    <button class="follow-btn follow-btn--chat" data-act="chat" data-uid="${p.user_id}" data-name="${(p.nickname || "").replace(/"/g, "&quot;")}">私聊</button>
-                  ` : ""}
                 </div>
               `}
             </div>
           </div>
+          <div class="post-card__caption">${p.content || "管家分享了一套穿搭"}</div>
           <div class="post-card__media">
             ${p.media_type === "video"
               ? `<video src="${p.media_url}" controls playsinline preload="metadata"></video>`
               : `<img src="${p.media_url}" alt="管家作品" />`}
           </div>
+          ${locHtml}
+          ${
+            isMine
+              ? ""
+              : `<div class="post-cta">
+                  <button type="button" class="post-cta__btn" data-act="contact">立刻联系</button>
+                  <button type="button" class="post-cta__btn post-cta__btn--primary" data-act="book">立即预约</button>
+                </div>`
+          }
           <div class="post-card__body">
-            <div>${p.content || "管家分享了一套穿搭"}</div>
             <div class="post-card__actions">
               <button class="action-btn ${Number(p.liked) ? "is-on" : ""}" data-act="like">
                 <span class="action-ico">${Number(p.liked) ? "❤️" : "🤍"}</span> ${p.like_count || 0}
@@ -196,12 +210,14 @@
         const region = getRegion();
         const extra = { scope: "butler", ...regionToQuery(region) };
         let posts = await api(`/api/posts${geoQuery(extra)}`);
+        // 管家页只展示带服务位置的作品（朋友圈分享不混进来）
+        posts = (posts || []).filter((p) => p.city || p.address || p.merchant_city);
         const hasRegion =
           (region.province && region.province !== "不限") ||
           (region.city && region.city !== "不限") ||
           (region.district && region.district !== "不限");
         if (hasRegion) {
-          posts = (posts || []).filter((p) => postMatchRegion(p, region));
+          posts = posts.filter((p) => postMatchRegion(p, region));
         }
         if (!posts.length) {
           const hasGeo = !!readUserGeo();
@@ -274,12 +290,30 @@
           const data = await api(`/api/follow/${btn.dataset.uid}`, { method: "POST" });
           toast(data?.followed ? "已关注，可以私聊了" : "已取消关注");
           loadPosts();
-        } else if (act === "chat") {
-          const conv = await api("/api/conversations", {
-            method: "POST",
-            body: { peer_id: Number(btn.dataset.uid) },
-          });
-          location.href = `/pages/chat-room.html?id=${conv.id}&name=${encodeURIComponent(btn.dataset.name || "聊天")}`;
+        } else if (act === "contact" || act === "book") {
+          const mid = Number(card.dataset.mid);
+          const uid = Number(card.dataset.uid);
+          const name = card.dataset.name || "管家";
+          btn.disabled = true;
+          try {
+            if (Number.isFinite(mid) && mid > 0) {
+              const data = await api(`/api/merchants/${mid}/consult`, { method: "POST" });
+              location.href =
+                `/pages/chat-room.html?id=${data.conversation_id}` +
+                `&name=${encodeURIComponent(data.merchant_name || name)}` +
+                `&merchant=1` +
+                (act === "book" ? "&book=1" : "");
+            } else {
+              const conv = await api("/api/conversations", {
+                method: "POST",
+                body: { peer_id: uid },
+              });
+              location.href = `/pages/chat-room.html?id=${conv.id}&name=${encodeURIComponent(name)}`;
+            }
+          } catch (err) {
+            btn.disabled = false;
+            throw err;
+          }
         } else if (act === "share") {
           const shareUrl = `${location.origin}/pages/share.html#post-${id}`;
           const text = card.dataset.content || "来自衣境管家的穿搭";

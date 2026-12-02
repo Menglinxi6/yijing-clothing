@@ -1820,6 +1820,7 @@ app.get("/api/posts", async (req, res) => {
 
     let [rows] = await pool.query(
       `SELECT p.*, u.nickname, u.avatar, u.is_merchant,
+        m.id AS merchant_id,
         m.city AS merchant_city, m.address AS merchant_address,
         m.lng AS merchant_lng, m.lat AS merchant_lat,
         m.service_radius_km AS merchant_radius_km,
@@ -1976,8 +1977,10 @@ app.post("/api/posts", upload.single("media"), async (req, res) => {
     const mediaType = mime.startsWith("video/") ? "video" : "image";
     const mediaUrl = `/uploads/${req.file.filename}`;
 
-    // 管家发布必须选服务位置，避免跨城混在一起
-    if (Number(user.is_merchant) === 1 && (!city || !address)) {
+    // 管家发「管家页」必须带位置；发朋友圈（channel=share）可不带
+    const channel = String(req.body.channel || "").trim();
+    const asMoments = channel === "share";
+    if (Number(user.is_merchant) === 1 && !asMoments && (!city || !address)) {
       return fail(res, "请先选择服务地区和具体位置");
     }
 
@@ -2490,7 +2493,8 @@ app.get("/api/conversations/:id/messages", async (req, res) => {
 app.post("/api/conversations/:id/messages", (req, res, next) => {
   const ct = String(req.headers["content-type"] || "");
   if (ct.includes("multipart/form-data")) {
-    return upload.single("image")(req, res, next);
+    // 兼容旧字段 image，以及 media（图/视频）
+    return upload.any()(req, res, next);
   }
   next();
 }, async (req, res) => {
@@ -2506,20 +2510,43 @@ app.post("/api/conversations/:id/messages", (req, res, next) => {
     const conv = convRows[0];
 
     let content = String(req.body?.content || "").trim();
-    let msgType = "text";
-    let mediaUrl = null;
-    if (req.file) {
-      msgType = "image";
-      mediaUrl = `/uploads/${req.file.filename}`;
-      if (!content) content = "[图片]";
+    let msgType = String(req.body?.msg_type || "text").trim() || "text";
+    let mediaUrl = req.body?.media_url ? String(req.body.media_url).trim() : null;
+
+    const file =
+      (Array.isArray(req.files) && req.files[0]) ||
+      req.file ||
+      null;
+    if (file) {
+      const mime = String(file.mimetype || "");
+      mediaUrl = `/uploads/${file.filename}`;
+      if (mime.startsWith("video/")) {
+        msgType = "video";
+        if (!content) content = "[视频]";
+      } else {
+        msgType = "image";
+        if (!content) content = "[图片]";
+      }
+    } else if (mediaUrl) {
+      // 衣橱单品：直接引用已有图片 URL
+      if (!["image", "video", "clothes"].includes(msgType)) msgType = "clothes";
+      if (!content) content = msgType === "clothes" ? "[衣橱单品]" : "[图片]";
+      // 只允许站内 uploads / 相对路径，防外链滥发
+      if (!mediaUrl.startsWith("/uploads/") && !mediaUrl.startsWith("uploads/")) {
+        return fail(res, "非法媒体地址");
+      }
+      if (mediaUrl.startsWith("uploads/")) mediaUrl = "/" + mediaUrl;
+    } else {
+      msgType = "text";
     }
+
     if (!content && !mediaUrl) return fail(res, "消息不能为空");
     if (content.length > 1000) return fail(res, "消息过长");
 
     const [result] = await pool.query(
       `INSERT INTO messages (conversation_id, sender_id, content, msg_type, media_url, is_read)
        VALUES (?, ?, ?, ?, ?, 0)`,
-      [convId, user.id, content || "[图片]", msgType, mediaUrl]
+      [convId, user.id, content || (msgType === "video" ? "[视频]" : "[图片]"), msgType, mediaUrl]
     );
     await pool.query("UPDATE conversations SET updated_at=NOW() WHERE id=?", [convId]);
     await pool.query("DELETE FROM conversation_hides WHERE conversation_id=?", [convId]);
@@ -2548,7 +2575,7 @@ app.post("/api/conversations/:id/messages", (req, res, next) => {
       id: result.insertId,
       conversation_id: convId,
       sender_id: user.id,
-      content: content || "[图片]",
+      content: content || (msgType === "video" ? "[视频]" : "[图片]"),
       msg_type: msgType,
       media_url: mediaUrl,
       is_read: 0,

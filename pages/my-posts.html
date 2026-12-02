@@ -3,45 +3,91 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>衣境 · 我的朋友圈</title>
+  <title>衣境 · 我的分享</title>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/css/app.css" />
 </head>
 <body>
   <div class="app-shell">
     <header class="topbar">
-      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/community.html'">←</button>
-      <h1>我的朋友圈</h1>
-      <a class="icon-btn" href="/pages/publish.html">+</a>
+      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/mine.html'">←</button>
+      <h1 id="page-title">我的朋友圈</h1>
+      <a class="icon-btn" id="publish-plus" href="/pages/publish.html">+</a>
     </header>
+    <p class="muted section" id="page-hint" style="margin:0 16px 8px"></p>
     <div class="post-list" id="list"><div class="empty">加载中...</div></div>
   </div>
-  <script src="/js/common.js"></script>
+  <script src="/js/common.js?v=draft2"></script>
   <script>
-    requireLogin();
+    const me = requireLogin();
+    const scope = new URLSearchParams(location.search).get("scope") || "share";
+    const isButlerScope = scope === "butler";
+    const amButler = Number(me?.is_merchant) === 1;
+
+    if (isButlerScope && !amButler) {
+      location.replace("/pages/mine.html");
+    }
+
+    document.getElementById("page-title").textContent = isButlerScope
+      ? "管家分享"
+      : "我的朋友圈";
+    document.getElementById("page-hint").textContent = isButlerScope
+      ? "这里是你发布到「管家」页的内容"
+      : "这里是你的朋友圈分享（买家与管家都可查看）";
+    document.getElementById("publish-plus").href = isButlerScope
+      ? "/pages/publish.html"
+      : "/pages/publish.html?to=share";
+
+    function locLine(p) {
+      const city = p.city || "";
+      const addr = p.address || "";
+      if (!city && !addr) return "";
+      return `<div class="post-loc">${city ? `📍 ${city}` : "📍"}${addr ? ` · ${addr}` : ""}</div>`;
+    }
+
     api("/api/posts/mine").then((posts) => {
       const list = document.getElementById("list");
-      if (!posts.length) {
-        list.innerHTML = `<div class="empty">你还没有发布穿搭<br/>点击右上角 + 分享第一套</div>`;
+      let rows = posts || [];
+      // 管家分享：只展示带服务位置的发布（管家页内容）
+      if (isButlerScope) {
+        rows = rows.filter((p) => p.city || p.address);
+      } else if (amButler) {
+        // 朋友圈：管家自己的分享里，优先展示未带服务位置的；若全是管家帖也全部显示
+        const shareLike = rows.filter((p) => !p.city && !p.address);
+        if (shareLike.length) rows = shareLike;
+      }
+
+      if (!rows.length) {
+        list.innerHTML = `<div class="empty">${
+          isButlerScope
+            ? "还没有管家分享<br/>点击右上角 + 发布到管家页"
+            : "你还没有朋友圈分享<br/>点击右上角 + 发第一条"
+        }</div>`;
         return;
       }
-      list.innerHTML = posts.map((p) => `
+      list.innerHTML = rows
+        .map(
+          (p) => `
         <article class="post-card">
           <div class="post-card__head">
             <div class="avatar">${(p.nickname || "?").slice(0, 1)}</div>
             <div>
-              <strong>我的朋友圈</strong>
+              <strong>${isButlerScope ? "我的管家分享" : "我的朋友圈"}</strong>
               <div class="muted">${formatTime(p.created_at)} · ❤️ ${p.like_count || 0} · ⭐ ${p.favorite_count || 0}</div>
             </div>
           </div>
+          <div class="post-card__caption">${p.content || "分享了一套穿搭"}</div>
           <div class="post-card__media">
-            ${p.media_type === "video"
-              ? `<video src="${p.media_url}" controls playsinline></video>`
-              : `<img src="${p.media_url}" alt="穿搭" />`}
+            ${
+              p.media_type === "video"
+                ? `<video src="${p.media_url}" controls playsinline></video>`
+                : `<img src="${p.media_url}" alt="穿搭" />`
+            }
           </div>
-          <div class="post-card__body">${p.content || "分享了一套穿搭"}</div>
-        </article>
-      `).join("");
+          ${locLine(p)}
+        </article>`
+        )
+        .join("");
     }).catch((e) => {
       document.getElementById("list").innerHTML = `<div class="empty">${e.message}</div>`;
     });
