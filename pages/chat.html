@@ -63,12 +63,14 @@
       <h1>消息</h1>
       <div class="topbar__right">
         <span class="muted" id="unread-total"></span>
+        <button class="history-btn" id="mark-notify-read" type="button" hidden>全部已读</button>
         <button class="history-btn" id="find-user-btn" type="button" hidden>找用户</button>
       </div>
     </header>
 
     <div class="msg-tabs" id="msg-tabs">
-      <button type="button" class="msg-tab is-active" data-tab="normal">正常会话</button>
+      <button type="button" class="msg-tab is-active" data-tab="normal">私信</button>
+      <button type="button" class="msg-tab" data-tab="notify" id="tab-notify">互动</button>
       <button type="button" class="msg-tab" data-tab="customers" id="tab-customers" hidden>客户信息</button>
     </div>
 
@@ -95,12 +97,14 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js"></script>
+  <script src="/js/common.js?v=react3"></script>
   <script>
     const user = requireLogin();
     let menuConvId = null;
     let pressTimer = null;
-    let currentTab = new URLSearchParams(location.search).get("tab") === "customers" ? "customers" : "normal";
+    const tabParam = new URLSearchParams(location.search).get("tab");
+    let currentTab =
+      tabParam === "customers" || tabParam === "notify" ? tabParam : "normal";
     let isButler = false;
     let isAdmin = false;
 
@@ -141,12 +145,35 @@
       document.querySelectorAll(".msg-tab").forEach((el) => {
         el.classList.toggle("is-active", el.dataset.tab === currentTab);
       });
+      document.getElementById("mark-notify-read").hidden = currentTab !== "notify";
       document.getElementById("hint").textContent =
         currentTab === "customers"
           ? isAdmin
             ? "客户/平台相关会话；可点右上角「找用户」"
             : "客户咨询、预约相关会话在这里"
-          : "右键（手机长按）可删除聊天记录或隐藏会话";
+          : currentTab === "notify"
+            ? "点赞、收藏、评论、回复都会出现在这里（类似抖音互动消息）"
+            : "右键（手机长按）可删除聊天记录或隐藏会话";
+    }
+
+    document.getElementById("mark-notify-read").onclick = async () => {
+      try {
+        await api("/api/notifications/read", { method: "POST", body: {} });
+        toast("已全部标为已读");
+        loadNotify();
+        refreshUnreadBadge();
+      } catch (e) {
+        toast(e.message || "操作失败");
+      }
+    };
+
+    function notifyLabel(n) {
+      const name = n.actor_name || "有人";
+      if (n.type === "like") return `${name} 赞了你的作品`;
+      if (n.type === "favorite") return `${name} 收藏了你的作品`;
+      if (n.type === "reply") return `${name} 回复了你`;
+      if (n.type === "comment") return `${name} 评论了你的作品`;
+      return `${name} 互动了你的作品`;
     }
 
     document.getElementById("msg-tabs").addEventListener("click", (e) => {
@@ -307,11 +334,72 @@
       bindItemEvents(convBox);
     }
 
+    async function loadNotify() {
+      const convBox = document.getElementById("conversations");
+      const list = await api("/api/notifications");
+      const unread = list.filter((n) => !Number(n.is_read)).length;
+      document.getElementById("unread-total").textContent = unread
+        ? `未读互动 ${unread}`
+        : list.length
+          ? "暂无未读"
+          : "暂无互动";
+
+      if (!list.length) {
+        convBox.innerHTML = `<div class="empty">还没有互动消息<br/>别人点赞、收藏、评论你的作品会出现在这里</div>`;
+        return;
+      }
+
+      convBox.innerHTML = list
+        .map((n) => {
+          const unreadCls = Number(n.is_read) ? "" : "is-unread";
+          const cover =
+            n.post_cover && n.post_media_type !== "video"
+              ? `<img class="notify-cover" src="${n.post_cover}" alt="">`
+              : n.post_cover
+                ? `<div class="notify-cover" style="display:grid;place-items:center;font-size:1.1rem">▶</div>`
+                : `<div class="notify-cover"></div>`;
+          const sub = n.content || n.post_excerpt || formatTime(n.created_at);
+          return `
+            <div class="notify-item ${unreadCls}" data-nid="${n.id}" data-pid="${n.post_id || ""}">
+              <div class="avatar">${
+                n.actor_avatar
+                  ? `<img src="${n.actor_avatar}" alt="">`
+                  : (n.actor_name || "?").slice(0, 1)
+              }</div>
+              <div class="notify-item__meta">
+                <strong>${escapeHtml(notifyLabel(n))}</strong>
+                <span>${escapeHtml(sub)} · ${formatTime(n.created_at)}</span>
+              </div>
+              ${cover}
+              ${Number(n.is_read) ? "" : `<span class="notify-dot"></span>`}
+            </div>`;
+        })
+        .join("");
+
+      convBox.querySelectorAll(".notify-item").forEach((el) => {
+        el.addEventListener("click", async () => {
+          const nid = Number(el.dataset.nid);
+          const pid = Number(el.dataset.pid);
+          try {
+            if (nid) await api("/api/notifications/read", { method: "POST", body: { ids: [nid] } });
+          } catch (_) {}
+          refreshUnreadBadge();
+          if (pid) {
+            location.href = `/pages/post-detail.html?id=${pid}&from=${encodeURIComponent("/pages/chat.html?tab=notify")}`;
+          } else {
+            el.classList.remove("is-unread");
+            el.querySelector(".notify-dot")?.remove();
+          }
+        });
+      });
+    }
+
     async function loadList() {
       const convBox = document.getElementById("conversations");
       convBox.innerHTML = `<div class="empty">加载中...</div>`;
       try {
         if (currentTab === "customers") await loadCustomers();
+        else if (currentTab === "notify") await loadNotify();
         else await loadNormal();
         refreshUnreadBadge();
       } catch (e) {

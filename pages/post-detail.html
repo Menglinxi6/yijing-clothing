@@ -91,8 +91,29 @@
       border-top: 1px solid #ece7df;
       padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
       display: flex;
-      gap: 8px;
+      flex-direction: column;
+      gap: 6px;
       z-index: 20;
+    }
+    .pd-reply-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.8rem;
+      color: #8a8378;
+      padding: 0 4px;
+    }
+    .pd-reply-bar.is-show { display: flex; }
+    .pd-reply-bar button {
+      border: 0;
+      background: transparent;
+      color: #c45c26;
+      font: inherit;
+      cursor: pointer;
+    }
+    .pd-composer__row {
+      display: flex;
+      gap: 8px;
     }
     .pd-composer input {
       flex: 1;
@@ -102,7 +123,7 @@
       font: inherit;
       outline: none;
     }
-    .pd-composer button {
+    .pd-composer .pd-send {
       border: 0;
       border-radius: 999px;
       padding: 10px 16px;
@@ -127,18 +148,25 @@
   </div>
 
   <div class="pd-composer">
-    <input id="input" type="text" maxlength="500" placeholder="说点什么，和楼主一起聊..." />
-    <button type="button" id="send">发送</button>
+    <div class="pd-reply-bar" id="reply-bar">
+      <span id="reply-hint">回复</span>
+      <button type="button" id="cancel-reply">取消</button>
+    </div>
+    <div class="pd-composer__row">
+      <input id="input" type="text" maxlength="500" placeholder="说点什么，和楼主一起聊..." />
+      <button type="button" class="pd-send" id="send">发送</button>
+    </div>
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js"></script>
+  <script src="/js/common.js?v=react3"></script>
   <script>
-    requireLogin();
+    const me = requireLogin();
     const params = new URLSearchParams(location.search);
     const postId = Number(params.get("id") || 0);
     const from = params.get("from") || "";
     let post = null;
+    let replyTo = null;
 
     document.getElementById("back").onclick = () => {
       if (from && from.startsWith("/")) location.href = from;
@@ -153,8 +181,32 @@
       setTimeout(() => el.classList.remove("show"), 1600);
     }
 
+    function clearReply() {
+      replyTo = null;
+      document.getElementById("reply-bar").classList.remove("is-show");
+      document.getElementById("input").placeholder = "说点什么，和楼主一起聊...";
+    }
+
+    function setReply(cid, uid, name) {
+      replyTo = { id: Number(cid), uid: Number(uid), name: name || "用户" };
+      document.getElementById("reply-hint").textContent = `回复 @${replyTo.name}`;
+      document.getElementById("reply-bar").classList.add("is-show");
+      const input = document.getElementById("input");
+      input.placeholder = `回复 @${replyTo.name}`;
+      input.focus();
+    }
+
+    document.getElementById("cancel-reply").onclick = clearReply;
+
     function renderPost() {
       const p = post;
+      const isMine = me && Number(p.user_id) === Number(me.id);
+      const manage = isMine
+        ? `<div class="post-manage">
+            <button type="button" class="post-manage__btn" id="pd-edit">编辑再发</button>
+            <button type="button" class="post-manage__btn post-manage__btn--danger" id="pd-del">删除</button>
+          </div>`
+        : "";
       document.getElementById("post-box").innerHTML = `
         <div class="pd-media">
           ${
@@ -176,8 +228,30 @@
             </div>
           </div>
           <div class="pd-content">${escapeHtml(p.content || "分享了一套穿搭")}</div>
+          ${manage}
         </div>
       `;
+      if (isMine) {
+        document.getElementById("pd-edit").onclick = () => {
+          const q = new URLSearchParams();
+          q.set("edit", String(p.id));
+          if (!p.city && !p.address) q.set("to", "share");
+          location.href = `/pages/publish.html?${q.toString()}`;
+        };
+        document.getElementById("pd-del").onclick = async () => {
+          if (!confirm("确定删除这条内容？")) return;
+          try {
+            await api(`/api/posts/${p.id}`, { method: "DELETE" });
+            toast("已删除");
+            setTimeout(() => {
+              if (from && from.startsWith("/")) location.href = from;
+              else location.href = "/pages/my-posts.html";
+            }, 500);
+          } catch (e) {
+            toast(e.message || "删除失败");
+          }
+        };
+      }
     }
 
     async function loadComments() {
@@ -205,16 +279,25 @@
       }
     }
 
+    document.getElementById("comments").addEventListener("click", (e) => {
+      const btn = e.target.closest('[data-act="reply-comment"]');
+      if (!btn) return;
+      setReply(btn.dataset.cid, btn.dataset.uid, btn.dataset.name);
+    });
+
     document.getElementById("send").onclick = async () => {
       const input = document.getElementById("input");
       const content = input.value.trim();
       if (!content) return toast("请输入评论");
+      const body = { content };
+      if (replyTo?.id) body.parent_id = replyTo.id;
       try {
         await api(`/api/posts/${postId}/comments`, {
           method: "POST",
-          body: { content },
+          body,
         });
         input.value = "";
+        clearReply();
         toast("已发送");
         await loadComments();
       } catch (e) {

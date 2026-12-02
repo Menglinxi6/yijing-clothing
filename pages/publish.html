@@ -11,7 +11,7 @@
   <div class="app-shell" style="padding-bottom:24px">
     <header class="topbar">
       <button class="icon-btn icon-btn--ghost" onclick="history.back()">←</button>
-      <h1>发布分享</h1>
+      <h1 id="page-h1">发布分享</h1>
       <span style="width:36px"></span>
     </header>
 
@@ -38,6 +38,7 @@
             <p class="upload-box__tip" id="upload-tip">点击选择图片 / 视频</p>
             <div class="upload-box__preview" id="preview" hidden></div>
           </div>
+          <p class="muted" id="keep-media-tip" hidden style="margin:8px 0 0">未重新选择时，将保留原来的图片/视频</p>
         </div>
         <button class="btn" id="submit">发布到分享</button>
       </div>
@@ -45,28 +46,53 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=draft2"></script>
+  <script src="/js/common.js?v=react3"></script>
   <script>
     const user = requireLogin();
     const isButler = Number(user?.is_merchant) === 1;
-    const toShare = new URLSearchParams(location.search).get("to") === "share";
-    // 管家发「朋友圈」不要求服务位置；发管家页才要求
+    const params = new URLSearchParams(location.search);
+    const editId = Number(params.get("edit") || 0) || 0;
+    const toShare = params.get("to") === "share";
     const needLoc = isButler && !toShare;
-    document.getElementById("publish-hint").textContent = needLoc
-      ? "你是认证管家，发布后会出现在「管家」页，并按所选地区展示"
-      : toShare || !isButler
-        ? "发布后会出现在朋友圈 /「分享」页"
-        : "发布后会出现在「分享」页；升级管家后发布进入管家页";
-    document.getElementById("submit").textContent = needLoc
-      ? "发布到管家"
-      : "发布到朋友圈";
+    let editingPost = null;
+    let keepExistingMedia = false;
+
+    document.getElementById("publish-hint").textContent = editId
+      ? needLoc
+        ? "修改后将重新发布到「管家」页"
+        : "修改后将重新发布到朋友圈"
+      : needLoc
+        ? "你是认证管家，发布后会出现在「管家」页，并按所选地区展示"
+        : toShare || !isButler
+          ? "发布后会出现在朋友圈 /「分享」页"
+          : "发布后会出现在「分享」页；升级管家后发布进入管家页";
+    document.getElementById("submit").textContent = editId
+      ? needLoc
+        ? "保存并重新发布到管家"
+        : "保存并重新发布"
+      : needLoc
+        ? "发布到管家"
+        : "发布到朋友圈";
+    document.getElementById("page-h1").textContent = editId
+      ? "编辑再发"
+      : toShare
+        ? "朋友圈分享"
+        : "发布分享";
     document.getElementById("location-field").hidden = !needLoc;
-    if (toShare) document.querySelector("h1").textContent = "朋友圈分享";
+    document.getElementById("keep-media-tip").hidden = !editId;
 
     let picked = needLoc ? readPickedLocation(60 * 60 * 1000) : null;
     const locText = document.getElementById("loc-text");
     const contentEl = document.getElementById("content");
     const DRAFT_LS_KEY = "yijing_publish_content_v1";
+
+    function publishReturnPath() {
+      const q = new URLSearchParams();
+      if (editId) q.set("edit", String(editId));
+      if (toShare) q.set("to", "share");
+      const qs = q.toString();
+      return qs ? `/pages/publish.html?${qs}` : "/pages/publish.html";
+    }
 
     function renderLoc() {
       if (!needLoc) return;
@@ -77,8 +103,8 @@
       }
     }
 
-    /** 不依赖 common.js 版本：本页直接读写 localStorage */
     function persistDraft() {
+      if (editId) return;
       const text = contentEl.value;
       try {
         localStorage.setItem(
@@ -92,6 +118,7 @@
     }
 
     function restoreDraft() {
+      if (editId) return;
       let text = null;
       try {
         const raw = localStorage.getItem(DRAFT_LS_KEY);
@@ -114,10 +141,65 @@
       if (typeof clearPageDraft === "function") clearPageDraft("publish");
     }
 
-    restoreDraft();
-    renderLoc();
+    function showExistingMedia(url, type) {
+      const preview = document.getElementById("preview");
+      const uploadPlus = document.getElementById("upload-plus");
+      const uploadTip = document.getElementById("upload-tip");
+      const uploadBox = document.getElementById("upload-box");
+      uploadPlus.hidden = true;
+      uploadTip.hidden = true;
+      preview.hidden = false;
+      preview.classList.add("is-show");
+      uploadBox.classList.add("has-media");
+      keepExistingMedia = true;
+      if (type === "video") {
+        preview.innerHTML = `
+          <video src="${url}" controls playsinline webkit-playsinline preload="metadata"></video>
+          <button type="button" class="upload-box__change" id="change-media">重新选择</button>
+        `;
+      } else {
+        preview.innerHTML = `
+          <img src="${url}" alt="预览" />
+          <button type="button" class="upload-box__change" id="change-media">重新选择</button>
+        `;
+      }
+      document.getElementById("change-media").addEventListener("click", (e) => {
+        e.stopPropagation();
+        openPicker();
+      });
+    }
 
-    // 选点前强制落盘（捕获阶段，避免其它逻辑拦截）
+    async function loadEditPost() {
+      if (!editId) return;
+      try {
+        editingPost = await api(`/api/posts/${editId}`);
+        if (Number(editingPost.user_id) !== Number(user.id)) {
+          toast("只能编辑自己的内容");
+          setTimeout(() => history.back(), 800);
+          return;
+        }
+        contentEl.value = editingPost.content || "";
+        if (needLoc && (editingPost.city || editingPost.address)) {
+          picked = {
+            city: editingPost.city || "",
+            address: editingPost.address || "",
+            lng: editingPost.lng,
+            lat: editingPost.lat,
+          };
+          renderLoc();
+        }
+        if (editingPost.media_url) {
+          showExistingMedia(editingPost.media_url, editingPost.media_type);
+        }
+      } catch (e) {
+        toast(e.message || "加载失败");
+      }
+    }
+
+    if (!editId) restoreDraft();
+    renderLoc();
+    loadEditPost();
+
     document.getElementById("pick-location")?.addEventListener(
       "click",
       () => {
@@ -128,20 +210,19 @@
     document.getElementById("pick-location")?.addEventListener("click", () => {
       persistDraft();
       location.href =
-        `/pages/map-picker.html?mode=butler&return=${encodeURIComponent("/pages/publish.html")}`;
+        `/pages/map-picker.html?mode=butler&return=${encodeURIComponent(publishReturnPath())}`;
     });
 
-    // 从地图选点返回：先恢复文字，再显示地址
     if (needLoc) {
-      const params = new URLSearchParams(location.search);
       if (params.get("picked") === "1") {
         picked = readPickedLocation(60 * 60 * 1000);
-        restoreDraft();
+        if (!editId) restoreDraft();
         renderLoc();
-        history.replaceState({}, "", "/pages/publish.html");
-        // 再补一次，防止个别浏览器时序问题
-        setTimeout(restoreDraft, 0);
-        setTimeout(restoreDraft, 50);
+        history.replaceState({}, "", publishReturnPath());
+        if (!editId) {
+          setTimeout(restoreDraft, 0);
+          setTimeout(restoreDraft, 50);
+        }
       }
     }
 
@@ -186,15 +267,21 @@
         objectUrl = null;
       }
       if (!file) {
+        if (editId && editingPost?.media_url) {
+          showExistingMedia(editingPost.media_url, editingPost.media_type);
+          return;
+        }
         preview.hidden = true;
         preview.classList.remove("is-show");
         preview.innerHTML = "";
         uploadPlus.hidden = false;
         uploadTip.hidden = false;
         uploadBox.classList.remove("has-media");
+        keepExistingMedia = false;
         return;
       }
 
+      keepExistingMedia = false;
       objectUrl = URL.createObjectURL(file);
       uploadPlus.hidden = true;
       uploadTip.hidden = true;
@@ -222,7 +309,9 @@
 
     document.getElementById("submit").addEventListener("click", async () => {
       const file = mediaInput.files[0];
-      if (!file) return toast("请先点击加号选择图片或视频");
+      if (!file && !(editId && keepExistingMedia)) {
+        return toast("请先点击加号选择图片或视频");
+      }
       if (needLoc) {
         picked = picked || readPickedLocation(60 * 60 * 1000);
         if (!picked?.city || !picked?.address) {
@@ -231,7 +320,7 @@
       }
       const fd = new FormData();
       fd.append("content", document.getElementById("content").value.trim());
-      fd.append("media", file);
+      if (file) fd.append("media", file);
       if (toShare || !needLoc) fd.append("channel", "share");
       if (needLoc && picked) {
         fd.append("city", picked.city || "");
@@ -241,20 +330,31 @@
       }
       const btn = document.getElementById("submit");
       btn.disabled = true;
-      btn.textContent = "发布中...";
+      btn.textContent = editId ? "保存中..." : "发布中...";
       try {
-        await api("/api/posts", { method: "POST", body: fd });
+        if (editId) {
+          await api(`/api/posts/${editId}`, { method: "PUT", body: fd });
+          toast("已更新并重新发布");
+        } else {
+          await api("/api/posts", { method: "POST", body: fd });
+          toast("发布成功");
+        }
         if (needLoc) clearPickedLocation();
         clearDraft();
-        toast("发布成功");
         const go = needLoc
-          ? "/pages/share.html"
-          : `/pages/my-posts.html?scope=${toShare || !isButler ? "share" : "share"}`;
+          ? "/pages/my-posts.html?scope=butler"
+          : "/pages/my-posts.html?scope=share";
         setTimeout(() => (location.href = go), 600);
       } catch (e) {
         toast(e.message);
         btn.disabled = false;
-        btn.textContent = needLoc ? "发布到管家" : "发布到朋友圈";
+        btn.textContent = editId
+          ? needLoc
+            ? "保存并重新发布到管家"
+            : "保存并重新发布"
+          : needLoc
+            ? "发布到管家"
+            : "发布到朋友圈";
       }
     });
   </script>

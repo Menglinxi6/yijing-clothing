@@ -24,6 +24,7 @@ const scripts = [
   "migrate-clothes-categories.js",
   "migrate-post-location.js",
   "migrate-service-radius.js",
+  "migrate-post-interact.js",
 ];
 
 let failed = 0;

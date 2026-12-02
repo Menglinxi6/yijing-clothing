@@ -269,6 +269,47 @@ async function requirePerm(user, code) {
   return hasPerm(perms, code);
 }
 
+/** 作品互动通知（点赞/收藏/评论/回复），不打扰自己 */
+async function createNotification({
+  userId,
+  actorId,
+  type,
+  postId = null,
+  commentId = null,
+  content = "",
+}) {
+  if (!userId || !actorId || Number(userId) === Number(actorId)) return;
+  try {
+    await pool.query(
+      `INSERT INTO notifications (user_id, actor_id, type, post_id, comment_id, content)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        userId,
+        actorId,
+        String(type || "").slice(0, 20),
+        postId || null,
+        commentId || null,
+        String(content || "").slice(0, 500),
+      ]
+    );
+  } catch (e) {
+    if (e.code === "ER_NO_SUCH_TABLE") return;
+    throw e;
+  }
+}
+
+async function deletePostCascade(postId) {
+  await pool.query("DELETE FROM post_likes WHERE post_id=?", [postId]);
+  await pool.query("DELETE FROM post_favorites WHERE post_id=?", [postId]);
+  await pool.query("DELETE FROM post_comments WHERE post_id=?", [postId]);
+  try {
+    await pool.query("DELETE FROM notifications WHERE post_id=?", [postId]);
+  } catch (e) {
+    if (e.code !== "ER_NO_SUCH_TABLE") throw e;
+  }
+  await pool.query("DELETE FROM posts WHERE id=?", [postId]);
+}
+
 function parseJsonArray(val) {
   if (Array.isArray(val)) return val;
   if (val == null || val === "") return [];
@@ -2236,6 +2277,105 @@ app.post("/api/posts", upload.single("media"), async (req, res) => {
   }
 });
 
+app.put("/api/posts/:id", upload.single("media"), async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const postId = Number(req.params.id);
+    const [rows] = await pool.query("SELECT * FROM posts WHERE id=? LIMIT 1", [postId]);
+    if (!rows.length) return fail(res, "内容不存在");
+    const post = rows[0];
+    if (Number(post.user_id) !== Number(user.id)) return fail(res, "只能编辑自己的内容", 403);
+
+    const content =
+      req.body.content != null ? String(req.body.content).trim() : post.content;
+    const channel = String(req.body.channel || "").trim();
+    const asMoments = channel === "share";
+    let city = req.body.city != null ? String(req.body.city).trim() : post.city || "";
+    let address =
+      req.body.address != null ? String(req.body.address).trim() : post.address || "";
+    let lng =
+      req.body.lng != null && req.body.lng !== ""
+        ? Number(req.body.lng)
+        : post.lng;
+    let lat =
+      req.body.lat != null && req.body.lat !== ""
+        ? Number(req.body.lat)
+        : post.lat;
+
+    if (asMoments) {
+      city = "";
+      address = "";
+      lng = null;
+      lat = null;
+    } else if (Number(user.is_merchant) === 1 && (!city || !address)) {
+      return fail(res, "请先选择服务地区和具体位置");
+    }
+
+    let mediaType = post.media_type;
+    let mediaUrl = post.media_url;
+    if (req.file) {
+      const mime = req.file.mimetype || "";
+      mediaType = mime.startsWith("video/") ? "video" : "image";
+      mediaUrl = `/uploads/${req.file.filename}`;
+    }
+
+    await pool.query(
+      `UPDATE posts
+       SET content=?, city=?, address=?, lng=?, lat=?, media_type=?, media_url=?
+       WHERE id=? AND user_id=?`,
+      [content, city, address, lng, lat, mediaType, mediaUrl, postId, user.id]
+    );
+
+    if (Number(user.is_merchant) === 1 && city && address) {
+      await pool.query(
+        `UPDATE merchants
+         SET city=?, address=?, lng=COALESCE(?, lng), lat=COALESCE(?, lat)
+         WHERE user_id=? AND status=1`,
+        [city, address, lng, lat, user.id]
+      );
+    }
+
+    ok(
+      res,
+      {
+        id: postId,
+        content,
+        city,
+        address,
+        lng,
+        lat,
+        media_type: mediaType,
+        media_url: mediaUrl,
+      },
+      "已更新并重新发布"
+    );
+  } catch (e) {
+    console.error(e);
+    fail(res, "更新失败");
+  }
+});
+
+app.delete("/api/posts/:id", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const postId = Number(req.params.id);
+    const [rows] = await pool.query("SELECT id, user_id FROM posts WHERE id=? LIMIT 1", [
+      postId,
+    ]);
+    if (!rows.length) return fail(res, "内容不存在");
+    if (Number(rows[0].user_id) !== Number(user.id)) {
+      return fail(res, "只能删除自己的内容", 403);
+    }
+    await deletePostCascade(postId);
+    ok(res, { id: postId }, "已删除");
+  } catch (e) {
+    console.error(e);
+    fail(res, "删除失败");
+  }
+});
+
 app.post("/api/posts/:id/like", async (req, res) => {
   try {
     const user = await getUser(req);
@@ -2255,8 +2395,18 @@ app.post("/api/posts/:id/like", async (req, res) => {
       return ok(res, { liked: false }, "已取消点赞");
     }
 
+    const [posts] = await pool.query("SELECT user_id, content FROM posts WHERE id=?", [postId]);
+    if (!posts.length) return fail(res, "内容不存在");
+
     await pool.query("INSERT INTO post_likes (post_id, user_id) VALUES (?, ?)", [postId, user.id]);
     await pool.query("UPDATE posts SET like_count=like_count+1 WHERE id=?", [postId]);
+    await createNotification({
+      userId: posts[0].user_id,
+      actorId: user.id,
+      type: "like",
+      postId,
+      content: `赞了你的作品`,
+    });
     ok(res, { liked: true }, "点赞成功");
   } catch (e) {
     fail(res, "点赞失败");
@@ -2293,17 +2443,40 @@ app.get("/api/posts/:id/comments", async (req, res) => {
     const postId = Number(req.params.id);
     const [rows] = await pool.query(
       `SELECT c.*, u.nickname, u.avatar,
-        (c.user_id = p.user_id) AS is_author
+        (c.user_id = p.user_id) AS is_author,
+        ru.nickname AS reply_to_nickname
        FROM post_comments c
        JOIN users u ON u.id=c.user_id
        JOIN posts p ON p.id=c.post_id
+       LEFT JOIN users ru ON ru.id=c.reply_to_user_id
        WHERE c.post_id=?
        ORDER BY c.id ASC
-       LIMIT 200`,
+       LIMIT 300`,
       [postId]
     );
     ok(res, rows);
   } catch (e) {
+    // 兼容未跑迁移：无 parent_id / reply_to 字段时降级
+    if (e.code === "ER_BAD_FIELD_ERROR") {
+      try {
+        const postId = Number(req.params.id);
+        const [rows] = await pool.query(
+          `SELECT c.*, u.nickname, u.avatar,
+            (c.user_id = p.user_id) AS is_author
+           FROM post_comments c
+           JOIN users u ON u.id=c.user_id
+           JOIN posts p ON p.id=c.post_id
+           WHERE c.post_id=?
+           ORDER BY c.id ASC
+           LIMIT 200`,
+          [postId]
+        );
+        return ok(res, rows);
+      } catch (e2) {
+        console.error(e2);
+        return fail(res, "获取评论失败");
+      }
+    }
     console.error(e);
     fail(res, "获取评论失败");
   }
@@ -2318,19 +2491,71 @@ app.post("/api/posts/:id/comments", async (req, res) => {
     if (!content) return fail(res, "请输入评论内容");
     if (content.length > 500) return fail(res, "评论最多 500 字");
 
-    const [posts] = await pool.query("SELECT id FROM posts WHERE id=?", [postId]);
+    const [posts] = await pool.query("SELECT id, user_id FROM posts WHERE id=?", [postId]);
     if (!posts.length) return fail(res, "内容不存在");
 
-    const [result] = await pool.query(
-      "INSERT INTO post_comments (post_id, user_id, content) VALUES (?, ?, ?)",
-      [postId, user.id, content]
-    );
+    let parentId = Number(req.body?.parent_id || 0) || null;
+    let replyToUserId = null;
+    if (parentId) {
+      const [parents] = await pool.query(
+        "SELECT id, user_id, parent_id FROM post_comments WHERE id=? AND post_id=? LIMIT 1",
+        [parentId, postId]
+      );
+      if (!parents.length) return fail(res, "要回复的评论不存在");
+      // 统一挂到一级评论下，避免无限嵌套
+      if (parents[0].parent_id) parentId = Number(parents[0].parent_id);
+      replyToUserId = Number(parents[0].user_id);
+    }
+
+    let result;
+    try {
+      [result] = await pool.query(
+        `INSERT INTO post_comments (post_id, user_id, parent_id, reply_to_user_id, content)
+         VALUES (?, ?, ?, ?, ?)`,
+        [postId, user.id, parentId, replyToUserId, content]
+      );
+    } catch (e) {
+      if (e.code !== "ER_BAD_FIELD_ERROR") throw e;
+      [result] = await pool.query(
+        "INSERT INTO post_comments (post_id, user_id, content) VALUES (?, ?, ?)",
+        [postId, user.id, content]
+      );
+      parentId = null;
+      replyToUserId = null;
+    }
+
+    const commentId = result.insertId;
+    const snippet = content.length > 40 ? `${content.slice(0, 40)}…` : content;
+
+    // 通知作品作者
+    await createNotification({
+      userId: posts[0].user_id,
+      actorId: user.id,
+      type: parentId ? "reply" : "comment",
+      postId,
+      commentId,
+      content: parentId ? `回复了你的作品：${snippet}` : `评论了你的作品：${snippet}`,
+    });
+    // 通知被回复的人（如果不是作者本人）
+    if (replyToUserId && Number(replyToUserId) !== Number(posts[0].user_id)) {
+      await createNotification({
+        userId: replyToUserId,
+        actorId: user.id,
+        type: "reply",
+        postId,
+        commentId,
+        content: `回复了你：${snippet}`,
+      });
+    }
+
     ok(
       res,
       {
-        id: result.insertId,
+        id: commentId,
         post_id: postId,
         user_id: user.id,
+        parent_id: parentId,
+        reply_to_user_id: replyToUserId,
         content,
         nickname: user.nickname,
         avatar: user.avatar,
@@ -2366,14 +2591,89 @@ app.post("/api/posts/:id/favorite", async (req, res) => {
       return ok(res, { favorited: false }, "已取消收藏");
     }
 
+    const [posts] = await pool.query("SELECT user_id FROM posts WHERE id=?", [postId]);
+    if (!posts.length) return fail(res, "内容不存在");
+
     await pool.query("INSERT INTO post_favorites (post_id, user_id) VALUES (?, ?)", [
       postId,
       user.id,
     ]);
     await pool.query("UPDATE posts SET favorite_count=favorite_count+1 WHERE id=?", [postId]);
+    await createNotification({
+      userId: posts[0].user_id,
+      actorId: user.id,
+      type: "favorite",
+      postId,
+      content: "收藏了你的作品",
+    });
     ok(res, { favorited: true }, "收藏成功");
   } catch (e) {
     fail(res, "收藏失败");
+  }
+});
+
+/* ---------- 互动通知（类抖音） ---------- */
+app.get("/api/notifications", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const [rows] = await pool.query(
+      `SELECT n.*, u.nickname AS actor_name, u.avatar AS actor_avatar,
+              p.media_url AS post_cover, p.media_type AS post_media_type,
+              LEFT(IFNULL(p.content,''), 40) AS post_excerpt
+       FROM notifications n
+       JOIN users u ON u.id=n.actor_id
+       LEFT JOIN posts p ON p.id=n.post_id
+       WHERE n.user_id=?
+       ORDER BY n.id DESC
+       LIMIT 100`,
+      [user.id]
+    );
+    ok(res, rows);
+  } catch (e) {
+    if (e.code === "ER_NO_SUCH_TABLE") return ok(res, []);
+    console.error(e);
+    fail(res, "获取通知失败");
+  }
+});
+
+app.get("/api/notifications/unread-count", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const [rows] = await pool.query(
+      "SELECT COUNT(*) AS count FROM notifications WHERE user_id=? AND is_read=0",
+      [user.id]
+    );
+    ok(res, { count: Number(rows[0]?.count || 0) });
+  } catch (e) {
+    if (e.code === "ER_NO_SUCH_TABLE") return ok(res, { count: 0 });
+    fail(res, "获取未读失败");
+  }
+});
+
+app.post("/api/notifications/read", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const ids = Array.isArray(req.body?.ids)
+      ? req.body.ids.map(Number).filter((n) => n > 0)
+      : [];
+    if (ids.length) {
+      await pool.query(
+        `UPDATE notifications SET is_read=1
+         WHERE user_id=? AND id IN (${ids.map(() => "?").join(",")})`,
+        [user.id, ...ids]
+      );
+    } else {
+      await pool.query("UPDATE notifications SET is_read=1 WHERE user_id=? AND is_read=0", [
+        user.id,
+      ]);
+    }
+    ok(res, { ok: true }, "已读");
+  } catch (e) {
+    if (e.code === "ER_NO_SUCH_TABLE") return ok(res, { ok: true });
+    fail(res, "标记已读失败");
   }
 });
 
@@ -2435,7 +2735,21 @@ app.get("/api/conversations/unread-total", async (req, res) => {
          AND IFNULL(m.is_read,0)=0`,
       [user.id, user.id, user.id]
     );
-    ok(res, { count: Number(rows[0]?.count || 0) });
+    let notify = 0;
+    try {
+      const [nrows] = await pool.query(
+        "SELECT COUNT(*) AS count FROM notifications WHERE user_id=? AND is_read=0",
+        [user.id]
+      );
+      notify = Number(nrows[0]?.count || 0);
+    } catch (e) {
+      if (e.code !== "ER_NO_SUCH_TABLE") throw e;
+    }
+    ok(res, {
+      count: Number(rows[0]?.count || 0) + notify,
+      chat: Number(rows[0]?.count || 0),
+      notify,
+    });
   } catch (e) {
     fail(res, "获取未读失败");
   }
@@ -3105,9 +3419,7 @@ app.post("/api/admin/posts/:id/delete", async (req, res) => {
     if (!user) return fail(res, "请先登录", 401);
     if (!(await requirePerm(user, "admin.posts"))) return fail(res, "无权限", 403);
     const postId = Number(req.params.id);
-    await pool.query("DELETE FROM post_likes WHERE post_id=?", [postId]);
-    await pool.query("DELETE FROM post_favorites WHERE post_id=?", [postId]);
-    await pool.query("DELETE FROM posts WHERE id=?", [postId]);
+    await deletePostCascade(postId);
     ok(res, { id: postId }, "内容已删除");
   } catch (e) {
     fail(res, "删除失败");

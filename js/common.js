@@ -435,31 +435,61 @@ async function togglePostFavorite(btn, postId) {
   }
 }
 
+function renderOneComment(c, { nested = false } = {}) {
+  const isAuthor = Number(c.is_author) === 1;
+  const role = isAuthor
+    ? `<span class="comment-role comment-role--author">楼主</span>`
+    : `<span class="comment-role">用户</span>`;
+  const replyHint = c.reply_to_nickname
+    ? `<span class="comment-reply-to">回复 <em>@${escapeHtml(c.reply_to_nickname)}</em></span> `
+    : "";
+  return `
+    <div class="comment-item ${isAuthor ? "is-author" : ""} ${nested ? "is-reply" : ""}"
+         data-cid="${c.id}" data-uid="${c.user_id}" data-name="${escapeHtml(c.nickname || "用户")}">
+      <div class="avatar comment-item__avatar">${
+        c.avatar
+          ? `<img src="${c.avatar}" alt="">`
+          : escapeHtml((c.nickname || "?").slice(0, 1))
+      }</div>
+      <div class="comment-item__body">
+        <div class="comment-item__head">
+          <strong>${escapeHtml(c.nickname || "用户")} ${role}</strong>
+          <span class="muted">${formatTime(c.created_at)}</span>
+        </div>
+        <p>${replyHint}${escapeHtml(c.content)}</p>
+        <button type="button" class="comment-reply-btn" data-act="reply-comment"
+          data-cid="${c.id}" data-uid="${c.user_id}"
+          data-name="${escapeHtml(c.nickname || "用户")}">回复</button>
+      </div>
+    </div>`;
+}
+
+/** 一级评论 + 其下回复（所有人可回复） */
 function renderCommentList(comments) {
   if (!comments.length) {
     return `<div class="comment-empty">还没有评论，来抢沙发吧</div>`;
   }
-  return comments
+  const roots = [];
+  const children = new Map();
+  for (const c of comments) {
+    const pid = Number(c.parent_id || 0);
+    if (!pid) roots.push(c);
+    else {
+      if (!children.has(pid)) children.set(pid, []);
+      children.get(pid).push(c);
+    }
+  }
+  // 无 parent 字段的旧数据：全部当一级
+  if (!roots.length && comments.length) {
+    return comments.map((c) => renderOneComment(c)).join("");
+  }
+  return roots
     .map((c) => {
-      const isAuthor = Number(c.is_author) === 1;
-      const role = isAuthor
-        ? `<span class="comment-role comment-role--author">楼主</span>`
-        : `<span class="comment-role">用户</span>`;
-      return `
-      <div class="comment-item ${isAuthor ? "is-author" : ""}">
-        <div class="avatar comment-item__avatar">${
-          c.avatar
-            ? `<img src="${c.avatar}" alt="">`
-            : escapeHtml((c.nickname || "?").slice(0, 1))
-        }</div>
-        <div class="comment-item__body">
-          <div class="comment-item__head">
-            <strong>${escapeHtml(c.nickname || "用户")} ${role}</strong>
-            <span class="muted">${formatTime(c.created_at)}</span>
-          </div>
-          <p>${escapeHtml(c.content)}</p>
-        </div>
-      </div>`;
+      const replies = children.get(Number(c.id)) || [];
+      const replyHtml = replies.length
+        ? `<div class="comment-replies">${replies.map((r) => renderOneComment(r, { nested: true })).join("")}</div>`
+        : "";
+      return `${renderOneComment(c)}${replyHtml}`;
     })
     .join("");
 }

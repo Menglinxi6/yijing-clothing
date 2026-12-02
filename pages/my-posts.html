@@ -18,7 +18,7 @@
     <div class="post-list" id="list"><div class="empty">加载中...</div></div>
   </div>
   <div class="toast" id="toast"></div>
-  <script src="/js/common.js?v=react2"></script>
+  <script src="/js/common.js?v=react3"></script>
   <script>
     const me = requireLogin();
     const scope = new URLSearchParams(location.search).get("scope") || "share";
@@ -33,8 +33,8 @@
       ? "管家分享"
       : "我的朋友圈";
     document.getElementById("page-hint").textContent = isButlerScope
-      ? "这里是你发布到「管家」页的内容"
-      : "这里是你的朋友圈分享（买家与管家都可查看）";
+      ? "这里是你发布到「管家」页的内容，可编辑后重新发布或删除"
+      : "这里是你的朋友圈分享，可编辑后重新发布或删除";
     document.getElementById("publish-plus").href = isButlerScope
       ? "/pages/publish.html"
       : "/pages/publish.html?to=share";
@@ -51,6 +51,13 @@
       const addr = p.address || "";
       if (!city && !addr) return "";
       return `<div class="post-loc">${city ? `📍 ${city}` : "📍"}${addr ? ` · ${addr}` : ""}</div>`;
+    }
+
+    function editUrl(id) {
+      const q = new URLSearchParams();
+      q.set("edit", String(id));
+      if (!isButlerScope) q.set("to", "share");
+      return `/pages/publish.html?${q.toString()}`;
     }
 
     function renderCard(p) {
@@ -85,6 +92,10 @@
                 <span class="action-ico star">${Number(p.favorited) ? "⭐" : "☆"}</span> ${Number(p.favorite_count) || 0}
               </button>
               ${commentBlockHtml(p.id, p.comment_count)}
+            </div>
+            <div class="post-manage">
+              <button type="button" class="post-manage__btn" data-act="edit">编辑再发</button>
+              <button type="button" class="post-manage__btn post-manage__btn--danger" data-act="delete">删除</button>
             </div>
           </div>
         </article>`;
@@ -133,8 +144,18 @@
           e.stopPropagation();
           if (act === "like") await togglePostLike(btn, id);
           else await togglePostFavorite(btn, id);
+        } else if (act === "edit") {
+          location.href = editUrl(id);
+        } else if (act === "delete") {
+          if (!confirm("确定删除这条内容？删除后不可恢复")) return;
+          btn.disabled = true;
+          await api(`/api/posts/${id}`, { method: "DELETE" });
+          toast("已删除");
+          card.remove();
+          if (!document.querySelector(".post-card")) loadList();
         }
       } catch (err) {
+        btn.disabled = false;
         toast(err.message || "操作失败");
       }
     });
