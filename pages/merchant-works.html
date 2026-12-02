@@ -10,7 +10,7 @@
 <body>
   <div class="app-shell" style="padding-bottom:24px">
     <header class="topbar">
-      <button class="icon-btn icon-btn--ghost" onclick="history.back()">←</button>
+      <button class="icon-btn icon-btn--ghost" type="button" onclick="goBack('/pages/butler-book.html')">←</button>
       <h1>作品集</h1>
       <span style="width:36px"></span>
     </header>
@@ -20,7 +20,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js"></script>
+  <script src="/js/common.js?v=nav1"></script>
   <script>
     requireLogin();
     const id = new URLSearchParams(location.search).get("id");

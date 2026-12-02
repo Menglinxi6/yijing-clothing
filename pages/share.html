@@ -45,6 +45,15 @@
             <option value="不限">先选市</option>
           </select>
         </div>
+        <div class="region-cascade__item">
+          <label for="post-type">类型</label>
+          <select id="post-type" aria-label="选择发布类型">
+            <option value="">全部</option>
+            <option value="收纳">收纳</option>
+            <option value="化妆">化妆</option>
+            <option value="形象管理">形象管理</option>
+          </select>
+        </div>
       </div>
     </div>
 
@@ -55,11 +64,17 @@
 
   <script src="/js/amap-config.js" charset="utf-8"></script>
   <script src="/js/amap.js" charset="utf-8"></script>
-  <script src="/js/common.js?v=react2" charset="utf-8"></script>
+  <script src="/js/common.js?v=nav1" charset="utf-8"></script>
   <script src="/js/regions.js?v=5" charset="utf-8"></script>
   <script>
     const user = requireLogin();
     let getRegion = () => ({ province: "不限", city: "不限", district: "不限" });
+    let postTypeFilter = "";
+
+    document.getElementById("post-type").addEventListener("change", () => {
+      postTypeFilter = document.getElementById("post-type").value || "";
+      loadPosts();
+    });
 
     function absorbPickedUserGeo() {
       if (new URLSearchParams(location.search).get("picked") !== "1") return;
@@ -138,7 +153,9 @@
             <div class="avatar avatar-link" data-act="profile" data-uid="${p.user_id}" title="查看主页">${p.avatar ? `<img src="${p.avatar}" alt="">` : (p.nickname || "?").slice(0, 1)}</div>
             <div class="post-card__head-main">
               <div>
-                <strong class="name-link" data-act="profile" data-uid="${p.user_id}" style="cursor:pointer">${p.nickname || "管家"}</strong>
+                <strong class="name-link" data-act="profile" data-uid="${p.user_id}" style="cursor:pointer">${p.nickname || "管家"}${
+                  p.post_type ? `<span class="post-type-badge">${p.post_type}</span>` : ""
+                }</strong>
                 <div class="muted">${formatTime(p.created_at)} · 认证管家 · ♥ ${p.like_count || 0}</div>
               </div>
               ${isMine ? "" : `
@@ -203,6 +220,7 @@
       try {
         const region = getRegion();
         const extra = { scope: "butler", ...regionToQuery(region) };
+        if (postTypeFilter) extra.post_type = postTypeFilter;
         let posts = await api(`/api/posts${geoQuery(extra)}`);
         // 管家页只展示带服务位置的作品（朋友圈分享不混进来）
         posts = (posts || []).filter((p) => p.city || p.address || p.merchant_city);
@@ -258,8 +276,7 @@
     };
 
     document.getElementById("geo-pick").onclick = () => {
-      location.href =
-        `/pages/map-picker.html?mode=butler&return=${encodeURIComponent("/pages/share.html")}`;
+      openMapPicker({ mode: "butler", returnTo: "/pages/share.html" });
     };
 
     document.getElementById("list").addEventListener("click", async (e) => {

@@ -41,7 +41,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js"></script>
+  <script src="/js/common.js?v=nav1"></script>
   <script>
     const user = requireLogin();
     if (user && Number(user.is_merchant) !== 1) {
@@ -109,8 +109,7 @@
 
     document.getElementById("pick-location").onclick = () => {
       persistDraft();
-      location.href =
-        `/pages/map-picker.html?mode=butler&return=${encodeURIComponent("/pages/butler-service.html")}`;
+      openMapPicker({ mode: "butler", returnTo: "/pages/butler-service.html" });
     };
 
     if (fromPicker) {

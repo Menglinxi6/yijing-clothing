@@ -25,6 +25,7 @@ const scripts = [
   "migrate-post-location.js",
   "migrate-service-radius.js",
   "migrate-post-interact.js",
+  "migrate-post-type.js",
 ];
 
 let failed = 0;

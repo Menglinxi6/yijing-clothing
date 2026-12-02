@@ -1,5 +1,107 @@
 const API_BASE = "";
 
+/** 各页业务父级：点 ← 按这条链路回，不跟浏览器历史乱撤（尤其避开地图选点） */
+const PAGE_PARENT = {
+  "/pages/publish.html": "/pages/community.html",
+  "/pages/post-detail.html": "/pages/community.html",
+  "/pages/user-home.html": "/pages/share.html",
+  "/pages/merchant-works.html": "/pages/butler-book.html",
+  "/pages/merchant-reviews.html": "/pages/butler-book.html",
+  "/pages/order-detail.html": "/pages/my-orders.html",
+  "/pages/chat-room.html": "/pages/chat.html",
+  "/pages/map-picker.html": "/pages/home.html",
+  "/pages/analyze.html": "/pages/home.html",
+  "/pages/image-manage.html": "/pages/home.html",
+  "/pages/butler-book.html": "/pages/share.html",
+  "/pages/pay.html": "/pages/my-orders.html",
+  "/pages/review.html": "/pages/my-orders.html",
+  "/pages/my-posts.html": "/pages/mine.html",
+  "/pages/my-orders.html": "/pages/mine.html",
+  "/pages/my-location.html": "/pages/mine.html",
+  "/pages/profile.html": "/pages/mine.html",
+  "/pages/upgrade-butler.html": "/pages/mine.html",
+  "/pages/butler-service.html": "/pages/mine.html",
+  "/pages/customer-orders.html": "/pages/mine.html",
+  "/pages/admin.html": "/pages/mine.html",
+  "/pages/admin-map.html": "/pages/admin.html",
+  "/pages/my-likes.html": "/pages/mine.html",
+  "/pages/customer-chat.html": "/pages/chat.html",
+};
+
+function isSafeAppPath(path) {
+  if (!path || typeof path !== "string") return false;
+  const p = path.trim();
+  if (!p.startsWith("/") || p.startsWith("//")) return false;
+  if (/^[a-z]+:/i.test(p)) return false;
+  return true;
+}
+
+/** 只允许站内相对路径 */
+function normalizeAppUrl(url, fallback = "/pages/home.html") {
+  try {
+    if (url == null || url === "") return fallback;
+    let raw = String(url).trim();
+    if (raw.startsWith("/")) {
+      return isSafeAppPath(raw.split("#")[0]) ? raw : fallback;
+    }
+    const u = new URL(raw, location.origin);
+    if (u.origin !== location.origin) return fallback;
+    return u.pathname + u.search + u.hash;
+  } catch (_) {
+    return fallback;
+  }
+}
+
+function defaultBackUrl() {
+  return PAGE_PARENT[location.pathname] || "/pages/home.html";
+}
+
+function isMapPickerUrl(url) {
+  return String(url || "").includes("/pages/map-picker.html");
+}
+
+/**
+ * 业务返回：优先 ?from=，否则父级映射。
+ * 使用 location.replace，避免「返回」后再前进又绕回地图。
+ */
+function goBack(fallback) {
+  const params = new URLSearchParams(location.search);
+  let target = null;
+  const from = params.get("from");
+  if (from) {
+    const n = normalizeAppUrl(from, null);
+    if (n && !isMapPickerUrl(n)) target = n;
+  }
+  if (!target) target = normalizeAppUrl(fallback || defaultBackUrl());
+  if (isMapPickerUrl(target)) target = "/pages/home.html";
+  location.replace(target);
+}
+
+/** 打开地图选点（临时工具页，用 replace，不污染返回栈） */
+function openMapPicker({ returnTo, mode = "butler", orderId = "" } = {}) {
+  const ret = normalizeAppUrl(
+    returnTo || location.pathname + location.search,
+    location.pathname
+  );
+  const q = new URLSearchParams();
+  q.set("mode", mode || "butler");
+  q.set("return", ret);
+  if (orderId) q.set("orderId", String(orderId));
+  location.replace(`/pages/map-picker.html?${q.toString()}`);
+}
+
+/** 离开地图：回到业务页（确认带 picked=1；取消不带） */
+function leaveMapPicker(returnTo, { picked = false, orderId = "" } = {}) {
+  const url = new URL(
+    normalizeAppUrl(returnTo, defaultBackUrl()),
+    location.origin
+  );
+  if (orderId) url.searchParams.set("id", orderId);
+  if (picked) url.searchParams.set("picked", "1");
+  else url.searchParams.delete("picked");
+  location.replace(url.pathname + url.search);
+}
+
 function getUser() {
   try {
     return JSON.parse(localStorage.getItem("yijing_user") || "null");

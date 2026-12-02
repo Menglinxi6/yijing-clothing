@@ -10,7 +10,7 @@
 <body>
   <div class="app-shell" style="padding-bottom:24px">
     <header class="topbar">
-      <button class="icon-btn icon-btn--ghost" onclick="history.back()">←</button>
+      <button class="icon-btn icon-btn--ghost" type="button" id="back-btn">←</button>
       <h1 id="page-h1">发布分享</h1>
       <span style="width:36px"></span>
     </header>
@@ -21,6 +21,15 @@
         <div class="field">
           <label>说点什么</label>
           <textarea id="content" placeholder="分享你的今日穿搭灵感..."></textarea>
+        </div>
+        <div class="field" id="post-type-field" hidden>
+          <label>发布类型（必选）</label>
+          <div class="type-chips" id="post-type-chips" role="group" aria-label="发布类型">
+            <button type="button" class="type-chip" data-type="收纳">收纳</button>
+            <button type="button" class="type-chip" data-type="化妆">化妆</button>
+            <button type="button" class="type-chip" data-type="形象管理">形象管理</button>
+          </div>
+          <p class="muted" style="margin:8px 0 0">客户可按类型筛选你的管家分享</p>
         </div>
         <div class="field" id="location-field" hidden>
           <label>服务位置（必选）</label>
@@ -46,7 +55,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=react3"></script>
+  <script src="/js/common.js?v=nav1"></script>
   <script>
     const user = requireLogin();
     const isButler = Number(user?.is_merchant) === 1;
@@ -54,6 +63,18 @@
     const editId = Number(params.get("edit") || 0) || 0;
     const toShare = params.get("to") === "share";
     const needLoc = isButler && !toShare;
+
+    function publishBackUrl() {
+      if (editId) {
+        return needLoc
+          ? "/pages/my-posts.html?scope=butler"
+          : "/pages/my-posts.html?scope=share";
+      }
+      if (needLoc) return "/pages/share.html";
+      if (toShare) return "/pages/community.html";
+      return "/pages/community.html";
+    }
+    document.getElementById("back-btn").onclick = () => goBack(publishBackUrl());
     let editingPost = null;
     let keepExistingMedia = false;
 
@@ -79,7 +100,22 @@
         ? "朋友圈分享"
         : "发布分享";
     document.getElementById("location-field").hidden = !needLoc;
+    document.getElementById("post-type-field").hidden = !needLoc;
     document.getElementById("keep-media-tip").hidden = !editId;
+
+    let selectedPostType = "";
+    const typeChips = document.getElementById("post-type-chips");
+    function syncTypeChips() {
+      typeChips.querySelectorAll(".type-chip").forEach((btn) => {
+        btn.classList.toggle("is-on", btn.dataset.type === selectedPostType);
+      });
+    }
+    typeChips.addEventListener("click", (e) => {
+      const btn = e.target.closest(".type-chip");
+      if (!btn) return;
+      selectedPostType = btn.dataset.type || "";
+      syncTypeChips();
+    });
 
     let picked = needLoc ? readPickedLocation(60 * 60 * 1000) : null;
     const locText = document.getElementById("loc-text");
@@ -175,10 +211,14 @@
         editingPost = await api(`/api/posts/${editId}`);
         if (Number(editingPost.user_id) !== Number(user.id)) {
           toast("只能编辑自己的内容");
-          setTimeout(() => history.back(), 800);
+          setTimeout(() => goBack(publishBackUrl()), 800);
           return;
         }
         contentEl.value = editingPost.content || "";
+        if (needLoc && editingPost.post_type) {
+          selectedPostType = editingPost.post_type;
+          syncTypeChips();
+        }
         if (needLoc && (editingPost.city || editingPost.address)) {
           picked = {
             city: editingPost.city || "",
@@ -209,8 +249,7 @@
     );
     document.getElementById("pick-location")?.addEventListener("click", () => {
       persistDraft();
-      location.href =
-        `/pages/map-picker.html?mode=butler&return=${encodeURIComponent(publishReturnPath())}`;
+      openMapPicker({ mode: "butler", returnTo: publishReturnPath() });
     });
 
     if (needLoc) {
@@ -313,6 +352,7 @@
         return toast("请先点击加号选择图片或视频");
       }
       if (needLoc) {
+        if (!selectedPostType) return toast("请选择发布类型：收纳 / 化妆 / 形象管理");
         picked = picked || readPickedLocation(60 * 60 * 1000);
         if (!picked?.city || !picked?.address) {
           return toast("请先选择服务地区和具体位置");
@@ -322,11 +362,14 @@
       fd.append("content", document.getElementById("content").value.trim());
       if (file) fd.append("media", file);
       if (toShare || !needLoc) fd.append("channel", "share");
-      if (needLoc && picked) {
-        fd.append("city", picked.city || "");
-        fd.append("address", picked.address || "");
-        if (picked.lng != null) fd.append("lng", String(picked.lng));
-        if (picked.lat != null) fd.append("lat", String(picked.lat));
+      if (needLoc) {
+        fd.append("post_type", selectedPostType);
+        if (picked) {
+          fd.append("city", picked.city || "");
+          fd.append("address", picked.address || "");
+          if (picked.lng != null) fd.append("lng", String(picked.lng));
+          if (picked.lat != null) fd.append("lat", String(picked.lat));
+        }
       }
       const btn = document.getElementById("submit");
       btn.disabled = true;

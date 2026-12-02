@@ -63,7 +63,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js"></script>
+  <script src="/js/common.js?v=nav1"></script>
   <script src="/js/amap-config.js"></script>
   <script src="/js/amap.js"></script>
   <script src="/js/pay-config.js"></script>
@@ -195,12 +195,12 @@
 
     document.getElementById("pick-map-btn").onclick = () => {
       persistDraft();
-      // 不把错误的自动定位坐标传过去，避免一打开又跳到错城市
-      const q = new URLSearchParams({
-        return: "/pages/pay.html",
+      // 地图用 replace 进出，避免返回时又撞进选点页
+      openMapPicker({
+        mode: "address",
+        returnTo: `/pages/pay.html?id=${encodeURIComponent(orderId || "")}`,
         orderId: orderId || "",
       });
-      location.href = `/pages/map-picker.html?${q.toString()}`;
     };
 
     ["address", "remark", "service_date", "time_start", "time_end"].forEach((id) => {

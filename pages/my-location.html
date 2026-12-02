@@ -104,7 +104,7 @@
 
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js"></script>
+  <script src="/js/common.js?v=nav1"></script>
   <script src="/js/amap-config.js"></script>
   <script src="/js/amap.js"></script>
   <script>
@@ -244,10 +244,6 @@
         if (e.target === mask) closeForm();
       });
       mask.querySelector("#f-pick").onclick = () => {
-        const q = new URLSearchParams({
-          return: "/pages/my-location.html",
-          orderId: "addr-edit",
-        });
         // 暂存表单，选点回来再打开
         const draft = {
           id: editingId,
@@ -258,7 +254,11 @@
           is_default: mask.querySelector("#f-default").checked ? 1 : 0,
         };
         localStorage.setItem("yijing_addr_draft", JSON.stringify(draft));
-        location.href = `/pages/map-picker.html?${q.toString()}`;
+        openMapPicker({
+          mode: "address",
+          returnTo: "/pages/my-location.html",
+          orderId: "addr-edit",
+        });
       };
       mask.querySelector("#f-save").onclick = async () => {
         const body = {

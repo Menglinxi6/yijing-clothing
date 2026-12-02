@@ -60,7 +60,7 @@
 
   <script src="/js/amap-config.js" charset="utf-8"></script>
   <script src="/js/amap.js" charset="utf-8"></script>
-  <script src="/js/common.js" charset="utf-8"></script>
+  <script src="/js/common.js?v=nav1" charset="utf-8"></script>
   <script src="/js/regions.js?v=5" charset="utf-8"></script>
   <script>
     const user = requireLogin();
@@ -179,8 +179,7 @@
     };
 
     document.getElementById("geo-pick").onclick = () => {
-      location.href =
-        `/pages/map-picker.html?mode=butler&return=${encodeURIComponent("/pages/butler-book.html")}`;
+      openMapPicker({ mode: "butler", returnTo: "/pages/butler-book.html" });
     };
 
     document.getElementById("cats").addEventListener("click", (e) => {

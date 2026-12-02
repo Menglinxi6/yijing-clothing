@@ -66,7 +66,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="/js/amap-config.js"></script>
   <script src="/js/amap.js"></script>
-  <script src="/js/common.js"></script>
+  <script src="/js/common.js?v=nav1"></script>
   <script>
     requireLogin();
     const params = new URLSearchParams(location.search);
@@ -153,10 +153,15 @@
       try {
         localStorage.removeItem("yijing_last_locate");
       } catch (_) {}
-      const url = new URL(returnTo, location.origin);
-      if (orderId) url.searchParams.set("id", orderId);
-      url.searchParams.set("picked", "1");
-      location.href = url.pathname + url.search;
+      // replace 回业务页，地图不留在历史栈里
+      if (typeof leaveMapPicker === "function") {
+        leaveMapPicker(returnTo, { picked: true, orderId });
+      } else {
+        const url = new URL(returnTo, location.origin);
+        if (orderId) url.searchParams.set("id", orderId);
+        url.searchParams.set("picked", "1");
+        location.replace(url.pathname + url.search);
+      }
     }
 
     async function reverseByServer(lng, lat) {
@@ -444,7 +449,14 @@
     });
 
     document.getElementById("confirm").onclick = saveAndBack;
-    document.getElementById("back").onclick = () => history.back();
+    document.getElementById("back").onclick = () => {
+      // 取消选点：按 return 回业务页，绝不 history.back 乱跳
+      if (typeof leaveMapPicker === "function") {
+        leaveMapPicker(returnTo, { picked: false, orderId });
+      } else {
+        location.replace(returnTo || "/pages/home.html");
+      }
+    };
 
     document.getElementById("cfg-btn").onclick = () => {
       const cfg = getAmapConfig();

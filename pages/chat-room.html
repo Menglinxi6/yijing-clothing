@@ -230,14 +230,14 @@
 
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=draft2"></script>
+  <script src="/js/common.js?v=nav1"></script>
   <script>
     const user = requireLogin();
     const params = new URLSearchParams(location.search);
     const convId = params.get("id");
     document.getElementById("title").textContent = params.get("name") || "聊天";
     document.getElementById("back-btn").onclick = () => {
-      location.href = "/pages/chat.html";
+      goBack("/pages/chat.html");
     };
 
     let convInfo = null;

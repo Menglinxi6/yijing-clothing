@@ -131,7 +131,7 @@ img, video { max-width: 100%; display: block; }
   gap: 10px;
 }
 .region-cascade__item label {
-  width: 2.2em;
+  width: 2.6em;
   flex-shrink: 0;
   font-size: 0.84rem;
   color: #6a635a;
@@ -546,6 +546,44 @@ img, video { max-width: 100%; display: block; }
 }
 .comment-item.is-reply .comment-item__body {
   background: #f3efe8;
+}
+.type-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.type-chip {
+  border: 1px solid #ece7df;
+  background: #fff;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font: inherit;
+  font-size: 0.88rem;
+  color: #5c574f;
+  cursor: pointer;
+}
+.type-chip.is-on {
+  background: #fff1e4;
+  border-color: #f0d2b4;
+  color: #c45c26;
+  font-weight: 600;
+}
+.post-type-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #fff1e4;
+  color: #c45c26;
+  font-size: 0.72rem;
+  font-weight: 600;
+  vertical-align: middle;
+}
+.post-type-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 4px;
 }
 .post-manage {
   display: flex;

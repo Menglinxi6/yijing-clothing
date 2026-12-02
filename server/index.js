@@ -310,6 +310,16 @@ async function deletePostCascade(postId) {
   await pool.query("DELETE FROM posts WHERE id=?", [postId]);
 }
 
+/** 管家发布类型 */
+const BUTLER_POST_TYPES = ["收纳", "化妆", "形象管理"];
+
+function normalizePostType(raw, { required = false } = {}) {
+  const t = String(raw || "").trim();
+  if (!t) return required ? null : "";
+  if (!BUTLER_POST_TYPES.includes(t)) return null;
+  return t;
+}
+
 function parseJsonArray(val) {
   if (Array.isArray(val)) return val;
   if (val == null || val === "") return [];
@@ -1795,6 +1805,7 @@ app.get("/api/posts", async (req, res) => {
     const province = String(req.query.province || "").trim();
     const city = String(req.query.city || "").trim();
     const district = String(req.query.district || "").trim();
+    const postTypeFilter = String(req.query.post_type || "").trim();
     const userGeo = parseUserGeo(req);
     let where = "1=1";
     let order = "p.created_at DESC";
@@ -1810,6 +1821,16 @@ app.get("/api/posts", async (req, res) => {
       where = "IFNULL(u.is_merchant,0)=1";
       order = "p.like_count DESC, p.created_at DESC";
       limit = 30;
+    }
+
+    if (
+      butlerScope &&
+      postTypeFilter &&
+      postTypeFilter !== "全部" &&
+      BUTLER_POST_TYPES.includes(postTypeFilter)
+    ) {
+      where += " AND p.post_type=?";
+      params.push(postTypeFilter);
     }
 
     // 动态内容优先按「帖子自己的位置」筛；帖子 city 多为「石家庄市」不含省名
@@ -2237,10 +2258,26 @@ app.post("/api/posts", upload.single("media"), async (req, res) => {
       return fail(res, "请先选择服务地区和具体位置");
     }
 
+    const needType = Number(user.is_merchant) === 1 && !asMoments;
+    const postType = normalizePostType(req.body.post_type, { required: needType });
+    if (needType && postType == null) {
+      return fail(res, "请选择发布类型：收纳 / 化妆 / 形象管理");
+    }
+
     const [result] = await pool.query(
-      `INSERT INTO posts (user_id, content, city, address, lng, lat, media_type, media_url)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [user.id, content, city, address, lng, lat, mediaType, mediaUrl]
+      `INSERT INTO posts (user_id, content, post_type, city, address, lng, lat, media_type, media_url)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        user.id,
+        content,
+        postType || "",
+        city,
+        address,
+        lng,
+        lat,
+        mediaType,
+        mediaUrl,
+      ]
     );
 
     // 同步更新管家名片上的服务地区（方便上门预约按城筛选）
@@ -2265,6 +2302,7 @@ app.post("/api/posts", upload.single("media"), async (req, res) => {
         lat,
         media_type: mediaType,
         media_url: mediaUrl,
+        post_type: postType || "",
         like_count: 0,
         favorite_count: 0,
         nickname: user.nickname,
@@ -2273,6 +2311,9 @@ app.post("/api/posts", upload.single("media"), async (req, res) => {
     );
   } catch (e) {
     console.error(e);
+    if (e.code === "ER_BAD_FIELD_ERROR") {
+      return fail(res, "请先执行 migrate-post-type.js 迁移");
+    }
     fail(res, "发布失败");
   }
 });
@@ -2312,6 +2353,19 @@ app.put("/api/posts/:id", upload.single("media"), async (req, res) => {
       return fail(res, "请先选择服务地区和具体位置");
     }
 
+    const needType = Number(user.is_merchant) === 1 && !asMoments;
+    let postType = post.post_type || "";
+    if (req.body.post_type != null) {
+      const next = normalizePostType(req.body.post_type, { required: needType });
+      if (needType && next == null) {
+        return fail(res, "请选择发布类型：收纳 / 化妆 / 形象管理");
+      }
+      postType = asMoments ? "" : next || "";
+    } else if (needType && !normalizePostType(postType, { required: true })) {
+      return fail(res, "请选择发布类型：收纳 / 化妆 / 形象管理");
+    }
+    if (asMoments) postType = "";
+
     let mediaType = post.media_type;
     let mediaUrl = post.media_url;
     if (req.file) {
@@ -2322,9 +2376,9 @@ app.put("/api/posts/:id", upload.single("media"), async (req, res) => {
 
     await pool.query(
       `UPDATE posts
-       SET content=?, city=?, address=?, lng=?, lat=?, media_type=?, media_url=?
+       SET content=?, post_type=?, city=?, address=?, lng=?, lat=?, media_type=?, media_url=?
        WHERE id=? AND user_id=?`,
-      [content, city, address, lng, lat, mediaType, mediaUrl, postId, user.id]
+      [content, postType, city, address, lng, lat, mediaType, mediaUrl, postId, user.id]
     );
 
     if (Number(user.is_merchant) === 1 && city && address) {
@@ -2341,6 +2395,7 @@ app.put("/api/posts/:id", upload.single("media"), async (req, res) => {
       {
         id: postId,
         content,
+        post_type: postType,
         city,
         address,
         lng,
@@ -2352,6 +2407,9 @@ app.put("/api/posts/:id", upload.single("media"), async (req, res) => {
     );
   } catch (e) {
     console.error(e);
+    if (e.code === "ER_BAD_FIELD_ERROR") {
+      return fail(res, "请先执行 migrate-post-type.js 迁移");
+    }
     fail(res, "更新失败");
   }
 });

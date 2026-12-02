@@ -159,7 +159,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=react3"></script>
+  <script src="/js/common.js?v=nav1"></script>
   <script>
     const me = requireLogin();
     const params = new URLSearchParams(location.search);
@@ -169,9 +169,7 @@
     let replyTo = null;
 
     document.getElementById("back").onclick = () => {
-      if (from && from.startsWith("/")) location.href = from;
-      else if (history.length > 1) history.back();
-      else location.href = "/pages/community.html";
+      goBack(from && from.startsWith("/") ? from : "/pages/community.html");
     };
 
     function toast(msg) {

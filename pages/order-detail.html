@@ -61,15 +61,14 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js"></script>
+  <script src="/js/common.js?v=nav1"></script>
   <script>
     requireLogin();
     const orderId = Number(new URLSearchParams(location.search).get("id") || 0);
     let order = null;
 
     document.getElementById("back").onclick = () => {
-      if (history.length > 1) history.back();
-      else location.href = "/pages/my-orders.html";
+      goBack("/pages/my-orders.html");
     };
 
     function toast(msg) {

@@ -134,7 +134,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=draft2"></script>
+  <script src="/js/common.js?v=nav1"></script>
   <script src="/js/pay-config.js"></script>
   <script src="/js/alipay-pay.js"></script>
   <script>
@@ -212,8 +212,7 @@
     );
     document.getElementById("pick-location").addEventListener("click", () => {
       persistDraft();
-      location.href =
-        `/pages/map-picker.html?mode=butler&return=${encodeURIComponent("/pages/upgrade-butler.html")}`;
+      openMapPicker({ mode: "butler", returnTo: "/pages/upgrade-butler.html" });
     });
 
     if (new URLSearchParams(location.search).get("picked") === "1") {

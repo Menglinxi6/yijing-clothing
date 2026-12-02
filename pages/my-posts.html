@@ -70,7 +70,11 @@
                 : (p.nickname || "?").slice(0, 1)
             }</div>
             <div>
-              <strong>${isButlerScope ? "我的管家分享" : "我的朋友圈"}</strong>
+              <strong>${isButlerScope ? "我的管家分享" : "我的朋友圈"}${
+                isButlerScope && p.post_type
+                  ? `<span class="post-type-badge">${p.post_type}</span>`
+                  : ""
+              }</strong>
               <div class="muted">${formatTime(p.created_at)}</div>
             </div>
           </div>
