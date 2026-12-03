@@ -94,6 +94,31 @@ function wgs84ToGcj02(lng, lat) {
   };
 }
 
+/** 浏览器是否允许精确定位（非 https / 非 localhost 的局域网 IP 会被禁） */
+function getBrowserGeoBlockInfo() {
+  if (!navigator.geolocation) {
+    return {
+      blocked: true,
+      code: "no-api",
+      message: "当前浏览器不支持定位，请用下方省市区或手动选点",
+    };
+  }
+  const host = String(location.hostname || "");
+  const isLoopback =
+    host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+  // http://192.168.x.x 等局域网地址：Chrome/Edge 直接拒绝 geolocation
+  if (!window.isSecureContext && !isLoopback) {
+    return {
+      blocked: true,
+      code: "insecure",
+      message:
+        `当前是用 ${location.protocol}//${host} 打开的，浏览器禁止精确定位。` +
+        `请改用本机 http://127.0.0.1:3000 打开，并允许位置权限；或直接选下方省市区 / 点「手动选点」搜索`,
+    };
+  }
+  return { blocked: false, code: "", message: "" };
+}
+
 /** 单次 geolocation 请求 */
 function requestGeoPosition(options) {
   return new Promise((resolve, reject) => {
@@ -107,8 +132,12 @@ function requestGeoPosition(options) {
 
 /** 浏览器原始定位，始终返回 WGS84；高精度失败会自动降级 */
 async function getCurrentPosition() {
-  if (!navigator.geolocation) {
-    throw new Error("当前浏览器不支持定位，请手动选点");
+  const block = getBrowserGeoBlockInfo();
+  if (block.blocked) {
+    const e = new Error(block.message);
+    e.code = block.code === "insecure" ? 1 : 2;
+    e.geoBlock = block.code;
+    throw e;
   }
 
   const tryOnce = async (opts) => {
@@ -137,14 +166,53 @@ async function getCurrentPosition() {
       });
     } catch (err) {
       let msg = "定位失败，请检查定位权限";
-      if (err && err.code === 1) msg = "定位被拒绝";
-      if (err && err.code === 2) msg = "暂时获取不到位置";
-      if (err && err.code === 3) msg = "定位超时";
+      if (err && err.code === 1) {
+        msg =
+          "定位被拒绝：请在浏览器地址栏允许位置权限，并打开系统「位置服务」";
+      }
+      if (err && err.code === 2) msg = "暂时获取不到位置，请检查系统定位是否开启";
+      if (err && err.code === 3) msg = "定位超时，请重试或改用手动选点";
       const e = new Error(msg);
       e.code = err?.code;
       throw e;
     }
   }
+}
+
+/** 按城市名解析中心点（浏览器 GPS 不可用时的可靠兜底） */
+async function locateByCityName(cityName) {
+  const keyword = String(cityName || "").trim().replace(/不限|全部/g, "");
+  if (!keyword) throw new Error("请先选择城市");
+  const cfg =
+    typeof getAmapConfig === "function"
+      ? getAmapConfig()
+      : { webKey: AMAP_KEY, key: AMAP_KEY };
+  const webKey = cfg.webKey || cfg.key || AMAP_KEY || "";
+  const qs = new URLSearchParams({ keyword });
+  if (webKey) qs.set("key", webKey);
+  const res = await fetch(`/api/geocode/place?${qs.toString()}`, {
+    headers: webKey ? { "x-amap-key": webKey } : {},
+  });
+  const data = await res.json();
+  if (data.code !== 0) throw new Error(data.message || "城市解析失败");
+  const hit = (data.data?.list || []).find(
+    (p) => Number.isFinite(Number(p.lng)) && Number.isFinite(Number(p.lat))
+  );
+  if (!hit) throw new Error("找不到该城市坐标，请手动选点");
+  const city =
+    (typeof extractCity === "function"
+      ? extractCity(hit.label || hit.name || "", hit.city || keyword)
+      : hit.city || keyword) || keyword;
+  return {
+    lng: Number(hit.lng),
+    lat: Number(hit.lat),
+    address: hit.label || hit.name || city,
+    city,
+    accuracy: 8000,
+    source: "city-select",
+    rough: true,
+    fromCache: false,
+  };
 }
 
 /** 浏览器 GPS 不可用时：走服务端高德 IP 粗定位 */
@@ -210,11 +278,12 @@ function openAmapApp(lng, lat, name = "上门地址") {
 }
 
 /**
- * @param {{ force?: boolean }} opts force=true 时忽略缓存，强制重新定位
- * 优先浏览器定位；被拒绝/失败时自动改用 IP 粗定位（城市级）
+ * @param {{ force?: boolean, preferredCity?: string }} opts
+ * 优先浏览器精确定位 → 所选城市中心 → IP 粗定位
  */
 async function locateAddressByAmap(opts = {}) {
   const force = opts === true || opts.force === true;
+  const preferredCity = String(opts.preferredCity || "").trim();
   if (!force) {
     const cached = readLocateCache();
     if (cached) {
@@ -224,33 +293,55 @@ async function locateAddressByAmap(opts = {}) {
     clearLocateCache();
   }
 
-  try {
-    const pos = await getCurrentPosition(); // 浏览器返回 WGS84
-    const geo = await reverseGeocode(pos.lng, pos.lat, { coordType: "wgs84" });
-    const gcj = wgs84ToGcj02(pos.lng, pos.lat);
-    const result = {
-      lng: gcj.lng,
-      lat: gcj.lat,
-      wgsLng: pos.lng,
-      wgsLat: pos.lat,
-      address: geo.address,
-      city: geo.city || "",
-      accuracy: pos.accuracy,
-      source: geo.source,
-      fromCache: false,
-    };
-    writeLocateCache(result);
-    return result;
-  } catch (err) {
-    // 权限拒绝 / 超时等：IP 兜底，保证管家页仍能自动筛附近
+  const block = getBrowserGeoBlockInfo();
+  let geoErr = null;
+
+  if (!block.blocked) {
     try {
-      const ipLoc = await locateByIpFallback();
-      writeLocateCache(ipLoc);
-      return ipLoc;
-    } catch (_) {
-      throw err.code === 1
-        ? new Error("定位被拒绝，已尝试 IP 定位仍失败，请点「手动选点」或在浏览器允许位置权限")
-        : err;
+      const pos = await getCurrentPosition(); // 浏览器返回 WGS84
+      const geo = await reverseGeocode(pos.lng, pos.lat, { coordType: "wgs84" });
+      const gcj = wgs84ToGcj02(pos.lng, pos.lat);
+      const result = {
+        lng: gcj.lng,
+        lat: gcj.lat,
+        wgsLng: pos.lng,
+        wgsLat: pos.lat,
+        address: geo.address,
+        city: geo.city || "",
+        accuracy: pos.accuracy,
+        source: geo.source || "browser",
+        rough: false,
+        fromCache: false,
+      };
+      writeLocateCache(result);
+      return result;
+    } catch (err) {
+      geoErr = err;
     }
+  } else {
+    geoErr = new Error(block.message);
+    geoErr.geoBlock = block.code;
+  }
+
+  // 浏览器不可用：优先用页面已选城市（比出口 IP 准得多）
+  if (preferredCity && preferredCity !== "不限") {
+    try {
+      const cityLoc = await locateByCityName(preferredCity);
+      writeLocateCache(cityLoc);
+      return cityLoc;
+    } catch (_) {}
+  }
+
+  try {
+    const ipLoc = await locateByIpFallback();
+    writeLocateCache(ipLoc);
+    return ipLoc;
+  } catch (_) {
+    if (geoErr?.geoBlock === "insecure") throw geoErr;
+    throw geoErr?.code === 1
+      ? new Error(
+          "定位被拒绝，请允许浏览器位置权限，或改用下方省市区 / 手动选点"
+        )
+      : geoErr || new Error("定位失败，请手动选点");
   }
 }

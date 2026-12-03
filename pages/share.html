@@ -63,8 +63,8 @@
   <div class="toast" id="toast"></div>
 
   <script src="/js/amap-config.js" charset="utf-8"></script>
-  <script src="/js/amap.js?v=geo2" charset="utf-8"></script>
-  <script src="/js/common.js?v=nav2" charset="utf-8"></script>
+  <script src="/js/amap.js?v=geo3" charset="utf-8"></script>
+  <script src="/js/common.js?v=nav3" charset="utf-8"></script>
   <script src="/js/regions.js?v=5" charset="utf-8"></script>
   <script>
     const user = requireLogin();
@@ -111,11 +111,17 @@
       const picking =
         (region.province && region.province !== "不限") ||
         (region.city && region.city !== "不限");
+      const block =
+        typeof getBrowserGeoBlockInfo === "function" ? getBrowserGeoBlockInfo() : null;
       if (g) {
         const label = formatGeoLabel(g);
+        const roughTip = g.rough ? "·粗定位" : "";
         el.textContent = picking
-          ? `我的定位：${label}（下方已选地区，按省市区筛选）`
-          : `我的定位：${label}（下方为「不限」时按服务半径匹配）`;
+          ? `我的定位：${label}${roughTip}（下方已选地区，按省市区筛选）`
+          : `我的定位：${label}${roughTip}（下方为「不限」时按服务半径匹配）`;
+      } else if (block?.blocked && block.code === "insecure") {
+        el.textContent =
+          "精确定位不可用：请用本机 http://127.0.0.1:3000 打开，或直接选下方省市区";
       } else {
         el.textContent = "尚未定位：可自动定位，或直接选下方省市区";
       }
@@ -273,8 +279,14 @@
         btn.textContent = "定位中...";
       }
       try {
-        const loc = await locateAddressByAmap({ force });
-        const rough = Boolean(loc.rough || loc.source === "amap-ip");
+        const region = getRegion();
+        const preferredCity =
+          region.city && region.city !== "不限" ? region.city : "";
+        const loc = await locateAddressByAmap({
+          force,
+          preferredCity,
+        });
+        const rough = Boolean(loc.rough || loc.source === "amap-ip" || loc.source === "city-select");
         saveUserGeo({
           lng: loc.lng,
           lat: loc.lat,
@@ -283,23 +295,36 @@
           rough,
           source: loc.source || "",
         });
-        // IP 粗定位城市常不准：只记坐标，不强行改下方省市区；精确定位才同步
+        // 精确定位才强行改省市区；城市选择 / IP 粗定位不覆盖用户手选
         let synced = false;
         if (!rough) synced = syncRegionWithGeo({ silent: true });
         renderGeoBar();
         if (!silent) {
-          toast(
-            rough
-              ? `浏览器定位失败，仅网络粗定位到${loc.city || "附近"}（可能不准）。请点「手动选点」精选`
-              : synced
-                ? `定位成功，已同步到${loc.city || "当前城市"}`
-                : "定位成功，已按服务半径筛选"
-          );
+          if (loc.source === "city-select") {
+            toast(
+              `浏览器无法精确定位，已按你选择的「${loc.city || preferredCity}」定位。要更准请点「手动选点」`
+            );
+          } else if (loc.source === "amap-ip" || (rough && loc.source !== "city-select")) {
+            const block =
+              typeof getBrowserGeoBlockInfo === "function"
+                ? getBrowserGeoBlockInfo()
+                : null;
+            toast(
+              block?.code === "insecure"
+                ? block.message
+                : `浏览器定位失败，仅网络粗定位到${loc.city || "附近"}。请允许定位权限，或改用「手动选点」/下方省市区`
+            );
+          } else if (synced) {
+            toast(`定位成功，已同步到${loc.city || "当前城市"}`);
+          } else {
+            toast("定位成功，已按服务半径筛选");
+          }
         }
         loadPosts();
         return true;
       } catch (e) {
         if (!silent) toast(e.message || "定位失败，请手动选点");
+        renderGeoBar();
         return false;
       } finally {
         if (btn) {
@@ -307,6 +332,24 @@
           btn.textContent = "自动定位";
         }
       }
+    }
+
+    /** 用户手选城市时，把定位也落到该市中心，手动选点打开就不会飞到全国 */
+    async function syncGeoFromSelectedCity(region) {
+      const city = region?.city;
+      if (!city || city === "不限") return;
+      try {
+        const loc = await locateByCityName(city);
+        saveUserGeo({
+          lng: loc.lng,
+          lat: loc.lat,
+          address: loc.address,
+          city: loc.city || city,
+          rough: true,
+          source: "city-select",
+        });
+        renderGeoBar();
+      } catch (_) {}
     }
 
     document.getElementById("geo-locate").onclick = () =>
@@ -411,20 +454,28 @@
         }
         getRegion = bindRegionCascade(
           { province: "region-province", city: "region-city", district: "region-district" },
-          () => {
+          (region) => {
             renderGeoBar();
             loadPosts();
+            syncGeoFromSelectedCity(region);
           }
         );
-        // 已有定位时，下方默认跟到同一城市（仍可手动改成「不限」看半径）
-        syncRegionWithGeo({ silent: true });
+        // 已有「精确」定位时，下方默认跟到同一城市
+        const exist = readUserGeo();
+        if (exist && !exist.rough) syncRegionWithGeo({ silent: true });
       } catch (e) {
         console.error(e);
         toast(e.message || "地区选择初始化失败");
       }
       renderGeoBar();
-      // 进页自动定位：无本地定位时主动定位（GPS 失败自动改 IP 粗定位）
-      if (!readUserGeo()) {
+
+      const block =
+        typeof getBrowserGeoBlockInfo === "function" ? getBrowserGeoBlockInfo() : null;
+      // 局域网 IP 打开时不要一进页就瞎 IP 定位（会跳到机房/校园出口城市）
+      if (block?.blocked && block.code === "insecure") {
+        toast(block.message);
+        loadPosts();
+      } else if (!readUserGeo()) {
         const okLoc = await runAutoLocate({ force: false, silent: false });
         if (!okLoc) loadPosts();
       } else {
