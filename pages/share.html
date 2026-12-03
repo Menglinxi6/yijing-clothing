@@ -63,7 +63,7 @@
   <div class="toast" id="toast"></div>
 
   <script src="/js/amap-config.js" charset="utf-8"></script>
-  <script src="/js/amap.js" charset="utf-8"></script>
+  <script src="/js/amap.js?v=geo2" charset="utf-8"></script>
   <script src="/js/common.js?v=nav2" charset="utf-8"></script>
   <script src="/js/regions.js?v=5" charset="utf-8"></script>
   <script>
@@ -247,12 +247,14 @@
       }
     }
 
-    document.getElementById("geo-locate").onclick = async () => {
+    async function runAutoLocate({ force = false, silent = false } = {}) {
       const btn = document.getElementById("geo-locate");
-      btn.disabled = true;
-      btn.textContent = "定位中...";
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "定位中...";
+      }
       try {
-        const loc = await locateAddressByAmap({ force: true });
+        const loc = await locateAddressByAmap({ force });
         saveUserGeo({
           lng: loc.lng,
           lat: loc.lat,
@@ -261,15 +263,31 @@
         });
         const synced = syncRegionWithGeo({ silent: true });
         renderGeoBar();
-        toast(synced ? `定位成功，已同步到${loc.city || "当前城市"}` : "定位成功，已按服务半径筛选");
+        if (!silent) {
+          const rough = loc.rough || loc.source === "amap-ip";
+          toast(
+            rough
+              ? `已用网络定位到${loc.city || "当前城市"}（粗略），可再手动精选`
+              : synced
+                ? `定位成功，已同步到${loc.city || "当前城市"}`
+                : "定位成功，已按服务半径筛选"
+          );
+        }
         loadPosts();
+        return true;
       } catch (e) {
-        toast(e.message || "定位失败，请手动选点");
+        if (!silent) toast(e.message || "定位失败，请手动选点");
+        return false;
       } finally {
-        btn.disabled = false;
-        btn.textContent = "自动定位";
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = "自动定位";
+        }
       }
-    };
+    }
+
+    document.getElementById("geo-locate").onclick = () =>
+      runAutoLocate({ force: true, silent: false });
 
     document.getElementById("geo-pick").onclick = () => {
       openMapPicker({ mode: "butler", returnTo: "/pages/share.html" });
@@ -382,7 +400,13 @@
         toast(e.message || "地区选择初始化失败");
       }
       renderGeoBar();
-      loadPosts();
+      // 进页自动定位：无本地定位时主动定位（GPS 失败自动改 IP 粗定位）
+      if (!readUserGeo()) {
+        const okLoc = await runAutoLocate({ force: false, silent: false });
+        if (!okLoc) loadPosts();
+      } else {
+        loadPosts();
+      }
       refreshButlerUi().catch(() => {});
     }
 

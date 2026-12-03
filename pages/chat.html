@@ -28,6 +28,27 @@
       color: #c45c26;
       font-weight: 600;
     }
+    .msg-tab {
+      position: relative;
+    }
+    .msg-tab__badge {
+      position: absolute;
+      top: -6px;
+      right: -6px;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: #e04b3a;
+      color: #fff;
+      font-size: 0.68rem;
+      font-weight: 700;
+      line-height: 18px;
+      text-align: center;
+      box-shadow: 0 0 0 2px #fff;
+      display: none;
+    }
+    .msg-tab__badge.is-show { display: inline-block; }
     .ctx-menu {
       position: fixed;
       z-index: 9999;
@@ -69,8 +90,12 @@
     </header>
 
     <div class="msg-tabs" id="msg-tabs">
-      <button type="button" class="msg-tab is-active" data-tab="normal">私信</button>
-      <button type="button" class="msg-tab" data-tab="notify" id="tab-notify">互动</button>
+      <button type="button" class="msg-tab is-active" data-tab="normal" id="tab-normal">
+        私信<span class="msg-tab__badge" id="badge-normal"></span>
+      </button>
+      <button type="button" class="msg-tab" data-tab="notify" id="tab-notify">
+        互动<span class="msg-tab__badge" id="badge-notify"></span>
+      </button>
       <button type="button" class="msg-tab" data-tab="customers" id="tab-customers" hidden>客户信息</button>
     </div>
 
@@ -97,7 +122,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=react3"></script>
+  <script src="/js/common.js?v=nav3"></script>
   <script>
     const user = requireLogin();
     let menuConvId = null;
@@ -107,6 +132,47 @@
       tabParam === "customers" || tabParam === "notify" ? tabParam : "normal";
     let isButler = false;
     let isAdmin = false;
+    let unreadChat = 0;
+    let unreadNotify = 0;
+
+    function setTabBadge(id, count) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const n = Math.max(0, Number(count) || 0);
+      if (n > 0) {
+        el.textContent = n > 99 ? "99+" : String(n);
+        el.classList.add("is-show");
+      } else {
+        el.textContent = "";
+        el.classList.remove("is-show");
+      }
+    }
+
+    async function refreshTabBadges() {
+      try {
+        const data = await api("/api/conversations/unread-total");
+        unreadChat = Number(data?.chat || 0);
+        unreadNotify = Number(data?.notify || 0);
+        // 兼容旧接口只有 count
+        if (!data?.chat && !data?.notify && data?.count != null) {
+          unreadChat = Number(data.count) || 0;
+        }
+      } catch (_) {
+        try {
+          const n = await api("/api/notifications/unread-count");
+          unreadNotify = Number(n?.count || 0);
+        } catch (__) {}
+      }
+      setTabBadge("badge-normal", unreadChat);
+      setTabBadge("badge-notify", unreadNotify);
+      const tip = document.getElementById("unread-total");
+      if (tip && currentTab !== "customers") {
+        const parts = [];
+        if (unreadChat) parts.push(`私信 ${unreadChat}`);
+        if (unreadNotify) parts.push(`互动 ${unreadNotify}`);
+        tip.textContent = parts.length ? `未读 ${parts.join(" · ")}` : "暂无未读";
+      }
+    }
 
     function toast(msg) {
       const el = document.getElementById("toast");
@@ -134,9 +200,16 @@
           currentTab = "normal";
         }
         syncTabs();
+        await refreshTabBadges();
+        // 有未读互动且未指定 tab 时，优先落到「互动」，避免漏看
+        if (!tabParam && unreadNotify > 0 && unreadChat === 0) {
+          currentTab = "notify";
+          syncTabs();
+        }
         loadList();
       } catch (e) {
         toast(e.message);
+        refreshTabBadges();
         loadList();
       }
     }
@@ -160,7 +233,8 @@
       try {
         await api("/api/notifications/read", { method: "POST", body: {} });
         toast("已全部标为已读");
-        loadNotify();
+        await loadNotify();
+        await refreshTabBadges();
         refreshUnreadBadge();
       } catch (e) {
         toast(e.message || "操作失败");
@@ -270,8 +344,10 @@
       const convBox = document.getElementById("conversations");
       const convs = await api("/api/conversations");
       const totalUnread = convs.reduce((s, c) => s + Number(c.unread_count || 0), 0);
+      unreadChat = totalUnread;
+      setTabBadge("badge-normal", totalUnread);
       document.getElementById("unread-total").textContent = totalUnread
-        ? `未读 ${totalUnread}`
+        ? `未读私信 ${totalUnread}`
         : "暂无未读";
 
       convBox.innerHTML = convs.length
@@ -338,6 +414,8 @@
       const convBox = document.getElementById("conversations");
       const list = await api("/api/notifications");
       const unread = list.filter((n) => !Number(n.is_read)).length;
+      unreadNotify = unread;
+      setTabBadge("badge-notify", unread);
       document.getElementById("unread-total").textContent = unread
         ? `未读互动 ${unread}`
         : list.length
@@ -383,6 +461,7 @@
           try {
             if (nid) await api("/api/notifications/read", { method: "POST", body: { ids: [nid] } });
           } catch (_) {}
+          await refreshTabBadges();
           refreshUnreadBadge();
           if (pid) {
             location.href = `/pages/post-detail.html?id=${pid}&from=${encodeURIComponent("/pages/chat.html?tab=notify")}`;
@@ -401,6 +480,7 @@
         if (currentTab === "customers") await loadCustomers();
         else if (currentTab === "notify") await loadNotify();
         else await loadNormal();
+        await refreshTabBadges();
         refreshUnreadBadge();
       } catch (e) {
         convBox.innerHTML = `<div class="empty">${e.message}</div>`;

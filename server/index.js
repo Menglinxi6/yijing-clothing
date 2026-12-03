@@ -1635,6 +1635,81 @@ app.get("/api/geocode/reverse", async (req, res) => {
   }
 });
 
+/** IP 粗定位（浏览器拒绝 GPS 时的兜底，精度到城市级） */
+app.get("/api/geocode/ip", async (req, res) => {
+  try {
+    const clientKey = String(req.query.key || req.headers["x-amap-key"] || "").trim();
+    const amapKey =
+      clientKey ||
+      process.env.AMAP_KEY ||
+      process.env.AMAP_WEB_KEY ||
+      "";
+    if (!amapKey) return fail(res, "未配置高德 Key，无法 IP 定位");
+
+    const fwd = String(req.headers["x-forwarded-for"] || "")
+      .split(",")[0]
+      .trim();
+    const ip = String(req.query.ip || fwd || req.socket?.remoteAddress || "").replace(
+      /^::ffff:/,
+      ""
+    );
+    // 内网/本机 IP 不传，让高德按出口公网解析
+    const isPrivate =
+      !ip ||
+      ip === "::1" ||
+      ip.startsWith("127.") ||
+      ip.startsWith("10.") ||
+      ip.startsWith("192.168.") ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(ip);
+
+    let url = `https://restapi.amap.com/v3/ip?key=${encodeURIComponent(amapKey)}`;
+    if (!isPrivate) url += `&ip=${encodeURIComponent(ip)}`;
+
+    const amapRes = await fetch(url);
+    const data = await amapRes.json();
+    if (String(data.status) !== "1") {
+      return fail(res, data.info || "IP 定位失败");
+    }
+
+    let city = String(data.city || "").trim();
+    if (Array.isArray(data.city)) city = data.city.filter(Boolean)[0] || "";
+    const province = String(data.province || "").trim();
+    if (!city || city === "[]") city = province;
+    if (city && !/[市州盟]$/.test(city) && !city.endsWith("地区") && city !== "中华人民共和国") {
+      city = `${city.replace(/省$/, "")}市`;
+    }
+
+    let lng = null;
+    let lat = null;
+    const rect = String(data.rectangle || "");
+    // rectangle: "lng1,lat1;lng2,lat2"
+    const m = rect.match(
+      /([-\d.]+)\s*,\s*([-\d.]+)\s*;\s*([-\d.]+)\s*,\s*([-\d.]+)/
+    );
+    if (m) {
+      lng = Number(((Number(m[1]) + Number(m[3])) / 2).toFixed(6));
+      lat = Number(((Number(m[2]) + Number(m[4])) / 2).toFixed(6));
+    }
+
+    if (!city && (lng == null || lat == null)) {
+      return fail(res, "无法根据 IP 解析城市，请手动选点");
+    }
+
+    ok(res, {
+      city: city || "",
+      province: province || "",
+      address: [province, city].filter(Boolean).join("") || "IP粗定位",
+      lng,
+      lat,
+      rough: true,
+      source: "amap-ip",
+    });
+  } catch (e) {
+    console.error(e);
+    fail(res, "IP 定位失败");
+  }
+});
+
 // 地点搜索（代理高德，避免浏览器跨域；用于地图选点跨城搜索）
 app.get("/api/geocode/place", async (req, res) => {
   try {
