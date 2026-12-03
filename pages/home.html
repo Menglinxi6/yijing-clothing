@@ -48,7 +48,7 @@
 
   <script src="/js/amap-config.js"></script>
   <script src="/js/amap.js"></script>
-  <script src="/js/common.js?v=nav2"></script>
+  <script src="/js/common.js?v=nav3"></script>
   <script>
     const user = requireLogin();
     if (user) {
@@ -114,22 +114,35 @@
 
     function renderPost(p) {
       const isMine = Number(p.user_id) === Number(user.id);
+      const avatarUrl = p.avatar || p.merchant_image || "";
+      const avatarHtml = avatarUrl
+        ? `<img src="${avatarUrl}" alt="">`
+        : (p.nickname || "?").slice(0, 1);
+      const typeHint = p.post_type
+        ? escapeHtml(p.post_type)
+        : p.media_type === "video"
+          ? "穿搭视频"
+          : p.media_url
+            ? "穿搭图片"
+            : "动态";
       return `
-        <article class="post-card" data-id="${p.id}" data-url="${p.media_url}" data-content="${(p.content || "").replace(/"/g, "&quot;")}">
+        <article class="post-card" data-id="${p.id}" data-uid="${p.user_id}" data-url="${p.media_url || ""}" data-content="${(p.content || "").replace(/"/g, "&quot;")}">
           <div class="post-card__head">
-            <div class="avatar">${(p.nickname || "?").slice(0, 1)}</div>
+            <div class="avatar avatar-link" data-act="profile" data-uid="${p.user_id}" title="查看主页">${avatarHtml}</div>
             <div class="post-card__head-main">
               <div>
-                <strong>${p.nickname || "用户"}</strong>
-                <div class="muted">${formatTime(p.created_at)} · ${p.media_type === "video" ? "穿搭视频" : "穿搭图片"}</div>
+                <strong class="name-link" data-act="profile" data-uid="${p.user_id}" style="cursor:pointer">${p.nickname || "用户"}${
+                  Number(p.is_merchant) ? `<span class="post-type-badge">管家</span>` : ""
+                }</strong>
+                <div class="muted">${formatTime(p.created_at)} · ${typeHint}</div>
               </div>
               ${isMine ? "" : `
                 <div class="follow-actions">
-                  <button class="follow-btn ${Number(p.followed) ? "is-on" : ""}" data-act="follow" data-uid="${p.user_id}">
+                  <button type="button" class="follow-btn ${Number(p.followed) ? "is-on" : ""}" data-act="follow" data-uid="${p.user_id}">
                     ${Number(p.followed) ? "已关注" : "+ 关注"}
                   </button>
                   ${Number(p.followed) ? `
-                    <button class="follow-btn follow-btn--chat" data-act="chat" data-uid="${p.user_id}" data-name="${(p.nickname || "").replace(/"/g, "&quot;")}">
+                    <button type="button" class="follow-btn follow-btn--chat" data-act="chat" data-uid="${p.user_id}" data-name="${(p.nickname || "").replace(/"/g, "&quot;")}">
                       私聊
                     </button>
                   ` : ""}
@@ -150,7 +163,7 @@
               <button type="button" class="action-btn" data-act="share">分享</button>
               ${commentBlockHtml(p.id, p.comment_count)}
               ${!isMine && Number(p.followed) ? `
-                <button class="action-btn is-on" data-act="chat" data-uid="${p.user_id}" data-name="${(p.nickname || "").replace(/"/g, "&quot;")}">私聊</button>
+                <button type="button" class="action-btn is-on" data-act="chat" data-uid="${p.user_id}" data-name="${(p.nickname || "").replace(/"/g, "&quot;")}">私聊</button>
               ` : ""}
             </div>
           </div>
@@ -189,7 +202,13 @@
       const act = btn.dataset.act;
 
       try {
-        if (act === "like") {
+        if (act === "profile") {
+          const uid = Number(btn.dataset.uid || card.dataset.uid);
+          if (uid) {
+            location.href = `/pages/user-home.html?id=${uid}&from=${encodeURIComponent("/pages/home.html")}`;
+          }
+          return;
+        } else if (act === "like") {
           e.preventDefault();
           await togglePostLike(btn, id);
         } else if (act === "favorite") {

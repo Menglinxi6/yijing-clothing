@@ -559,14 +559,14 @@ function renderOneComment(c, { nested = false } = {}) {
   return `
     <div class="comment-item ${isAuthor ? "is-author" : ""} ${nested ? "is-reply" : ""}"
          data-cid="${c.id}" data-uid="${c.user_id}" data-name="${escapeHtml(c.nickname || "用户")}">
-      <div class="avatar comment-item__avatar">${
+      <div class="avatar comment-item__avatar avatar-link" data-act="profile" data-uid="${c.user_id}" title="查看主页" style="cursor:pointer">${
         c.avatar
           ? `<img src="${c.avatar}" alt="">`
           : escapeHtml((c.nickname || "?").slice(0, 1))
       }</div>
       <div class="comment-item__body">
         <div class="comment-item__head">
-          <strong>${escapeHtml(c.nickname || "用户")} ${role}</strong>
+          <strong class="name-link" data-act="profile" data-uid="${c.user_id}" style="cursor:pointer">${escapeHtml(c.nickname || "用户")} ${role}</strong>
           <span class="muted">${formatTime(c.created_at)}</span>
         </div>
         <p>${replyHint}${escapeHtml(c.content)}</p>

@@ -1965,6 +1965,7 @@ app.get("/api/posts", async (req, res) => {
         m.city AS merchant_city, m.address AS merchant_address,
         m.lng AS merchant_lng, m.lat AS merchant_lat,
         m.service_radius_km AS merchant_radius_km,
+        m.image_url AS merchant_image,
         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id=p.id AND pl.user_id=?) AS liked,
         EXISTS(SELECT 1 FROM post_favorites pf WHERE pf.post_id=p.id AND pf.user_id=?) AS favorited,
         EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=p.user_id) AS followed,
@@ -2568,12 +2569,16 @@ app.get("/api/posts/:id", async (req, res) => {
     const postId = Number(req.params.id);
     const [rows] = await pool.query(
       `SELECT p.*, u.nickname, u.avatar, u.is_merchant,
+        m.id AS merchant_id,
+        m.city AS merchant_city, m.address AS merchant_address,
+        m.image_url AS merchant_image,
         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id=p.id AND pl.user_id=?) AS liked,
         EXISTS(SELECT 1 FROM post_favorites pf WHERE pf.post_id=p.id AND pf.user_id=?) AS favorited,
         EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=p.user_id) AS followed,
         (SELECT COUNT(*) FROM post_comments pc WHERE pc.post_id=p.id) AS comment_count
        FROM posts p
        JOIN users u ON u.id=p.user_id
+       LEFT JOIN merchants m ON m.user_id=p.user_id AND m.status=1
        WHERE p.id=?
        LIMIT 1`,
       [userId, userId, userId, postId]

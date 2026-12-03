@@ -44,6 +44,38 @@
       width: 40px;
       height: 40px;
     }
+    .pd-author__main {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .pd-cta {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .pd-cta .btn {
+      padding: 7px 12px;
+      font-size: 0.78rem;
+      border-radius: 999px;
+      white-space: nowrap;
+      min-width: 88px;
+    }
+    .pd-cta .btn--ghost {
+      background: #fff;
+      border: 1px solid #f0d2b4;
+      color: #c45c26;
+    }
+    .pd-loc {
+      margin-top: 8px;
+      font-size: 0.84rem;
+      color: #6b6358;
+      line-height: 1.45;
+    }
     .pd-badge {
       display: inline-block;
       margin-left: 6px;
@@ -159,7 +191,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=nav2"></script>
+  <script src="/js/common.js?v=nav4"></script>
   <script>
     const me = requireLogin();
     const params = new URLSearchParams(location.search);
@@ -196,15 +228,63 @@
 
     document.getElementById("cancel-reply").onclick = clearReply;
 
+    async function openConsult(act) {
+      const p = post;
+      if (!p) return;
+      const mid = Number(p.merchant_id);
+      const uid = Number(p.user_id);
+      const name = p.nickname || "管家";
+      try {
+        if (Number.isFinite(mid) && mid > 0) {
+          const data = await api(`/api/merchants/${mid}/consult`, { method: "POST" });
+          location.href =
+            `/pages/chat-room.html?id=${data.conversation_id}` +
+            `&name=${encodeURIComponent(data.merchant_name || name)}` +
+            `&merchant=1` +
+            (act === "book" ? "&book=1" : "");
+        } else {
+          const conv = await api("/api/conversations", {
+            method: "POST",
+            body: { peer_id: uid },
+          });
+          location.href = `/pages/chat-room.html?id=${conv.id}&name=${encodeURIComponent(name)}${
+            act === "book" ? "&book=1" : ""
+          }`;
+        }
+      } catch (e) {
+        toast(e.message || "操作失败");
+      }
+    }
+
     function renderPost() {
       const p = post;
       const isMine = me && Number(p.user_id) === Number(me.id);
+      const isButler = Number(p.is_merchant) === 1;
+      const locCity = p.city || p.merchant_city || "";
+      const locAddr = p.address || p.merchant_address || "";
+      const locHtml =
+        locCity || locAddr
+          ? `<div class="pd-loc">📍 ${escapeHtml(locCity)}${
+              locAddr ? ` · ${escapeHtml(locAddr)}` : ""
+            }</div>`
+          : "";
+      const typeBadge = p.post_type
+        ? `<span class="post-type-badge">${escapeHtml(p.post_type)}</span>`
+        : "";
+      const cta =
+        !isMine && isButler
+          ? `<div class="pd-cta">
+              <button type="button" class="btn" id="pd-contact">立刻联系</button>
+              <button type="button" class="btn btn--ghost" id="pd-book">预约</button>
+            </div>`
+          : "";
       const manage = isMine
         ? `<div class="post-manage">
             <button type="button" class="post-manage__btn" id="pd-edit">编辑再发</button>
             <button type="button" class="post-manage__btn post-manage__btn--danger" id="pd-del">删除</button>
           </div>`
         : "";
+      const avatarUrl = p.avatar || p.merchant_image || "";
       document.getElementById("post-box").innerHTML = `
         ${
           p.media_url && p.media_type !== "text"
@@ -217,20 +297,50 @@
         }
         <div class="pd-body">
           <div class="pd-author">
-            <div class="avatar">${
-              p.avatar ? `<img src="${p.avatar}" alt="">` : (p.nickname || "?").slice(0, 1)
+            <div class="avatar avatar-link" data-act="profile" data-uid="${p.user_id}" title="查看主页" style="cursor:pointer">${
+              avatarUrl ? `<img src="${avatarUrl}" alt="">` : (p.nickname || "?").slice(0, 1)
             }</div>
-            <div>
-              <strong>${escapeHtml(p.nickname || "用户")}<span class="pd-badge">楼主</span></strong>
-              <div class="muted">${formatTime(p.created_at)}${
-                Number(p.is_merchant) ? " · 认证管家" : ""
-              }</div>
+            <div class="pd-author__main">
+              <div style="min-width:0">
+                <strong class="name-link" data-act="profile" data-uid="${p.user_id}" style="cursor:pointer">${escapeHtml(p.nickname || "用户")}<span class="pd-badge">楼主</span>${typeBadge}</strong>
+                <div class="muted">${formatTime(p.created_at)}${
+                  isButler ? " · 认证管家" : ""
+                }</div>
+              </div>
+              ${cta}
             </div>
           </div>
           <div class="pd-content">${escapeHtml(p.content || "分享了一套穿搭")}</div>
+          ${locHtml}
           ${manage}
         </div>
       `;
+      document.getElementById("post-box").querySelectorAll('[data-act="profile"]').forEach((el) => {
+        el.addEventListener("click", () => {
+          const uid = Number(el.dataset.uid || p.user_id);
+          if (!uid) return;
+          const back = encodeURIComponent(
+            location.pathname + location.search
+          );
+          location.href = `/pages/user-home.html?id=${uid}&from=${back}`;
+        });
+      });
+      const contactBtn = document.getElementById("pd-contact");
+      const bookBtn = document.getElementById("pd-book");
+      if (contactBtn) {
+        contactBtn.onclick = async () => {
+          contactBtn.disabled = true;
+          await openConsult("contact");
+          contactBtn.disabled = false;
+        };
+      }
+      if (bookBtn) {
+        bookBtn.onclick = async () => {
+          bookBtn.disabled = true;
+          await openConsult("book");
+          bookBtn.disabled = false;
+        };
+      }
       if (isMine) {
         document.getElementById("pd-edit").onclick = () => {
           const q = new URLSearchParams();
@@ -280,6 +390,15 @@
     }
 
     document.getElementById("comments").addEventListener("click", (e) => {
+      const profile = e.target.closest('[data-act="profile"]');
+      if (profile) {
+        const uid = Number(profile.dataset.uid || 0);
+        if (uid) {
+          const back = encodeURIComponent(location.pathname + location.search);
+          location.href = `/pages/user-home.html?id=${uid}&from=${back}`;
+        }
+        return;
+      }
       const btn = e.target.closest('[data-act="reply-comment"]');
       if (!btn) return;
       setReply(btn.dataset.cid, btn.dataset.uid, btn.dataset.name);
