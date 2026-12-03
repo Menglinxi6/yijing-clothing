@@ -234,10 +234,8 @@
   <header class="topbar" style="max-width:480px;margin:0 auto">
     <button class="icon-btn icon-btn--ghost" id="back-btn">←</button>
     <button type="button" class="chat-peer" id="peer-entry" title="查看主页">
-      <div class="avatar chat-peer__avatar" id="peer-avatar">?</div>
       <div class="chat-peer__meta">
         <h1 id="title">聊天</h1>
-        <div class="chat-peer__sub" id="peer-sub">点击头像看主页 · 朋友圈/管家分享</div>
       </div>
     </button>
     <span style="width:36px"></span>
@@ -322,19 +320,6 @@
         params.get("name") ||
         "聊天";
       document.getElementById("title").textContent = name;
-      const av = document.getElementById("peer-avatar");
-      const avatarUrl = peerUser?.avatar || convInfo?.merchant?.image_url || "";
-      if (avatarUrl) {
-        av.innerHTML = `<img src="${avatarUrl}" alt="">`;
-      } else {
-        av.textContent = String(name || "?").slice(0, 1);
-      }
-      const sub = document.getElementById("peer-sub");
-      if (Number(peerUser?.is_merchant) === 1 || convInfo?.is_butler_chat) {
-        sub.textContent = "认证管家 · 点头像看分享/粉丝/互动";
-      } else {
-        sub.textContent = "点头像看朋友圈与资料";
-      }
     }
 
     document.getElementById("peer-entry").onclick = () => {
