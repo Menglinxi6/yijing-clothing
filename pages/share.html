@@ -274,19 +274,23 @@
       }
       try {
         const loc = await locateAddressByAmap({ force });
+        const rough = Boolean(loc.rough || loc.source === "amap-ip");
         saveUserGeo({
           lng: loc.lng,
           lat: loc.lat,
           address: loc.address,
           city: loc.city,
+          rough,
+          source: loc.source || "",
         });
-        const synced = syncRegionWithGeo({ silent: true });
+        // IP 粗定位城市常不准：只记坐标，不强行改下方省市区；精确定位才同步
+        let synced = false;
+        if (!rough) synced = syncRegionWithGeo({ silent: true });
         renderGeoBar();
         if (!silent) {
-          const rough = loc.rough || loc.source === "amap-ip";
           toast(
             rough
-              ? `已用网络定位到${loc.city || "当前城市"}（粗略），可再手动精选`
+              ? `浏览器定位失败，仅网络粗定位到${loc.city || "附近"}（可能不准）。请点「手动选点」精选`
               : synced
                 ? `定位成功，已同步到${loc.city || "当前城市"}`
                 : "定位成功，已按服务半径筛选"

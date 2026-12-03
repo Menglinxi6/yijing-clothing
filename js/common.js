@@ -264,6 +264,8 @@ function saveUserGeo(data) {
     lat: Number(data.lat),
     address: String(data.address || "").trim(),
     city: extractCity(data.address, data.city),
+    rough: Boolean(data.rough),
+    source: String(data.source || ""),
     ts: Date.now(),
   };
   if (!Number.isFinite(payload.lng) || !Number.isFinite(payload.lat)) return null;
@@ -287,6 +289,8 @@ function readUserGeo(maxAgeMs = 24 * 60 * 60 * 1000) {
       lat: Number(data.lat),
       address: data.address || "",
       city: data.city || extractCity(data.address || ""),
+      rough: Boolean(data.rough),
+      source: data.source || "",
       ts: data.ts || Date.now(),
     };
   } catch (_) {

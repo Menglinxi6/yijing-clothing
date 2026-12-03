@@ -53,10 +53,11 @@
 
     <div class="picker-footer">
       <p class="picker-tip" id="picker-tip">
-        搜索后请点下面列表里的一项；底部会出现「已选地址」，核对无误再确认。不要用电脑自动定位。
+        打开后会尽量落到你当前位置；可拖动地图标记微调，或搜索后点列表结果再确认。
       </p>
-      <div class="picker-addr" id="addr">尚未选择：请先搜索并点击列表中的地点</div>
+      <div class="picker-addr" id="addr">正在定位到你附近...</div>
       <div class="picker-actions">
+        <button type="button" class="btn btn--ghost" id="locate-me">定位到我</button>
         <button type="button" class="btn btn--blue" id="confirm">确认使用该地址</button>
       </div>
     </div>
@@ -76,12 +77,12 @@
     if (mode === "butler") {
       document.getElementById("picker-title").textContent = "选择服务位置";
       document.getElementById("picker-tip").textContent =
-        "搜索「石家庄 勒泰」后，必须点列表里的结果；下方显示「已选：石家庄市 · …」再点确认。";
+        "会先落到你当前位置；可拖动标记微调，或搜索「城市 + 地点」点列表后再确认。";
       document.getElementById("keyword").placeholder =
-        "先搜：城市 + 地点，例如 石家庄 勒泰";
+        "搜：城市 + 地点，例如 石家庄 勒泰";
     }
 
-    // 默认中国大致中心，低缩放；不再一进来就跳到错误城市
+    // 先占位全国中心，初始化后立刻切到已定位/GPS 位置
     let current = {
       lng: 104.195397,
       lat: 35.86166,
@@ -125,7 +126,7 @@
     }
 
     async function saveAndBack() {
-      if (!current.address) return toast("请先搜索并点列表里的地点");
+      if (!current.address) return toast("请先定位、点地图，或搜索后点列表选择地点");
       const btn = document.getElementById("confirm");
       btn.disabled = true;
       btn.textContent = "确认中...";
@@ -133,7 +134,7 @@
       if (mode === "butler" && !city) {
         btn.disabled = false;
         btn.textContent = "确认使用该地址";
-        return toast("未能识别城市，请用「石家庄 勒泰」这种带城市的搜索后再点列表");
+        return toast("未能识别城市，请搜索「城市 + 地点」后再选，或拖动标记后重试");
       }
       current.city = city;
       showCurrentAddr();
@@ -280,6 +281,80 @@
       updateAddress(lng, lat);
     }
 
+    function applyLocation(loc, { zoom, toastMsg } = {}) {
+      if (!loc || !Number.isFinite(Number(loc.lng)) || !Number.isFinite(Number(loc.lat))) {
+        return false;
+      }
+      current.lng = Number(loc.lng);
+      current.lat = Number(loc.lat);
+      current.city =
+        typeof extractCity === "function"
+          ? extractCity(loc.address || "", loc.city || "")
+          : String(loc.city || "").trim();
+      current.address = String(loc.address || "").trim();
+      current.fromPoi = false;
+      const z = zoom || (loc.rough ? 12 : 16);
+      placeMarker(current.lat, current.lng, z);
+      if (current.address) showCurrentAddr();
+      else updateAddress(current.lng, current.lat);
+      if (current.city && !document.getElementById("keyword").value) {
+        document.getElementById("keyword").value = current.city;
+      }
+      if (toastMsg) toast(toastMsg);
+      return true;
+    }
+
+    async function locateMe({ silent = false } = {}) {
+      const btn = document.getElementById("locate-me");
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "定位中...";
+      }
+      try {
+        if (!silent) toast("正在定位到你附近...");
+        const loc = await locateAddressByAmap({ force: true });
+        applyLocation(loc, {
+          zoom: loc.rough ? 12 : 16,
+          toastMsg: loc.rough
+            ? `网络粗定位到${loc.city || "附近"}，请拖动或搜索精选`
+            : `已定位到${loc.city || "当前位置"}附近，可拖动微调`,
+        });
+        return true;
+      } catch (e) {
+        if (!silent) toast(e.message || "定位失败，请搜索地点");
+        document.getElementById("addr").textContent =
+          "尚未选择：可点「定位到我」，或搜索后点列表";
+        return false;
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = "定位到我";
+        }
+      }
+    }
+
+    async function bootstrapMapCenter() {
+      // 1) 管家页已有定位 → 直接落到该点（不再停在全国图）
+      const saved = typeof readUserGeo === "function" ? readUserGeo() : null;
+      if (saved) {
+        applyLocation(saved, {
+          zoom: saved.rough ? 12 : 16,
+          toastMsg: saved.city
+            ? `已落到${saved.city}附近，可拖动微调或搜索`
+            : "已落到你附近，可拖动微调或搜索",
+        });
+        // 粗定位再静默尝试一次更准的 GPS
+        if (saved.rough) locateMe({ silent: true });
+        return;
+      }
+      // 2) 没有缓存 → 立刻 GPS/网络定位
+      const ok = await locateMe({ silent: false });
+      if (!ok) {
+        map.setView([current.lat, current.lng], 5);
+        setTimeout(() => document.getElementById("keyword").focus(), 200);
+      }
+    }
+
     function initLeaflet() {
       map = L.map("map").setView([current.lat, current.lng], 5);
       const cfg = getAmapConfig();
@@ -296,9 +371,7 @@
       }
 
       map.on("click", (e) => setMarker(e.latlng.lat, e.latlng.lng));
-      // 不再自动 GPS 跳城市——电脑定位经常整城都错
-      toast("请先搜索你的城市和小区");
-      setTimeout(() => document.getElementById("keyword").focus(), 300);
+      bootstrapMapCenter();
     }
 
     async function loadAmapSdk() {
@@ -449,6 +522,7 @@
     });
 
     document.getElementById("confirm").onclick = saveAndBack;
+    document.getElementById("locate-me").onclick = () => locateMe({ silent: false });
     document.getElementById("back").onclick = () => {
       // 取消选点：按 return 回业务页，绝不 history.back 乱跳
       if (typeof leaveMapPicker === "function") {
