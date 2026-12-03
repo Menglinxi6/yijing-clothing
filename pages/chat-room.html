@@ -173,12 +173,73 @@
       color: #8a6a00;
     }
     .net-tip.is-show { display: block; }
+    .chat-peer {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 1;
+      min-width: 0;
+      cursor: pointer;
+      border: 0;
+      background: transparent;
+      padding: 0;
+      text-align: left;
+      font: inherit;
+      color: inherit;
+    }
+    .chat-peer__avatar {
+      width: 36px;
+      height: 36px;
+      font-size: 0.9rem;
+      flex-shrink: 0;
+    }
+    .chat-peer__meta {
+      min-width: 0;
+    }
+    .chat-peer__meta h1 {
+      margin: 0;
+      font-size: 1.05rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .chat-peer__sub {
+      font-size: 0.72rem;
+      color: #8a8378;
+      margin-top: 2px;
+    }
+    .bubble-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .bubble-row.is-me {
+      flex-direction: row-reverse;
+    }
+    .bubble-row .avatar {
+      width: 32px;
+      height: 32px;
+      font-size: 0.78rem;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+    .bubble-row .bubble {
+      margin-bottom: 0;
+      max-width: calc(100% - 48px);
+    }
   </style>
 </head>
 <body>
   <header class="topbar" style="max-width:480px;margin:0 auto">
     <button class="icon-btn icon-btn--ghost" id="back-btn">←</button>
-    <h1 id="title">聊天</h1>
+    <button type="button" class="chat-peer" id="peer-entry" title="查看主页">
+      <div class="avatar chat-peer__avatar" id="peer-avatar">?</div>
+      <div class="chat-peer__meta">
+        <h1 id="title">聊天</h1>
+        <div class="chat-peer__sub" id="peer-sub">点击头像看主页 · 朋友圈/管家分享</div>
+      </div>
+    </button>
     <span style="width:36px"></span>
   </header>
 
@@ -230,7 +291,7 @@
 
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=nav1"></script>
+  <script src="/js/common.js?v=nav3"></script>
   <script>
     const user = requireLogin();
     const params = new URLSearchParams(location.search);
@@ -241,6 +302,46 @@
     };
 
     let convInfo = null;
+    let peerUser = null;
+
+    function peerHomeUrl() {
+      const id = peerUser?.id || convInfo?.peer_id || convInfo?.peer?.id;
+      if (!id) return "";
+      const from = encodeURIComponent(
+        `/pages/chat-room.html?id=${convId}&name=${encodeURIComponent(
+          peerUser?.nickname || params.get("name") || "聊天"
+        )}`
+      );
+      return `/pages/user-home.html?id=${id}&from=${from}`;
+    }
+
+    function renderPeerHeader() {
+      const name =
+        (convInfo?.is_butler_chat && convInfo?.merchant?.name) ||
+        peerUser?.nickname ||
+        params.get("name") ||
+        "聊天";
+      document.getElementById("title").textContent = name;
+      const av = document.getElementById("peer-avatar");
+      const avatarUrl = peerUser?.avatar || convInfo?.merchant?.image_url || "";
+      if (avatarUrl) {
+        av.innerHTML = `<img src="${avatarUrl}" alt="">`;
+      } else {
+        av.textContent = String(name || "?").slice(0, 1);
+      }
+      const sub = document.getElementById("peer-sub");
+      if (Number(peerUser?.is_merchant) === 1 || convInfo?.is_butler_chat) {
+        sub.textContent = "认证管家 · 点头像看分享/粉丝/互动";
+      } else {
+        sub.textContent = "点头像看朋友圈与资料";
+      }
+    }
+
+    document.getElementById("peer-entry").onclick = () => {
+      const url = peerHomeUrl();
+      if (!url) return toast("暂时无法打开对方主页");
+      location.href = url;
+    };
     let panelOpen = false;
     let wardrobeCache = [];
     let wardrobeFilter = "all";
@@ -325,6 +426,7 @@
 
     async function loadConv() {
       convInfo = await api(`/api/conversations/${convId}`);
+      peerUser = convInfo.peer || null;
       const bar = document.getElementById("consult-bar");
       const isButler = Boolean(
         convInfo.is_butler_chat && convInfo.merchant && convInfo.merchant.id
@@ -339,11 +441,17 @@
       document.getElementById("input").placeholder = isButler
         ? "说说妆容、场合、要求，也可发图/视频/衣橱..."
         : "输入消息，也可发图、视频或衣橱单品...";
-      if (isButler && convInfo.merchant.name) {
-        document.getElementById("title").textContent = convInfo.merchant.name;
-      } else if (convInfo.peer?.nickname) {
-        document.getElementById("title").textContent = convInfo.peer.nickname;
-      }
+      renderPeerHeader();
+    }
+
+    function avatarHtml(person, clickablePeer) {
+      const name = person?.nickname || "?";
+      const img = person?.avatar
+        ? `<img src="${person.avatar}" alt="">`
+        : escapeHtml(String(name).slice(0, 1));
+      const cls = clickablePeer ? "avatar avatar-link" : "avatar";
+      const act = clickablePeer ? ` data-act="peer-home"` : "";
+      return `<div class="${cls}"${act}>${img}</div>`;
     }
 
     function renderBubble(m) {
@@ -369,12 +477,18 @@
       } else {
         body = escapeHtml(m.content);
       }
+      const who = mine
+        ? { nickname: user.nickname, avatar: user.avatar }
+        : peerUser || { nickname: params.get("name") || "?", avatar: "" };
       return `
-        <div class="bubble ${mine ? "is-me" : ""} ${hasMedia ? "has-media" : ""}">
-          ${body}
-          <div class="bubble__meta">
-            <span>${formatTime(m.created_at)}</span>
-            ${readText}
+        <div class="bubble-row ${mine ? "is-me" : ""}">
+          ${avatarHtml(who, !mine)}
+          <div class="bubble ${mine ? "is-me" : ""} ${hasMedia ? "has-media" : ""}">
+            ${body}
+            <div class="bubble__meta">
+              <span>${formatTime(m.created_at)}</span>
+              ${readText}
+            </div>
           </div>
         </div>`;
     }
@@ -632,6 +746,11 @@
     };
 
     document.getElementById("messages").addEventListener("click", (e) => {
+      if (e.target.closest('[data-act="peer-home"]')) {
+        const url = peerHomeUrl();
+        if (url) location.href = url;
+        return;
+      }
       const img = e.target.closest(".bubble-img");
       if (!img) return;
       window.open(img.src, "_blank");

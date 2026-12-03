@@ -153,15 +153,17 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=nav2"></script>
+  <script src="/js/common.js?v=nav3"></script>
   <script>
     const me = requireLogin();
     const uid = Number(new URLSearchParams(location.search).get("id"));
     let profile = null;
     let tab = "butler";
 
+    // 从聊天进主页时，返回仍回聊天室
+    const fromParam = new URLSearchParams(location.search).get("from") || "";
     document.getElementById("back-btn").onclick = () => {
-      goBack("/pages/share.html");
+      goBack(fromParam && fromParam.startsWith("/") ? fromParam : "/pages/share.html");
     };
 
     function toast(msg) {
@@ -197,9 +199,10 @@
             <p class="uh-sign">${escapeHtml(p.signature || "这个人很懒，还没有签名")}</p>
           </div>
         </div>
-        <div class="uh-stats">
+        <div class="uh-stats" style="grid-template-columns:repeat(4,1fr)">
           <div class="uh-stat"><strong>${p.fans_count || 0}</strong><span>粉丝</span></div>
-          <div class="uh-stat"><strong>${p.total_likes || 0}</strong><span>获赞</span></div>
+          <div class="uh-stat"><strong>${p.following_count || 0}</strong><span>关注</span></div>
+          <div class="uh-stat"><strong>${p.total_likes || p.likes_total || 0}</strong><span>获赞</span></div>
           <div class="uh-stat"><strong>${p.posts_count || 0}</strong><span>动态</span></div>
         </div>
         ${
@@ -284,9 +287,13 @@
               p.address ? ` · ${escapeHtml(p.address)}` : ""
             }</div>`
           : "";
+      const typeBadge =
+        tab === "butler" && p.post_type
+          ? `<span class="post-type-badge">${escapeHtml(p.post_type)}</span> `
+          : "";
       return `
         <article class="post-card" data-id="${p.id}">
-          <div class="post-card__caption">${escapeHtml(p.content || "分享了一套穿搭")}</div>
+          <div class="post-card__caption">${typeBadge}${escapeHtml(p.content || "分享了一套穿搭")}</div>
           ${postMediaHtml(p)}
           ${loc}
           <div class="post-card__body">
