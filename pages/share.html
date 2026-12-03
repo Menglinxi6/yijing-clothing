@@ -86,6 +86,24 @@
       history.replaceState({}, "", "/pages/share.html");
     }
 
+    /** 定位展示文案：去掉「石家庄市 · 河北省石家庄市」这类重复 */
+    function formatGeoLabel(g) {
+      if (!g) return "";
+      const city = String(g.city || "").trim();
+      const addr = String(g.address || "").trim();
+      if (!addr) return city || "已定位";
+      if (!city) return addr;
+      // address 已含城市名时只显示更细的地址，或只留城市
+      if (addr === city || addr.includes(city)) {
+        const rest = addr.replace(city, "").replace(/^[·\s省市区县]+/, "").trim();
+        // IP 粗定位常只有「河北省石家庄市」→ 只显示城市
+        if (!rest || /^(省|市|区|县)/.test(rest) || rest.length <= 2) return city;
+        return `${city} · ${rest}`;
+      }
+      if (city.includes(addr) || addr.includes(city.replace(/市$/, ""))) return city;
+      return `${city} · ${addr}`;
+    }
+
     function renderGeoBar() {
       const g = readUserGeo();
       const el = document.getElementById("geo-text");
@@ -94,9 +112,10 @@
         (region.province && region.province !== "不限") ||
         (region.city && region.city !== "不限");
       if (g) {
+        const label = formatGeoLabel(g);
         el.textContent = picking
-          ? `我的定位：${g.city || ""}${g.address ? " · " + g.address : ""}（下方已选地区，按省市区筛选）`
-          : `我的定位：${g.city || ""}${g.address ? " · " + g.address : ""}（下方为「不限」时按服务半径匹配）`;
+          ? `我的定位：${label}（下方已选地区，按省市区筛选）`
+          : `我的定位：${label}（下方为「不限」时按服务半径匹配）`;
       } else {
         el.textContent = "尚未定位：可自动定位，或直接选下方省市区";
       }

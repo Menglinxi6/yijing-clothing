@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 我的收藏</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <div class="app-shell" style="padding-bottom:24px">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" id="back-btn">←</button>
+      <h1>我的收藏</h1>
+      <span style="width:36px"></span>
+    </header>
+    <div class="post-list" id="list" style="padding:12px 16px"><div class="empty">加载中...</div></div>
+  </div>
+  <div class="toast" id="toast"></div>
+  <script src="/js/common.js?v=nav3"></script>
+  <script>
+    requireLogin();
+    document.getElementById("back-btn").onclick = () => goBack("/pages/mine.html");
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1600);
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderPost(p) {
+      return `
+        <article class="post-card" data-id="${p.id}">
+          <div class="post-card__head" data-uid="${p.user_id || ""}" style="cursor:pointer">
+            <div class="avatar">${
+              p.avatar
+                ? `<img src="${p.avatar}" alt="">`
+                : escapeHtml((p.nickname || "?").slice(0, 1))
+            }</div>
+            <div>
+              <strong>${escapeHtml(p.nickname || "用户")}</strong>
+              <div class="muted">${formatTime(p.created_at)}</div>
+            </div>
+          </div>
+          <div class="post-card__caption">${escapeHtml(p.content || "分享了一套穿搭")}</div>
+          ${postMediaHtml(p)}
+          <div class="post-card__body">
+            <div class="post-card__actions">
+              <button type="button" class="action-btn ${Number(p.liked) ? "is-on" : ""}" data-act="like" data-count="${Number(p.like_count) || 0}">
+                <span class="action-ico">${Number(p.liked) ? "❤️" : "🤍"}</span> ${Number(p.like_count) || 0}
+              </button>
+              <button type="button" class="action-btn ${Number(p.favorited) ? "is-on" : ""}" data-act="favorite" data-count="${Number(p.favorite_count) || 0}">
+                <span class="action-ico star">${Number(p.favorited) ? "⭐" : "☆"}</span> ${Number(p.favorite_count) || 0}
+              </button>
+              ${commentBlockHtml(p.id, p.comment_count)}
+            </div>
+          </div>
+        </article>`;
+    }
+
+    async function loadList() {
+      const list = document.getElementById("list");
+      list.innerHTML = `<div class="empty">加载中...</div>`;
+      try {
+        const posts = await api("/api/posts/favorited");
+        if (!posts.length) {
+          list.innerHTML = `<div class="empty">还没有收藏内容<br/>去首页点个 ⭐ 吧</div>`;
+          return;
+        }
+        list.innerHTML = posts.map(renderPost).join("");
+      } catch (e) {
+        list.innerHTML = `<div class="empty">${e.message}</div>`;
+      }
+    }
+
+    document.getElementById("list").addEventListener("click", async (e) => {
+      const head = e.target.closest(".post-card__head[data-uid]");
+      if (head && head.dataset.uid) {
+        location.href = `/pages/user-home.html?id=${head.dataset.uid}`;
+        return;
+      }
+      try {
+        if (await handlePostCommentAction(e, { reload: loadList })) return;
+      } catch (err) {
+        return toast(err.message);
+      }
+      const btn = e.target.closest("[data-act]");
+      if (!btn) return;
+      const card = btn.closest(".post-card");
+      if (!card) return;
+      const id = card.dataset.id;
+      try {
+        if (btn.dataset.act === "like") await togglePostLike(btn, id);
+        else if (btn.dataset.act === "favorite") {
+          await togglePostFavorite(btn, id);
+          if (!btn.classList.contains("is-on")) {
+            card.remove();
+            if (!document.querySelector("#list .post-card")) {
+              document.getElementById("list").innerHTML =
+                `<div class="empty">还没有收藏内容<br/>去首页点个 ⭐ 吧</div>`;
+            }
+          }
+        }
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    loadList();
+  </script>
+</body>
+</html>

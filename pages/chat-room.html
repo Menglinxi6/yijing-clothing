@@ -45,7 +45,7 @@
     }
     .chat-panel {
       display: none;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(3, 1fr);
       gap: 12px;
       padding: 8px 16px 16px;
       background: #f7f4ef;
@@ -79,9 +79,40 @@
       border-radius: 10px;
       display: block;
       margin-top: 4px;
+      background: #111;
     }
     .bubble-img { cursor: zoom-in; object-fit: cover; }
+    .bubble-video { width: 100%; object-fit: contain; }
     .bubble.has-media { max-width: 70%; padding: 8px; }
+    .media-viewer {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(0,0,0,0.92);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .media-viewer.is-open { display: flex; }
+    .media-viewer video {
+      max-width: 100%;
+      max-height: 90vh;
+      background: #000;
+    }
+    .media-viewer__close {
+      position: absolute;
+      top: 12px;
+      right: 14px;
+      border: 0;
+      background: rgba(255,255,255,0.18);
+      color: #fff;
+      width: 40px;
+      height: 40px;
+      border-radius: 999px;
+      font-size: 1.2rem;
+      cursor: pointer;
+    }
     .bubble-tag {
       display: inline-block;
       font-size: 0.72rem;
@@ -242,9 +273,9 @@
   </header>
 
   <div class="chat-room">
-    <div class="net-tip" id="net-tip">当前无网络：文字将排队，图片/视频请联网后再发</div>
+    <div class="net-tip" id="net-tip">当前无网络：文字将排队，图片请联网后再发</div>
     <div class="consult-bar" id="consult-bar" hidden>
-      <div class="consult-bar__text">先沟通需求与价格，谈妥后再下单付款；可发图/视频/衣橱单品</div>
+      <div class="consult-bar__text">先沟通需求与价格，谈妥后再下单付款；可发图/衣橱单品</div>
       <button type="button" class="consult-bar__btn" id="order-btn">谈妥了，去下单</button>
     </div>
     <div class="chat-messages" id="messages"></div>
@@ -262,9 +293,6 @@
         <button type="button" class="chat-panel__item" data-panel="album">
           <span class="chat-panel__ico">🖼</span>图片
         </button>
-        <button type="button" class="chat-panel__item" data-panel="video">
-          <span class="chat-panel__ico">🎬</span>视频
-        </button>
         <button type="button" class="chat-panel__item" data-panel="wardrobe">
           <span class="chat-panel__ico">👗</span>衣橱
         </button>
@@ -274,7 +302,6 @@
 
   <input type="file" id="file-camera" accept="image/*" capture="environment" hidden />
   <input type="file" id="file-album" accept="image/*" hidden />
-  <input type="file" id="file-video" accept="video/*" hidden />
 
   <div class="wardrobe-sheet" id="wardrobe-sheet">
     <div class="wardrobe-sheet__box">
@@ -285,6 +312,11 @@
       <div class="wardrobe-filters" id="wardrobe-filters"></div>
       <div class="wardrobe-grid" id="wardrobe-grid"><div class="empty">加载中...</div></div>
     </div>
+  </div>
+
+  <div class="media-viewer" id="media-viewer">
+    <button type="button" class="media-viewer__close" id="media-viewer-close" aria-label="关闭">✕</button>
+    <video id="media-viewer-video" controls playsinline></video>
   </div>
 
   <div class="toast" id="toast"></div>
@@ -301,6 +333,8 @@
 
     let convInfo = null;
     let peerUser = null;
+    let lastMsgSig = "";
+    let mediaViewerOpen = false;
 
     function peerHomeUrl() {
       const id = peerUser?.id || convInfo?.peer_id || convInfo?.peer?.id;
@@ -424,8 +458,8 @@
         bar.setAttribute("hidden", "");
       }
       document.getElementById("input").placeholder = isButler
-        ? "说说妆容、场合、要求，也可发图/视频/衣橱..."
-        : "输入消息，也可发图、视频或衣橱单品...";
+        ? "说说妆容、场合、要求，也可发图/衣橱..."
+        : "输入消息，也可发图或衣橱单品...";
       renderPeerHeader();
     }
 
@@ -450,8 +484,9 @@
       const hasMedia = Boolean(m.media_url);
       let body = "";
       if (type === "video" && m.media_url) {
+        // 历史视频消息仍可看，但已不再支持新发视频
         body = `${m.content && !/^\[视频\]$/.test(m.content) ? `<div>${escapeHtml(m.content)}</div>` : ""}
-          <video class="bubble-video" src="${m.media_url}" controls playsinline preload="metadata"></video>`;
+          <video class="bubble-video" src="${escapeHtml(m.media_url)}" controls playsinline preload="metadata"></video>`;
       } else if ((type === "image" || type === "clothes" || hasMedia) && m.media_url) {
         const tag = type === "clothes" ? `<span class="bubble-tag">来自衣橱</span>` : "";
         body = `${tag}${
@@ -478,12 +513,63 @@
         </div>`;
     }
 
-    async function loadMessages() {
+    function messagesSignature(list) {
+      return (list || [])
+        .map(
+          (m) =>
+            `${m.id}:${Number(m.is_read)}:${m.msg_type || ""}:${m.media_url || ""}:${m.content || ""}`
+        )
+        .join("|");
+    }
+
+    function hasPlayingVideo() {
+      return [...document.querySelectorAll("video.bubble-video")].some(
+        (v) => !v.paused && !v.ended
+      );
+    }
+
+    function openVideoViewer(src) {
+      if (!src) return;
+      const viewer = document.getElementById("media-viewer");
+      const video = document.getElementById("media-viewer-video");
+      video.src = src;
+      viewer.classList.add("is-open");
+      mediaViewerOpen = true;
+      video.play().catch(() => {});
+    }
+
+    function closeVideoViewer() {
+      const viewer = document.getElementById("media-viewer");
+      const video = document.getElementById("media-viewer-video");
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+      viewer.classList.remove("is-open");
+      mediaViewerOpen = false;
+    }
+
+    async function loadMessages({ force = false } = {}) {
       const list = await api(`/api/conversations/${convId}/messages`);
+      const sig = messagesSignature(list);
+      if (!force && sig === lastMsgSig) return list;
+
+      // 轮询时若视频正在播 / 全屏预览开着：没有新消息就别整页重绘，否则会掐断播放
+      if (!force && (hasPlayingVideo() || mediaViewerOpen)) {
+        const prevIds = lastMsgSig
+          ? lastMsgSig.split("|").map((s) => s.split(":")[0]).join(",")
+          : "";
+        const nextIds = list.map((m) => String(m.id)).join(",");
+        if (prevIds && prevIds === nextIds) return list;
+      }
+
       const box = document.getElementById("messages");
+      const nearBottom =
+        box.scrollHeight - box.scrollTop - box.clientHeight < 100;
+      lastMsgSig = sig;
       box.innerHTML =
         list.map(renderBubble).join("") || `<div class="empty">打个招呼吧</div>`;
-      box.scrollTop = box.scrollHeight;
+      if (force || nearBottom) box.scrollTop = box.scrollHeight;
+      return list;
     }
 
     async function sendText(content) {
@@ -507,26 +593,19 @@
       }
       await sendText(content);
       input.value = "";
-      await loadMessages();
+      await loadMessages({ force: true });
     }
 
     async function sendMediaFile(file, kind) {
       if (!file) return;
       if (!isOnline()) {
-        return toast("当前无网络，请联网后再发送图片/视频");
+        return toast("当前无网络，请联网后再发送图片");
       }
-      let uploadFile = file;
-      if (kind === "image") {
-        uploadFile = await compressImage(file);
-      } else if (kind === "video") {
-        if (!String(file.type || "").startsWith("video/")) {
-          return toast("请选择视频文件");
-        }
-        // 简单限制：过大提示（仍可发，但提醒）
-        if (file.size > 40 * 1024 * 1024) {
-          toast("视频较大，上传可能较慢…");
-        }
+      if (kind !== "image") return toast("仅支持发送图片");
+      if (!String(file.type || "").startsWith("image/")) {
+        return toast("请选择图片文件");
       }
+      const uploadFile = await compressImage(file);
       const fd = new FormData();
       fd.append("media", uploadFile);
       const caption = document.getElementById("input").value.trim();
@@ -539,7 +618,7 @@
         });
         document.getElementById("input").value = "";
         setPanel(false);
-        await loadMessages();
+        await loadMessages({ force: true });
       } catch (e) {
         toast(e.message || "发送失败");
       }
@@ -563,7 +642,7 @@
         });
         closeWardrobe();
         setPanel(false);
-        await loadMessages();
+        await loadMessages({ force: true });
       } catch (e) {
         toast(e.message || "发送失败");
       }
@@ -588,7 +667,7 @@
       writePending(left);
       if (pending.length !== left.length) {
         toast("已补发离线文字消息");
-        await loadMessages();
+        await loadMessages({ force: true });
       }
     }
 
@@ -606,7 +685,6 @@
       const act = btn.dataset.panel;
       if (act === "camera") document.getElementById("file-camera").click();
       else if (act === "album") document.getElementById("file-album").click();
-      else if (act === "video") document.getElementById("file-video").click();
       else if (act === "wardrobe") openWardrobe();
     });
 
@@ -619,11 +697,6 @@
       const f = e.target.files?.[0];
       e.target.value = "";
       sendMediaFile(f, "image");
-    };
-    document.getElementById("file-video").onchange = (e) => {
-      const f = e.target.files?.[0];
-      e.target.value = "";
-      sendMediaFile(f, "video");
     };
 
     async function openWardrobe() {
@@ -741,6 +814,11 @@
       window.open(img.src, "_blank");
     });
 
+    document.getElementById("media-viewer-close").onclick = closeVideoViewer;
+    document.getElementById("media-viewer").addEventListener("click", (e) => {
+      if (e.target.id === "media-viewer") closeVideoViewer();
+    });
+
     window.addEventListener("online", () => {
       updateNetTip();
       flushPending();
@@ -749,12 +827,12 @@
     updateNetTip();
 
     loadConv()
-      .then(loadMessages)
+      .then(() => loadMessages({ force: true }))
       .then(flushPending)
       .then(() => typeof refreshUnreadBadge === "function" && refreshUnreadBadge())
       .catch((e) => toast(e.message));
     setInterval(() => {
-      if (!isOnline()) return;
+      if (!isOnline() || mediaViewerOpen) return;
       loadMessages().then(
         () => typeof refreshUnreadBadge === "function" && refreshUnreadBadge()
       );

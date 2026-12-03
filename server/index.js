@@ -1403,19 +1403,48 @@ app.get("/api/posts/liked", async (req, res) => {
     const user = await getUser(req);
     if (!user) return fail(res, "请先登录", 401);
     const [rows] = await pool.query(
-      `SELECT p.*, u.nickname,
+      `SELECT p.*, u.nickname, u.avatar, u.is_merchant,
+        m.id AS merchant_id,
         1 AS liked,
-        EXISTS(SELECT 1 FROM post_favorites pf WHERE pf.post_id=p.id AND pf.user_id=?) AS favorited
+        EXISTS(SELECT 1 FROM post_favorites pf WHERE pf.post_id=p.id AND pf.user_id=?) AS favorited,
+        (SELECT COUNT(*) FROM post_comments pc WHERE pc.post_id=p.id) AS comment_count
        FROM post_likes pl
        JOIN posts p ON p.id=pl.post_id
        JOIN users u ON u.id=p.user_id
+       LEFT JOIN merchants m ON m.user_id=p.user_id AND m.status=1
        WHERE pl.user_id=?
-       ORDER BY pl.id DESC`,
+       ORDER BY pl.id DESC
+       LIMIT 100`,
       [user.id, user.id]
     );
     ok(res, rows);
   } catch (e) {
     fail(res, "获取喜欢失败");
+  }
+});
+
+app.get("/api/posts/favorited", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const [rows] = await pool.query(
+      `SELECT p.*, u.nickname, u.avatar, u.is_merchant,
+        m.id AS merchant_id,
+        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id=p.id AND pl.user_id=?) AS liked,
+        1 AS favorited,
+        (SELECT COUNT(*) FROM post_comments pc WHERE pc.post_id=p.id) AS comment_count
+       FROM post_favorites pf
+       JOIN posts p ON p.id=pf.post_id
+       JOIN users u ON u.id=p.user_id
+       LEFT JOIN merchants m ON m.user_id=p.user_id AND m.status=1
+       WHERE pf.user_id=?
+       ORDER BY pf.id DESC
+       LIMIT 100`,
+      [user.id, user.id]
+    );
+    ok(res, rows);
+  } catch (e) {
+    fail(res, "获取收藏失败");
   }
 });
 
@@ -2141,7 +2170,7 @@ app.get("/api/users/:id/profile", async (req, res) => {
   }
 });
 
-/** 某用户发布的内容：scope=butler|share|all */
+/** 某用户内容：scope=butler|share|liked|favorited|all */
 app.get("/api/users/:id/posts", async (req, res) => {
   try {
     const me = await getUser(req);
@@ -2149,6 +2178,42 @@ app.get("/api/users/:id/posts", async (req, res) => {
     const uid = Number(req.params.id);
     if (!uid) return fail(res, "用户无效");
     const scope = String(req.query.scope || "all");
+
+    const selectCols = `p.*, u.nickname, u.avatar, u.is_merchant,
+        m.id AS merchant_id,
+        EXISTS(SELECT 1 FROM post_likes pl2 WHERE pl2.post_id=p.id AND pl2.user_id=?) AS liked,
+        EXISTS(SELECT 1 FROM post_favorites pf2 WHERE pf2.post_id=p.id AND pf2.user_id=?) AS favorited,
+        (SELECT COUNT(*) FROM post_comments pc WHERE pc.post_id=p.id) AS comment_count`;
+
+    if (scope === "liked") {
+      const [rows] = await pool.query(
+        `SELECT ${selectCols}
+         FROM post_likes pl
+         JOIN posts p ON p.id=pl.post_id
+         JOIN users u ON u.id=p.user_id
+         LEFT JOIN merchants m ON m.user_id=p.user_id AND m.status=1
+         WHERE pl.user_id=?
+         ORDER BY pl.id DESC
+         LIMIT 100`,
+        [me.id, me.id, uid]
+      );
+      return ok(res, rows);
+    }
+
+    if (scope === "favorited") {
+      const [rows] = await pool.query(
+        `SELECT ${selectCols}
+         FROM post_favorites pf
+         JOIN posts p ON p.id=pf.post_id
+         JOIN users u ON u.id=p.user_id
+         LEFT JOIN merchants m ON m.user_id=p.user_id AND m.status=1
+         WHERE pf.user_id=?
+         ORDER BY pf.id DESC
+         LIMIT 100`,
+        [me.id, me.id, uid]
+      );
+      return ok(res, rows);
+    }
 
     let where = "p.user_id=?";
     const params = [me.id, me.id, uid];
@@ -2159,11 +2224,7 @@ app.get("/api/users/:id/posts", async (req, res) => {
     }
 
     const [rows] = await pool.query(
-      `SELECT p.*, u.nickname, u.avatar, u.is_merchant,
-        m.id AS merchant_id,
-        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id=p.id AND pl.user_id=?) AS liked,
-        EXISTS(SELECT 1 FROM post_favorites pf WHERE pf.post_id=p.id AND pf.user_id=?) AS favorited,
-        (SELECT COUNT(*) FROM post_comments pc WHERE pc.post_id=p.id) AS comment_count
+      `SELECT ${selectCols}
        FROM posts p
        JOIN users u ON u.id=p.user_id
        LEFT JOIN merchants m ON m.user_id=p.user_id AND m.status=1
@@ -2242,44 +2303,7 @@ app.get("/api/users/:id/profile", async (req, res) => {
   }
 });
 
-/** 某用户的动态：scope=butler|share|all */
-app.get("/api/users/:id/posts", async (req, res) => {
-  try {
-    const me = await getUser(req);
-    if (!me) return fail(res, "请先登录", 401);
-    const targetId = Number(req.params.id);
-    if (!targetId) return fail(res, "用户不存在");
-    const scope = String(req.query.scope || "all");
-
-    let where = "p.user_id=?";
-    const params = [me.id, me.id, targetId];
-    if (scope === "butler") {
-      where += " AND (IFNULL(p.city,'')<>'' OR IFNULL(p.address,'')<>'')";
-    } else if (scope === "share") {
-      where += " AND IFNULL(p.city,'')='' AND IFNULL(p.address,'')=''";
-    }
-
-    const [rows] = await pool.query(
-      `SELECT p.*, u.nickname, u.avatar, u.is_merchant,
-        m.id AS merchant_id,
-        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id=p.id AND pl.user_id=?) AS liked,
-        EXISTS(SELECT 1 FROM post_favorites pf WHERE pf.post_id=p.id AND pf.user_id=?) AS favorited,
-        (SELECT COUNT(*) FROM post_comments pc WHERE pc.post_id=p.id) AS comment_count
-       FROM posts p
-       JOIN users u ON u.id=p.user_id
-       LEFT JOIN merchants m ON m.user_id=p.user_id AND m.status=1
-       WHERE ${where}
-       ORDER BY p.created_at DESC
-       LIMIT 100`,
-      params
-    );
-    ok(res, rows);
-  } catch (e) {
-    console.error(e);
-    fail(res, "获取动态失败");
-  }
-});
-
+/* 同上 users/:id/posts（含 liked/favorited）已在上方注册，此处不再重复 */
 app.post("/api/butler", async (req, res) => {
   try {
     const user = await getUser(req);

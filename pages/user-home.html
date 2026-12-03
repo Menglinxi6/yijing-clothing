@@ -108,11 +108,12 @@
       flex: 1;
       border: 0;
       background: transparent;
-      padding: 12px;
-      font-size: 0.92rem;
+      padding: 12px 4px;
+      font-size: 0.82rem;
       color: #7a7368;
       cursor: pointer;
       position: relative;
+      white-space: nowrap;
     }
     .uh-tab.is-on {
       color: #c45c26;
@@ -121,8 +122,8 @@
     .uh-tab.is-on::after {
       content: "";
       position: absolute;
-      left: 28%;
-      right: 28%;
+      left: 18%;
+      right: 18%;
       bottom: 0;
       height: 3px;
       border-radius: 3px 3px 0 0;
@@ -148,6 +149,8 @@
     <div class="uh-tabs" id="tabs">
       <button type="button" class="uh-tab is-on" data-tab="butler">管家分享</button>
       <button type="button" class="uh-tab" data-tab="share">朋友圈</button>
+      <button type="button" class="uh-tab" data-tab="liked">喜欢</button>
+      <button type="button" class="uh-tab" data-tab="favorited">收藏</button>
     </div>
     <div class="uh-list post-list" id="list"><div class="empty">加载中...</div></div>
   </div>
@@ -271,6 +274,12 @@
         };
       }
 
+      // 本人主页：喜欢/收藏写成「我的…」
+      document.querySelectorAll(".uh-tab").forEach((el) => {
+        if (el.dataset.tab === "liked") el.textContent = p.is_self ? "我的喜欢" : "喜欢";
+        if (el.dataset.tab === "favorited") el.textContent = p.is_self ? "我的收藏" : "收藏";
+      });
+
       // 非管家默认看朋友圈
       if (!isButler) {
         tab = "share";
@@ -280,7 +289,16 @@
       }
     }
 
+    function emptyText() {
+      if (tab === "butler") return "暂无管家分享";
+      if (tab === "share") return "暂无朋友圈动态";
+      if (tab === "liked") return profile?.is_self ? "还没有喜欢的内容" : "暂无喜欢的内容";
+      if (tab === "favorited") return profile?.is_self ? "还没有收藏的内容" : "暂无收藏的内容";
+      return "暂无内容";
+    }
+
     function renderPost(p) {
+      const showAuthor = tab === "liked" || tab === "favorited";
       const loc =
         p.city || p.address
           ? `<div class="post-loc">${p.city ? `📍 ${escapeHtml(p.city)}` : "📍"}${
@@ -291,8 +309,22 @@
         tab === "butler" && p.post_type
           ? `<span class="post-type-badge">${escapeHtml(p.post_type)}</span> `
           : "";
+      const head = showAuthor
+        ? `<div class="post-card__head avatar-link" data-uid="${p.user_id || ""}">
+            <div class="avatar">${
+              p.avatar
+                ? `<img src="${p.avatar}" alt="">`
+                : escapeHtml((p.nickname || "?").slice(0, 1))
+            }</div>
+            <div>
+              <strong>${escapeHtml(p.nickname || "用户")}</strong>
+              <div class="muted">${formatTime(p.created_at)}</div>
+            </div>
+          </div>`
+        : "";
       return `
         <article class="post-card" data-id="${p.id}">
+          ${head}
           <div class="post-card__caption">${typeBadge}${escapeHtml(p.content || "分享了一套穿搭")}</div>
           ${postMediaHtml(p)}
           ${loc}
@@ -316,9 +348,7 @@
       try {
         const rows = await api(`/api/users/${uid}/posts?scope=${encodeURIComponent(tab)}`);
         if (!rows.length) {
-          box.innerHTML = `<div class="empty">${
-            tab === "butler" ? "暂无管家分享" : "暂无朋友圈动态"
-          }</div>`;
+          box.innerHTML = `<div class="empty">${emptyText()}</div>`;
           return;
         }
         box.innerHTML = rows.map(renderPost).join("");
@@ -338,6 +368,14 @@
     });
 
     document.getElementById("list").addEventListener("click", async (e) => {
+      const author = e.target.closest(".avatar-link[data-uid]");
+      if (author && author.dataset.uid) {
+        const aid = Number(author.dataset.uid);
+        if (aid && aid !== uid) {
+          location.href = `/pages/user-home.html?id=${aid}`;
+          return;
+        }
+      }
       try {
         if (await handlePostCommentAction(e, { reload: loadPosts })) return;
       } catch (err) {
@@ -353,8 +391,23 @@
         if (act === "like" || act === "favorite") {
           e.preventDefault();
           e.stopPropagation();
-          if (act === "like") await togglePostLike(btn, id);
-          else await togglePostFavorite(btn, id);
+          if (act === "like") {
+            await togglePostLike(btn, id);
+            if (tab === "liked" && !btn.classList.contains("is-on")) {
+              card.remove();
+              if (!document.querySelector("#list .post-card")) {
+                document.getElementById("list").innerHTML = `<div class="empty">${emptyText()}</div>`;
+              }
+            }
+          } else {
+            await togglePostFavorite(btn, id);
+            if (tab === "favorited" && !btn.classList.contains("is-on")) {
+              card.remove();
+              if (!document.querySelector("#list .post-card")) {
+                document.getElementById("list").innerHTML = `<div class="empty">${emptyText()}</div>`;
+              }
+            }
+          }
         }
       } catch (err) {
         toast(err.message);
