@@ -150,10 +150,15 @@ async function getCurrentPosition() {
     };
   };
 
+  // 电脑端 GPS 弱，超时缩短，尽快降级到城市/IP，避免按钮一直「定位中」
+  const isMobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || "");
+  const hiTimeout = isMobile ? 10000 : 5000;
+  const lowTimeout = isMobile ? 12000 : 6000;
+
   try {
     return await tryOnce({
       enableHighAccuracy: true,
-      timeout: 10000,
+      timeout: hiTimeout,
       maximumAge: 60000,
     });
   } catch (_) {
@@ -161,7 +166,7 @@ async function getCurrentPosition() {
     try {
       return await tryOnce({
         enableHighAccuracy: false,
-        timeout: 12000,
+        timeout: lowTimeout,
         maximumAge: 5 * 60 * 1000,
       });
     } catch (err) {

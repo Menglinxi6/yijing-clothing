@@ -80,28 +80,51 @@
       if (new URLSearchParams(location.search).get("picked") !== "1") return;
       const picked = readPickedLocation(60 * 60 * 1000);
       if (picked?.lng != null && picked?.lat != null) {
-        saveUserGeo(picked);
+        // 手动选点视为精确位置；务必带上地点名（如理工学院）
+        saveUserGeo({
+          lng: picked.lng,
+          lat: picked.lat,
+          address: picked.address,
+          city: picked.city,
+          rough: false,
+          source: "manual-pick",
+        });
         clearPickedLocation();
       }
       history.replaceState({}, "", "/pages/share.html");
     }
 
-    /** 定位展示文案：去掉「石家庄市 · 河北省石家庄市」这类重复 */
+    /** 定位展示文案：优先保留地点名（如理工学院），去掉城市重复 */
     function formatGeoLabel(g) {
       if (!g) return "";
       const city = String(g.city || "").trim();
-      const addr = String(g.address || "").trim();
+      let addr = String(g.address || "")
+        .trim()
+        .replace(/^[（(]+|[）)]+$/g, "")
+        .replace(/[（(]\s*|\s*[）)]/g, "");
       if (!addr) return city || "已定位";
       if (!city) return addr;
-      // address 已含城市名时只显示更细的地址，或只留城市
-      if (addr === city || addr.includes(city)) {
-        const rest = addr.replace(city, "").replace(/^[·\s省市区县]+/, "").trim();
-        // IP 粗定位常只有「河北省石家庄市」→ 只显示城市
-        if (!rest || /^(省|市|区|县)/.test(rest) || rest.length <= 2) return city;
-        return `${city} · ${rest}`;
+      // 地点名本身不含城市时：保定市 · 理工学院
+      if (!addr.includes(city) && !addr.includes(city.replace(/市$/, ""))) {
+        if (city.includes(addr)) return city;
+        return `${city} · ${addr}`;
       }
-      if (city.includes(addr) || addr.includes(city.replace(/市$/, ""))) return city;
-      return `${city} · ${addr}`;
+      let rest = addr.split(city).join("").replace(/^[·\s省]+/, "").trim();
+      rest = rest.replace(/^河北|^山西省?|^山东省?/, "").replace(/^[·\s]+/, "").trim();
+      // 「长安区长安区」→「长安区」
+      rest = rest.replace(/([\u4e00-\u9fa5]{2,12}(?:区|县|市))\1+/g, "$1").trim();
+      if (!rest || /^(省|市|区|县)$/.test(rest) || rest.length <= 1) return city;
+      if (rest === city || city.includes(rest)) return city;
+      return `${city} · ${rest}`;
+    }
+
+    function roughSourceTip(g) {
+      if (!g) return "";
+      if (g.source === "manual-pick") return "·手动选点";
+      if (!g.rough) return "";
+      if (g.source === "city-select") return "·按已选城市（非精确）";
+      if (g.source === "amap-ip") return "·IP粗定位（易偏）";
+      return "·粗定位（请手动选点更准）";
     }
 
     function renderGeoBar() {
@@ -115,15 +138,18 @@
         typeof getBrowserGeoBlockInfo === "function" ? getBrowserGeoBlockInfo() : null;
       if (g) {
         const label = formatGeoLabel(g);
-        const roughTip = g.rough ? "·粗定位" : "";
-        el.textContent = picking
-          ? `我的定位：${label}${roughTip}（下方已选地区，按省市区筛选）`
-          : `我的定位：${label}${roughTip}（下方为「不限」时按服务半径匹配）`;
+        const roughTip = roughSourceTip(g);
+        const modeTip = picking
+          ? "（下方已选地区，按省市区筛选帖子；定位坐标仍用上方选点）"
+          : g.rough
+            ? ""
+            : "（按服务半径匹配）";
+        el.textContent = `我的定位：${label}${roughTip}${modeTip}`;
       } else if (block?.blocked && block.code === "insecure") {
         el.textContent =
-          "精确定位不可用：请用本机 http://127.0.0.1:3000 打开，或直接选下方省市区";
+          "精确定位不可用：请用 HTTPS 域名打开，或直接选下方省市区 / 手动选点";
       } else {
-        el.textContent = "尚未定位：可自动定位，或直接选下方省市区";
+        el.textContent = "尚未定位：可自动定位，或直接选下方省市区 / 手动选点";
       }
     }
 
@@ -302,7 +328,7 @@
         if (!silent) {
           if (loc.source === "city-select") {
             toast(
-              `浏览器无法精确定位，已按你选择的「${loc.city || preferredCity}」定位。要更准请点「手动选点」`
+              `电脑端精确定位未成功，已按下方所选「${loc.city || preferredCity}」估算。答辩/演示请点「手动选点」搜真实地址`
             );
           } else if (loc.source === "amap-ip" || (rough && loc.source !== "city-select")) {
             const block =
@@ -312,12 +338,12 @@
             toast(
               block?.code === "insecure"
                 ? block.message
-                : `浏览器定位失败，仅网络粗定位到${loc.city || "附近"}。请允许定位权限，或改用「手动选点」/下方省市区`
+                : `精确定位失败，IP 粗定位到「${loc.city || "附近"}」（常会偏）。请允许位置权限，或点「手动选点」`
             );
           } else if (synced) {
-            toast(`定位成功，已同步到${loc.city || "当前城市"}`);
+            toast(`精确定位成功：${loc.city || "当前城市"}`);
           } else {
-            toast("定位成功，已按服务半径筛选");
+            toast("精确定位成功，已按服务半径筛选");
           }
         }
         loadPosts();
@@ -334,10 +360,20 @@
       }
     }
 
-    /** 用户手选城市时，把定位也落到该市中心，手动选点打开就不会飞到全国 */
+    /** 用户手选城市时，把定位也落到该市中心；但绝不能覆盖手动选点/精确定位 */
     async function syncGeoFromSelectedCity(region) {
       const city = region?.city;
       if (!city || city === "不限") return;
+      const exist = readUserGeo();
+      if (
+        exist &&
+        (!exist.rough ||
+          exist.source === "manual-pick" ||
+          exist.source === "browser")
+      ) {
+        renderGeoBar();
+        return;
+      }
       try {
         const loc = await locateByCityName(city);
         saveUserGeo({
