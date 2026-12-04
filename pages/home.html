@@ -14,7 +14,6 @@
       <div class="topbar__right">
         <span class="muted" id="hello"></span>
         <a class="role-badge" id="role-badge" href="/pages/upgrade-butler.html">升级为管家</a>
-        <a class="icon-btn" id="home-publish" href="/pages/community.html" title="去分享" hidden>+</a>
       </div>
     </header>
 
@@ -25,13 +24,13 @@
       </div>
 
       <div class="feature-grid">
+        <button class="feature-card" onclick="location.href='/pages/analyze.html'">
+          <strong>智能方案分析</strong>
+          <span>身高体重 · 身型脸型 · AI匹配</span>
+        </button>
         <button class="feature-card" onclick="location.href='/pages/image-manage.html'">
           <strong>形象管理</strong>
           <span>衣橱档案 · 个人形象</span>
-        </button>
-        <button class="feature-card" onclick="location.href='/pages/share.html'">
-          <strong>附近管家</strong>
-          <span>定位匹配 · 上门预约</span>
         </button>
       </div>
 
@@ -61,7 +60,6 @@
 
     async function refreshRoleBadge() {
       const badge = document.getElementById("role-badge");
-      const pub = document.getElementById("home-publish");
       try {
         const me = await api("/api/me");
         setUser({ ...getUser(), ...me });
@@ -71,17 +69,10 @@
           badge.removeAttribute("href");
           badge.textContent = "你已成为管家";
           badge.title = "可在「管家」页发布，并在「我的」设置服务半径";
-          // 管家去管家页发布；普通用户去分享页
-          pub.hidden = false;
-          pub.setAttribute("href", "/pages/share.html");
-          pub.title = "去管家发布";
         } else {
           badge.classList.remove("is-butler");
           badge.setAttribute("href", "/pages/upgrade-butler.html");
           badge.textContent = "升级为管家";
-          pub.hidden = false;
-          pub.setAttribute("href", "/pages/community.html");
-          pub.title = "去分享发布";
         }
       } catch (_) {
         badge.textContent = "升级为管家";
@@ -263,11 +254,7 @@
         const isLast = i === lastIdx;
         return `
         <div class="swiper__slide"${isLast ? "" : ' data-static="1"'}>
-          <img src="${b.image_url}" alt="${b.title}" draggable="false" />
-          <div class="swiper__caption">
-            <h3>${b.title}</h3>
-            <p>${b.subtitle || ""}</p>
-          </div>
+          <img src="${b.image_url}${b.image_url.includes("?") ? "&" : "?"}v=clean1" alt="${b.title || "轮播"}" draggable="false" />
           ${
             isLast
               ? `<div class="swiper__actions">

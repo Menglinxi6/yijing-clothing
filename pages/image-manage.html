@@ -215,17 +215,25 @@
       if (!profile) {
         card.innerHTML = `
           <h3 style="margin:0 0 8px;font-size:1rem">形象档案</h3>
-          <p class="muted">可在个人资料完善身高体重等信息；衣橱单品在下方管理</p>
+          <p class="muted">还没有分析记录，去完成智能方案分析吧</p>
+          <div class="profile-actions">
+            <button class="btn btn--soft" onclick="location.href='/pages/analyze.html'">开始分析</button>
+            <button class="btn btn--blue" onclick="location.href='/pages/analyze.html'">智能方案</button>
+          </div>
         `;
         return;
       }
       card.innerHTML = `
         <h3 style="margin:0 0 8px;font-size:1rem">形象档案</h3>
         <p style="margin:0;line-height:1.8">
-          身高 <strong>${profile.height || "—"}cm</strong> · 体重 <strong>${profile.weight || "—"}kg</strong><br/>
-          身型 <strong>${profile.body_shape || "—"}</strong> · 脸型 <strong>${profile.face_shape || "—"}</strong><br/>
-          肤色 <strong>${profile.skin_tone || "—"}</strong>
+          身高 <strong>${profile.height}cm</strong> · 体重 <strong>${profile.weight}kg</strong><br/>
+          身型 <strong>${profile.body_shape}</strong> · 脸型 <strong>${profile.face_shape}</strong><br/>
+          肤色 <strong>${profile.skin_tone}</strong>
         </p>
+        <div class="profile-actions">
+          <button class="btn btn--soft" onclick="location.href='/pages/analyze.html'">重新分析</button>
+          <button class="btn btn--blue" onclick="location.href='/pages/analyze.html'">更新方案</button>
+        </div>
       `;
     }
 
