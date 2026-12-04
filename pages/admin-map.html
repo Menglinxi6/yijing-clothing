@@ -27,40 +27,34 @@
     }
     .map-toolbar h1 {
       margin: 0;
-      font-size: 1rem;
+      font-size: 0.95rem;
       font-weight: 600;
       margin-right: auto;
     }
     .map-toolbar button {
       border: 0;
       border-radius: 8px;
-      padding: 8px 12px;
+      padding: 8px 10px;
       background: #2a3b4d;
       color: #fff;
-      font-size: 0.86rem;
+      font-size: 0.82rem;
       cursor: pointer;
     }
-    .map-toolbar button:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
-    .map-toolbar button.is-active {
-      background: #3d8bfd;
-    }
+    .map-toolbar button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .map-toolbar button.is-active { background: #3d8bfd; }
+    .map-toolbar button.is-warn { background: #a85b2d; }
+    .map-toolbar button.is-warn.is-active { background: #d97706; }
     .map-stats {
-      font-size: 0.8rem;
-      opacity: 0.9;
+      font-size: 0.78rem;
+      opacity: 0.92;
       width: 100%;
-      line-height: 1.5;
+      line-height: 1.45;
     }
-    #map-container {
-      flex: 1;
-      min-height: 420px;
-    }
+    #map-container { flex: 1; min-height: 420px; }
     .map-tip {
       padding: 8px 12px 14px;
-      font-size: 0.78rem;
-      opacity: 0.75;
+      font-size: 0.76rem;
+      opacity: 0.78;
       line-height: 1.5;
     }
   </style>
@@ -69,15 +63,18 @@
   <div class="map-page">
     <div class="map-toolbar">
       <button type="button" onclick="location.href='/pages/admin.html'">← 后台</button>
-      <h1>高德 MassMarks · 百万点</h1>
-      <button type="button" data-n="100000" class="cnt-btn is-active">10万</button>
-      <button type="button" data-n="500000" class="cnt-btn">50万</button>
-      <button type="button" data-n="1000000" class="cnt-btn">100万</button>
+      <h1>地图渲染对比演示</h1>
+      <button type="button" class="mode-btn is-warn" data-mode="marker">普通Marker·2千点</button>
+      <button type="button" class="mode-btn is-active" data-mode="mass" data-n="10000">MassMarks·1万</button>
+      <button type="button" class="mode-btn" data-mode="mass" data-n="50000">5万</button>
+      <button type="button" class="mode-btn" data-mode="mass" data-n="100000">10万</button>
+      <button type="button" class="mode-btn" data-mode="mass" data-n="500000">50万</button>
+      <button type="button" class="mode-btn" data-mode="mass" data-n="1000000">100万</button>
       <div class="map-stats" id="stats">准备加载地图…</div>
     </div>
     <div id="map-container"></div>
-    <div class="map-tip">
-      答辩建议：先演示 10 万（流畅拖动），再切 50万/100万对比。普通 Marker 百万级会卡；MassMarks 用 Canvas 批量绘制。点按全国主要城市真实坐标加权散布，并叠加库内真实管家坐标。
+    <div class="map-tip" id="tip">
+      演示顺序：① 点「普通Marker·2千点」拖地图（会卡）→ ② 点「MassMarks·1万」再拖（应明显更顺）→ ③ 有需要再试 5万/10万。电脑性能一般时，不必强上 100 万。
     </div>
   </div>
   <div class="toast" id="toast"></div>
@@ -86,12 +83,15 @@
   <script src="/js/common.js?v=nav3"></script>
   <script>
     requireLogin();
+
     let map = null;
     let massMarks = null;
-    let currentN = 100000;
+    let markerLayer = null;
     let merchantPts = [];
-    let rendering = false;
-    let dotStyleUrl = "";
+    let busy = false;
+    let currentMode = "mass";
+    let currentN = 10000;
+    let dotUrl = "";
 
     const CITY_HUBS = [
       { lng: 116.4074, lat: 39.9042, w: 12 },
@@ -104,28 +104,13 @@
       { lng: 108.9398, lat: 34.3416, w: 6 },
       { lng: 118.7969, lat: 32.0603, w: 6 },
       { lng: 106.5516, lat: 29.563, w: 7 },
-      { lng: 117.201, lat: 39.0842, w: 5 },
-      { lng: 120.6195, lat: 31.299, w: 5 },
-      { lng: 113.6254, lat: 34.7466, w: 5 },
-      { lng: 112.9388, lat: 28.2282, w: 5 },
-      { lng: 123.4315, lat: 41.8057, w: 4 },
-      { lng: 120.3826, lat: 36.0671, w: 4 },
-      { lng: 121.6147, lat: 38.914, w: 3 },
-      { lng: 118.0894, lat: 24.4798, w: 3 },
-      { lng: 102.8329, lat: 24.8801, w: 3 },
-      { lng: 126.5349, lat: 45.8038, w: 3 },
-      { lng: 114.5149, lat: 38.0428, w: 4 },
+      { lng: 114.5149, lat: 38.0428, w: 5 },
       { lng: 117.1205, lat: 36.6519, w: 4 },
-      { lng: 117.2272, lat: 31.8206, w: 3 },
-      { lng: 119.2965, lat: 26.0745, w: 3 },
-      { lng: 115.8581, lat: 28.6832, w: 2 },
+      { lng: 120.3826, lat: 36.0671, w: 4 },
+      { lng: 123.4315, lat: 41.8057, w: 3 },
       { lng: 108.3669, lat: 22.817, w: 2 },
-      { lng: 106.6302, lat: 26.6477, w: 2 },
-      { lng: 103.8343, lat: 36.0611, w: 2 },
-      { lng: 87.6168, lat: 43.8256, w: 2 },
-      { lng: 111.7491, lat: 40.8424, w: 2 },
     ];
-    const HUB_WEIGHT = CITY_HUBS.reduce((s, h) => s + h.w, 0);
+    const HUB_W = CITY_HUBS.reduce((s, h) => s + h.w, 0);
 
     function toast(msg) {
       const el = document.getElementById("toast");
@@ -133,31 +118,14 @@
       el.classList.add("show");
       setTimeout(() => el.classList.remove("show"), 2200);
     }
-
-    function setStats(text) {
-      document.getElementById("stats").textContent = text;
+    function setStats(t) {
+      document.getElementById("stats").textContent = t;
     }
-
-    function setButtonsDisabled(disabled) {
-      document.querySelectorAll(".cnt-btn").forEach((b) => {
-        b.disabled = disabled;
+    function setBusy(v) {
+      busy = v;
+      document.querySelectorAll(".mode-btn").forEach((b) => {
+        b.disabled = v;
       });
-    }
-
-    /** 小圆点 dataURL，避免百万次拉远程图片导致卡死 */
-    function buildDotStyleUrl() {
-      if (dotStyleUrl) return dotStyleUrl;
-      const c = document.createElement("canvas");
-      c.width = 8;
-      c.height = 8;
-      const ctx = c.getContext("2d");
-      ctx.clearRect(0, 0, 8, 8);
-      ctx.beginPath();
-      ctx.arc(4, 4, 3, 0, Math.PI * 2);
-      ctx.fillStyle = "#4da3ff";
-      ctx.fill();
-      dotStyleUrl = c.toDataURL("image/png");
-      return dotStyleUrl;
     }
 
     function makeRng(seed) {
@@ -169,45 +137,61 @@
     }
 
     function pickHub(rnd) {
-      let r = rnd() * HUB_WEIGHT;
-      for (let j = 0; j < CITY_HUBS.length; j++) {
-        r -= CITY_HUBS[j].w;
-        if (r <= 0) return CITY_HUBS[j];
+      let r = rnd() * HUB_W;
+      for (let i = 0; i < CITY_HUBS.length; i++) {
+        r -= CITY_HUBS[i].w;
+        if (r <= 0) return CITY_HUBS[i];
       }
       return CITY_HUBS[0];
     }
 
-    /** 直接生成 MassMarks 需要的 data，少一次百万级拷贝 */
-    function generateMassDataAsync(n, onProgress) {
-      return new Promise((resolve) => {
-        const rnd = makeRng(20261203 + n);
-        const data = new Array(n);
-        const chunk = n >= 500000 ? 25000 : 40000;
-        let i = 0;
+    function buildDotUrl() {
+      if (dotUrl) return dotUrl;
+      const c = document.createElement("canvas");
+      c.width = 6;
+      c.height = 6;
+      const ctx = c.getContext("2d");
+      ctx.beginPath();
+      ctx.arc(3, 3, 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#3b82f6";
+      ctx.fill();
+      dotUrl = c.toDataURL("image/png");
+      return dotUrl;
+    }
 
-        function step() {
-          const end = Math.min(n, i + chunk);
-          for (; i < end; i++) {
-            const hub = pickHub(rnd);
-            const u1 = Math.max(rnd(), 1e-12);
-            const u2 = rnd();
-            const rad = Math.sqrt(-2 * Math.log(u1));
-            const ang = 2 * Math.PI * u2;
-            const spread = 0.1 + rnd() * 0.4;
-            let lng = hub.lng + rad * Math.cos(ang) * spread;
-            let lat = hub.lat + rad * Math.sin(ang) * spread * 0.85;
-            if (lng < 73) lng = 73;
-            else if (lng > 135) lng = 135;
-            if (lat < 18) lat = 18;
-            else if (lat > 53.5) lat = 53.5;
-            data[i] = { lnglat: [lng, lat], style: 0 };
-          }
-          if (onProgress) onProgress(i, n);
-          if (i < n) setTimeout(step, 0);
-          else resolve(data);
-        }
-        step();
-      });
+    function genLngLats(n, seed) {
+      const rnd = makeRng(seed);
+      const out = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const hub = pickHub(rnd);
+        const u1 = Math.max(rnd(), 1e-12);
+        const u2 = rnd();
+        const rad = Math.sqrt(-2 * Math.log(u1));
+        const ang = 2 * Math.PI * u2;
+        const spread = 0.08 + rnd() * 0.35;
+        out[i] = [
+          hub.lng + rad * Math.cos(ang) * spread,
+          hub.lat + rad * Math.sin(ang) * spread * 0.85,
+        ];
+      }
+      return out;
+    }
+
+    function clearLayers() {
+      if (massMarks) {
+        try { massMarks.setMap(null); } catch (_) {}
+        massMarks = null;
+      }
+      if (markerLayer) {
+        try { map.remove(markerLayer); } catch (_) {}
+        markerLayer = null;
+      }
+      if (map) {
+        try {
+          const ms = map.getAllOverlays("marker");
+          if (ms && ms.length) map.remove(ms);
+        } catch (_) {}
+      }
     }
 
     function loadAmapScript() {
@@ -220,13 +204,10 @@
         s.src =
           `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(cfg.key)}` +
           `&plugin=AMap.MassMarks`;
-        const timer = setTimeout(() => {
-          reject(
-            new Error(
-              "地图加载超时：请用 https://yijing.bond 打开，并确认高德域名白名单"
-            )
-          );
-        }, 15000);
+        const timer = setTimeout(
+          () => reject(new Error("地图加载超时：请用 https://yijing.bond 打开")),
+          15000
+        );
         s.onload = () => {
           clearTimeout(timer);
           if (!window.AMap) return reject(new Error("高德 JSAPI 未就绪"));
@@ -234,7 +215,7 @@
         };
         s.onerror = () => {
           clearTimeout(timer);
-          reject(new Error("高德 JSAPI 加载失败（请用 https://yijing.bond 打开）"));
+          reject(new Error("高德 JSAPI 加载失败：请用 https://yijing.bond 打开"));
         };
         document.head.appendChild(s);
       });
@@ -244,146 +225,184 @@
       setStats("正在校验权限…");
       const data = await api("/api/me");
       setUser({ ...getUser(), ...data });
-      const perms = data.permissions || [];
-      const allowed =
-        Number(data.is_admin) === 1 || perms.includes("admin.map");
-      if (!allowed) {
-        toast("无百万点演示权限");
-        setStats("无权限，请用管理员账号");
+      const ok =
+        Number(data.is_admin) === 1 ||
+        (data.permissions || []).includes("admin.map");
+      if (!ok) {
+        toast("无演示权限");
         setTimeout(() => (location.href = "/pages/admin.html"), 700);
         return false;
       }
       return true;
     }
 
-    async function loadMerchantPoints() {
+    async function loadMerchants() {
       try {
         const rows = await api("/api/admin/merchants");
         merchantPts = (rows || [])
           .filter((m) => Number.isFinite(Number(m.lng)) && Number.isFinite(Number(m.lat)))
-          .map((m) => ({
-            lnglat: [Number(m.lng), Number(m.lat)],
-            style: 0,
-          }));
+          .map((m) => [Number(m.lng), Number(m.lat)]);
       } catch (_) {
         merchantPts = [];
       }
     }
 
-    function clearMass() {
-      if (!massMarks) return;
-      try {
-        massMarks.setMap(null);
-      } catch (_) {}
-      try {
-        if (map) map.remove(massMarks);
-      } catch (_) {}
-      massMarks = null;
+    /** 普通 Marker：少量点也会卡，用来做反面对比 */
+    async function renderMarkerDemo(n = 2000) {
+      clearLayers();
+      const t0 = performance.now();
+      setStats(`正在创建 ${n} 个普通 Marker（对比用，会卡）…`);
+      await new Promise((r) => setTimeout(r, 30));
+
+      const pts = genLngLats(n, 11);
+      const markers = [];
+      // 故意用普通 Marker，分批加，模拟业务里「一个点一个对象」
+      const batch = 200;
+      for (let i = 0; i < pts.length; i += batch) {
+        const slice = pts.slice(i, i + batch).map(
+          (ll) =>
+            new AMap.Marker({
+              position: ll,
+              offset: new AMap.Pixel(-4, -4),
+              content:
+                '<div style="width:8px;height:8px;border-radius:50%;background:#ef4444"></div>',
+            })
+        );
+        markers.push(...slice);
+        if (i && i % 600 === 0) {
+          setStats(`普通 Marker 已创建 ${Math.min(i, n)} / ${n}…`);
+          await new Promise((r) => setTimeout(r, 0));
+        }
+      }
+      markerLayer = markers;
+      map.add(markers);
+      const t1 = performance.now();
+      setStats(
+        `普通 Marker：${n.toLocaleString()} 点 · 创建 ${(t1 - t0).toFixed(
+          0
+        )}ms · 现在拖动地图，体感应明显变卡`
+      );
+      document.getElementById("tip").textContent =
+        "当前是反面例子：每个点一个 Marker 对象。点很少也会卡。下一步点「MassMarks·1万」对比。";
+      toast("请拖动地图感受卡顿，再切到 MassMarks");
     }
 
+    /** MassMarks：轻量 Canvas 批量绘制 */
     async function renderMass(n) {
-      if (!map || !window.AMap || rendering) return;
-      rendering = true;
-      setButtonsDisabled(true);
-      currentN = n;
+      clearLayers();
       const t0 = performance.now();
+      setStats(`正在生成 ${n.toLocaleString()} 个城市分布点…`);
+      await new Promise((r) => setTimeout(r, 20));
+
+      const pts = genLngLats(n, 20261204);
+      const data = new Array(n + merchantPts.length);
+      for (let i = 0; i < n; i++) data[i] = { lnglat: pts[i], style: 0 };
+      for (let i = 0; i < merchantPts.length; i++) {
+        data[n + i] = { lnglat: merchantPts[i], style: 0 };
+      }
+      const t1 = performance.now();
+      setStats(`点已就绪，挂载 MassMarks…`);
+      await new Promise((r) => setTimeout(r, 20));
+
+      await new Promise((resolve, reject) => {
+        AMap.plugin("AMap.MassMarks", () => {
+          try {
+            const size = n >= 100000 ? 4 : n >= 50000 ? 5 : 6;
+            massMarks = new AMap.MassMarks(data, {
+              opacity: n >= 100000 ? 0.55 : 0.8,
+              zIndex: 120,
+              cursor: "default",
+              alwaysRender: false,
+              style: [
+                {
+                  url: buildDotUrl(),
+                  anchor: new AMap.Pixel(size / 2, size / 2),
+                  size: new AMap.Size(size, size),
+                },
+              ],
+            });
+            massMarks.setMap(map);
+            resolve();
+          } catch (e) {
+            reject(e);
+          }
+        });
+      });
+      const t2 = performance.now();
+
+      map.setStatus({
+        dragEnable: true,
+        zoomEnable: true,
+        doubleClickZoom: true,
+        scrollWheel: true,
+        animateEnable: false,
+      });
+
+      setStats(
+        `MassMarks：${data.length.toLocaleString()} 点（含管家 ${
+          merchantPts.length
+        }）· 生成 ${(t1 - t0).toFixed(0)}ms · 渲染 ${(t2 - t1).toFixed(
+          0
+        )}ms · 请拖动对比流畅度`
+      );
+      document.getElementById("tip").textContent =
+        n <= 10000
+          ? "当前 MassMarks 1万点：拖动应明显比左侧「普通Marker·2千点」顺。这就是优化对比。"
+          : n <= 50000
+            ? "5万点：多数电脑仍可拖。若开始发涩，答辩可停在 1万/5万，口头说明可扩展到更高。"
+            : "点数已较大。答辩重点是对比普通 Marker，不必强拖 100万；可说明机器性能会影响上限。";
+      toast(n <= 10000 ? "MassMarks 已就绪，拖地图对比" : "渲染完成");
+    }
+
+    async function applyMode(mode, n) {
+      if (!map || busy) return;
+      setBusy(true);
+      currentMode = mode;
+      currentN = n || currentN;
       try {
-        if (n >= 500000) {
-          toast("点数较大，首次渲染需几秒，请稍候不要狂点…");
-        }
-        const data = await generateMassDataAsync(n, (done, total) => {
-          setStats(
-            `生成城市分布点 ${done.toLocaleString()} / ${total.toLocaleString()}（${Math.floor(
-              (done / total) * 100
-            )}%）…`
-          );
-        });
-        for (let k = 0; k < merchantPts.length; k++) data.push(merchantPts[k]);
-        const t1 = performance.now();
-
-        setStats(`共 ${data.length.toLocaleString()} 点，正在挂载 MassMarks…`);
-        await new Promise((r) => setTimeout(r, 40));
-
-        clearMass();
-
-        const style = [
-          {
-            url: buildDotStyleUrl(),
-            anchor: new AMap.Pixel(4, 4),
-            size: new AMap.Size(n >= 500000 ? 5 : 7, n >= 500000 ? 5 : 7),
-            zIndex: 3,
-          },
-        ];
-
-        const t2 = performance.now();
-        await new Promise((resolve, reject) => {
-          AMap.plugin("AMap.MassMarks", () => {
-            try {
-              massMarks = new AMap.MassMarks(data, {
-                opacity: n >= 500000 ? 0.65 : 0.85,
-                zIndex: 111,
-                cursor: "pointer",
-                style,
-                alwaysRender: false,
-              });
-              massMarks.setMap(map);
-              resolve();
-            } catch (err) {
-              reject(err);
-            }
-          });
-        });
-        const t3 = performance.now();
-
-        map.setStatus({
-          dragEnable: true,
-          zoomEnable: true,
-          doubleClickZoom: true,
-          scrollWheel: true,
-        });
-
-        setStats(
-          `已渲染 ${data.length.toLocaleString()} 点（城市分布 ${n.toLocaleString()} + 管家 ${
-            merchantPts.length
-          }）· 生成 ${(t1 - t0).toFixed(0)}ms · 渲染 ${(t3 - t2).toFixed(
-            0
-          )}ms · 现在可拖动/缩放`
-        );
-        toast(n >= 1000000 ? "100万点已挂上，稍等 1～2 秒再拖会更顺" : "渲染完成，可拖动地图");
+        if (mode === "marker") await renderMarkerDemo(2000);
+        else await renderMass(currentN);
       } catch (e) {
         setStats(e.message || "渲染失败");
         toast(e.message || "渲染失败");
       } finally {
-        rendering = false;
-        setButtonsDisabled(false);
+        setBusy(false);
       }
     }
 
     async function initMap() {
-      if (!String(location.hostname).includes("yijing.bond") && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
-        setStats("请用 https://yijing.bond 打开本页（IP 地址会被高德域名白名单拦截）");
+      const host = location.hostname || "";
+      if (
+        host !== "yijing.bond" &&
+        host !== "www.yijing.bond" &&
+        host !== "localhost" &&
+        host !== "127.0.0.1"
+      ) {
+        setStats("请用 https://yijing.bond 打开（IP 会被高德域名白名单拦截）");
       }
-      setStats("正在加载高德 JSAPI…");
       await loadAmapScript();
-      setStats("正在初始化地图…");
       map = new AMap.Map("map-container", {
         zoom: 5,
         center: [108.5, 34.2],
         viewMode: "2D",
         mapStyle: "amap://styles/normal",
         animateEnable: false,
+        jogEnable: false,
+        pitchEnable: false,
+        rotateEnable: false,
       });
-      await loadMerchantPoints();
-      // 先 10 万，保证能拖；再手动点 100 万做对比
-      await renderMass(currentN);
+      await loadMerchants();
+      await applyMode("mass", 10000);
     }
 
-    document.querySelectorAll(".cnt-btn").forEach((btn) => {
+    document.querySelectorAll(".mode-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        if (rendering) return;
-        document.querySelectorAll(".cnt-btn").forEach((b) => b.classList.remove("is-active"));
+        if (busy) return;
+        document.querySelectorAll(".mode-btn").forEach((b) => b.classList.remove("is-active"));
         btn.classList.add("is-active");
-        renderMass(Number(btn.dataset.n));
+        const mode = btn.dataset.mode;
+        const n = Number(btn.dataset.n || 10000);
+        applyMode(mode, n);
       });
     });
 
@@ -392,8 +411,8 @@
         if (!(await ensureAccess())) return;
         await initMap();
       } catch (e) {
-        setStats(e.message || "地图初始化失败");
-        toast(e.message || "地图初始化失败");
+        setStats(e.message || "初始化失败");
+        toast(e.message || "初始化失败");
       }
     })();
   </script>

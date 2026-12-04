@@ -8,6 +8,7 @@ const scripts = [
   "migrate-profile.js",
   "migrate-extra.js",
   "migrate-pay.js",
+  "migrate-order-contact.js",
   "migrate-read.js",
   "migrate-review.js",
   "migrate-consult.js",

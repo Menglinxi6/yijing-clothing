@@ -22,6 +22,16 @@
     <section class="section" style="margin-top:12px">
       <div class="card">
         <div class="field">
+          <label>联系人</label>
+          <input id="contact_name" placeholder="姓名" />
+        </div>
+
+        <div class="field">
+          <label>联系电话</label>
+          <input id="contact_phone" type="tel" placeholder="手机号" />
+        </div>
+
+        <div class="field">
           <label>上门地址</label>
           <textarea id="address" placeholder="请选择或填写上门/收货详细地址"></textarea>
           <div class="pay-locate-row">
@@ -81,6 +91,8 @@
 
     function persistDraft() {
       savePageDraft(DRAFT_KEY, {
+        contact_name: document.getElementById("contact_name").value,
+        contact_phone: document.getElementById("contact_phone").value,
         address: document.getElementById("address").value,
         remark: document.getElementById("remark").value,
         service_date: document.getElementById("service_date").value,
@@ -94,6 +106,8 @@
     function restoreDraft() {
       const draft = readPageDraft(DRAFT_KEY);
       if (!draft) return false;
+      if (draft.contact_name != null) document.getElementById("contact_name").value = String(draft.contact_name);
+      if (draft.contact_phone != null) document.getElementById("contact_phone").value = String(draft.contact_phone);
       if (draft.address != null) document.getElementById("address").value = String(draft.address);
       if (draft.remark != null) document.getElementById("remark").value = String(draft.remark);
       if (draft.service_date) document.getElementById("service_date").value = String(draft.service_date);
@@ -159,27 +173,33 @@
         return;
       }
 
-      // 预填默认收货地址
+      // 预填默认收货地址与联系人
       try {
         const list = await api("/api/addresses");
         const def = (list || []).find((a) => Number(a.is_default) === 1) || list?.[0];
         if (def?.address) {
           document.getElementById("address").value = def.address;
+          if (def.contact_name) document.getElementById("contact_name").value = def.contact_name;
+          if (def.phone) document.getElementById("contact_phone").value = def.phone;
           if (def.lng != null && def.lat != null) {
             coords = { lng: Number(def.lng), lat: Number(def.lat) };
           }
         } else {
           const me = await api("/api/me");
           if (me.location) document.getElementById("address").value = me.location;
+          if (me.nickname) document.getElementById("contact_name").value = me.nickname;
         }
       } catch (_) {
         try {
           const me = await api("/api/me");
           if (me.location) document.getElementById("address").value = me.location;
+          if (me.nickname) document.getElementById("contact_name").value = me.nickname;
         } catch (__) {}
       }
 
       document.getElementById("service_date").value = tomorrowStr();
+      if (order.contact_name) document.getElementById("contact_name").value = order.contact_name;
+      if (order.contact_phone) document.getElementById("contact_phone").value = order.contact_phone;
       if (order.address) document.getElementById("address").value = order.address;
       if (order.remark) document.getElementById("remark").value = order.remark;
       if (order.service_date) {
@@ -203,7 +223,7 @@
       });
     };
 
-    ["address", "remark", "service_date", "time_start", "time_end"].forEach((id) => {
+    ["contact_name", "contact_phone", "address", "remark", "service_date", "time_start", "time_end"].forEach((id) => {
       document.getElementById(id)?.addEventListener("input", persistDraft);
       document.getElementById(id)?.addEventListener("change", persistDraft);
     });
@@ -217,12 +237,16 @@
     };
 
     document.getElementById("pay-btn").onclick = async () => {
+      const contact_name = document.getElementById("contact_name").value.trim();
+      const contact_phone = document.getElementById("contact_phone").value.trim();
       const address = document.getElementById("address").value.trim();
       const remark = document.getElementById("remark").value.trim();
       const service_date = document.getElementById("service_date").value;
       const time_start = document.getElementById("time_start").value;
       const time_end = document.getElementById("time_end").value;
 
+      if (!contact_name) return toast("请填写联系人");
+      if (!contact_phone) return toast("请填写联系电话");
       if (!address) return toast("请填写上门地址");
       if (!service_date) return toast("请选择上门日期");
       if (!time_start || !time_end) return toast("请选择上门时段");
@@ -243,6 +267,8 @@
           method: "POST",
           body: {
             action: "pay",
+            contact_name,
+            contact_phone,
             address,
             remark,
             service_date,

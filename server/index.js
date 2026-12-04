@@ -718,8 +718,40 @@ app.post("/api/profile/avatar", upload.single("avatar"), async (req, res) => {
   }
 });
 
-const UPGRADE_FEE = 10;
 const ORDER_COMMISSION = 5;
+
+/** 给订单补上：平台抽取 / 实收（管家侧结算口径） */
+function withOrderMoney(row) {
+  if (!row) return row;
+  const amount = Number(row.amount || 0);
+  const status = String(row.status || "");
+  const settled = status === "待评价" || status === "已评价";
+  const refunded = status === "退款中" || status === "已退款";
+  let platformFee = 0;
+  if (row.commission_amount != null && row.commission_amount !== "") {
+    platformFee = Number(row.commission_amount) || 0;
+  } else if (settled) {
+    platformFee = ORDER_COMMISSION;
+  } else if (!refunded) {
+    // 未结算也展示规则金额，前端用 fee_settled 区分「待抽取 / 已抽取」
+    platformFee = ORDER_COMMISSION;
+  }
+  const merchantReceived = refunded
+    ? 0
+    : Number(Math.max(0, amount - platformFee).toFixed(2));
+  return {
+    ...row,
+    order_amount: amount,
+    platform_fee: platformFee,
+    platform_fee_fixed: ORDER_COMMISSION,
+    merchant_received: merchantReceived,
+    fee_settled: settled && !refunded,
+  };
+}
+
+function mapOrdersMoney(rows) {
+  return (rows || []).map(withOrderMoney);
+}
 
 const BUTLER_WELCOME =
   "您好～方便先告诉我：您喜欢/适合什么妆容类型？一般什么场合穿、有什么具体要求吗？也可以说下喜欢的风格，我这边可以拍照发给您参考看看～";
@@ -759,7 +791,6 @@ app.post("/api/merchant/upgrade", async (req, res) => {
     if (!Number.isFinite(radius) || radius <= 0) radius = 80;
     radius = Math.min(300, Math.max(5, Math.round(radius)));
     const agreed = Boolean(req.body?.agreed);
-    const paid = Boolean(req.body?.paid);
     const allowed = ["妆造管理", "资深形象", "衣橱管理"];
     if (!allowed.includes(category)) return fail(res, "请选择管家类型");
     if (!title) return fail(res, "请填写职称称呼");
@@ -769,7 +800,6 @@ app.post("/api/merchant/upgrade", async (req, res) => {
       return fail(res, "请用地图选点，以便按服务半径匹配客户");
     }
     if (!agreed) return fail(res, "请先阅读并同意《管家须知》");
-    if (!paid) return fail(res, "请先支付升级费用 ¥10");
 
     await pool.query("UPDATE users SET is_merchant=1 WHERE id=?", [user.id]);
 
@@ -795,19 +825,12 @@ app.post("/api/merchant/upgrade", async (req, res) => {
       );
     }
 
-    // 升级费：无论何种管家类型均为 10 元
-    await pool.query(
-      `INSERT INTO platform_fees (user_id, order_id, fee_type, amount, remark)
-       VALUES (?, NULL, 'upgrade', ?, ?)`,
-      [user.id, UPGRADE_FEE, `升级为管家（${category}）缴纳平台费`]
-    );
-
     const [rows] = await pool.query(
       `SELECT u.id, u.nickname, u.account, u.avatar, u.signature, u.location, u.is_merchant
        FROM users u WHERE u.id=?`,
       [user.id]
     );
-    ok(res, rows[0] || { is_merchant: 1 }, "已支付 ¥10 并升级为管家");
+    ok(res, rows[0] || { is_merchant: 1 }, "已免费升级为管家（每单成功抽取 ¥5）");
   } catch (e) {
     console.error(e);
     fail(res, "升级失败");
@@ -1105,14 +1128,16 @@ app.get("/api/orders", async (req, res) => {
       where += " AND o.status IN ('待评价','已评价')";
     }
     const [rows] = await pool.query(
-      `SELECT o.*, m.name AS merchant_name, m.image_url
+      `SELECT o.*, m.name AS merchant_name, m.image_url,
+              pf.amount AS commission_amount
        FROM orders o
        LEFT JOIN merchants m ON m.id = o.merchant_id
+       LEFT JOIN platform_fees pf ON pf.order_id = o.id AND pf.fee_type = 'commission'
        WHERE ${where}
        ORDER BY o.id DESC`,
       params
     );
-    ok(res, rows);
+    ok(res, mapOrdersMoney(rows));
   } catch (e) {
     fail(res, "获取订单失败");
   }
@@ -1147,15 +1172,17 @@ app.get("/api/orders/clients", async (req, res) => {
 
     const [rows] = await pool.query(
       `SELECT o.*, u.nickname AS customer_name, u.account AS customer_account,
-              m.name AS merchant_name, m.image_url
+              m.name AS merchant_name, m.image_url,
+              pf.amount AS commission_amount
        FROM orders o
        JOIN users u ON u.id = o.user_id
        LEFT JOIN merchants m ON m.id = o.merchant_id
+       LEFT JOIN platform_fees pf ON pf.order_id = o.id AND pf.fee_type = 'commission'
        WHERE ${where}
        ORDER BY o.id DESC`,
       params
     );
-    ok(res, rows);
+    ok(res, mapOrdersMoney(rows));
   } catch (e) {
     console.error(e);
     fail(res, "获取客户订单失败");
@@ -1191,15 +1218,37 @@ app.get("/api/orders/:id", async (req, res) => {
     const user = await getUser(req);
     if (!user) return fail(res, "请先登录", 401);
     const orderId = Number(req.params.id);
+
+    // 买家本人，或该单所属管家，均可查看详情
+    let merchantId = null;
+    if (Number(user.is_merchant) === 1) {
+      const [merchants] = await pool.query(
+        "SELECT id FROM merchants WHERE user_id=? AND status=1 LIMIT 1",
+        [user.id]
+      );
+      merchantId = merchants[0]?.id || null;
+    }
+
     const [rows] = await pool.query(
-      `SELECT o.*, m.name AS merchant_name, m.image_url, m.title AS merchant_title
+      `SELECT o.*, m.name AS merchant_name, m.image_url, m.title AS merchant_title,
+              u.nickname AS customer_name, u.account AS customer_account,
+              pf.amount AS commission_amount
        FROM orders o
        LEFT JOIN merchants m ON m.id = o.merchant_id
-       WHERE o.id=? AND o.user_id=?`,
-      [orderId, user.id]
+       LEFT JOIN users u ON u.id = o.user_id
+       LEFT JOIN platform_fees pf ON pf.order_id = o.id AND pf.fee_type = 'commission'
+       WHERE o.id=? AND (o.user_id=? ${merchantId ? "OR o.merchant_id=?" : ""})`,
+      merchantId ? [orderId, user.id, merchantId] : [orderId, user.id]
     );
     if (!rows.length) return fail(res, "订单不存在");
-    ok(res, rows[0]);
+    const row = withOrderMoney(rows[0]);
+    row.viewer_role =
+      Number(row.user_id) === Number(user.id)
+        ? "buyer"
+        : merchantId && Number(row.merchant_id) === Number(merchantId)
+          ? "merchant"
+          : "buyer";
+    ok(res, row);
   } catch (e) {
     fail(res, "获取订单失败");
   }
@@ -1265,24 +1314,53 @@ app.post("/api/orders/:id/status", async (req, res) => {
         time_end,
         lng,
         lat,
+        contact_name,
+        contact_phone,
       } = req.body || {};
       if (!address) return fail(res, "请填写上门地址");
       if (!service_date) return fail(res, "请选择上门日期");
       if (!time_start || !time_end) return fail(res, "请选择上门时段");
-      await pool.query(
-        `UPDATE orders SET address=?, remark=?, service_date=?, time_start=?, time_end=?, lng=?, lat=?
-         WHERE id=?`,
-        [
-          address,
-          remark || "",
-          service_date,
-          time_start,
-          time_end,
-          lng || null,
-          lat || null,
-          orderId,
-        ]
-      );
+      const cName = String(contact_name || "").trim();
+      const cPhone = String(contact_phone || "").trim();
+      try {
+        await pool.query(
+          `UPDATE orders SET address=?, contact_name=?, contact_phone=?, remark=?,
+           service_date=?, time_start=?, time_end=?, lng=?, lat=?
+           WHERE id=?`,
+          [
+            address,
+            cName,
+            cPhone,
+            remark || "",
+            service_date,
+            time_start,
+            time_end,
+            lng || null,
+            lat || null,
+            orderId,
+          ]
+        );
+      } catch (colErr) {
+        // 未跑 migrate-order-contact 时回退旧字段
+        if (colErr && colErr.code === "ER_BAD_FIELD_ERROR") {
+          await pool.query(
+            `UPDATE orders SET address=?, remark=?, service_date=?, time_start=?, time_end=?, lng=?, lat=?
+             WHERE id=?`,
+            [
+              address,
+              remark || "",
+              service_date,
+              time_start,
+              time_end,
+              lng || null,
+              lat || null,
+              orderId,
+            ]
+          );
+        } else {
+          throw colErr;
+        }
+      }
       nextStatus = "待收货";
       message = "付款成功，等待上门服务";
     } else if (action === "receive") {
@@ -3610,14 +3688,15 @@ app.get("/api/admin/orders", async (req, res) => {
     if (!(await requirePerm(user, "admin.orders"))) return fail(res, "无权限", 403);
     const [rows] = await pool.query(
       `SELECT o.*, u.nickname AS customer_name, u.account AS customer_account,
-              m.name AS merchant_name
+              m.name AS merchant_name, pf.amount AS commission_amount
        FROM orders o
        LEFT JOIN users u ON u.id=o.user_id
        LEFT JOIN merchants m ON m.id=o.merchant_id
+       LEFT JOIN platform_fees pf ON pf.order_id = o.id AND pf.fee_type = 'commission'
        ORDER BY o.id DESC
        LIMIT 200`
     );
-    ok(res, rows);
+    ok(res, mapOrdersMoney(rows));
   } catch (e) {
     fail(res, "获取订单失败");
   }

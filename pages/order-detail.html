@@ -19,6 +19,11 @@
       border-radius: 12px;
       background: #efe8de;
     }
+    .detail-section-title {
+      margin: 0 0 8px;
+      font-size: 0.92rem;
+      font-weight: 600;
+    }
     .detail-row {
       display: flex;
       justify-content: space-between;
@@ -30,6 +35,51 @@
     .detail-row:last-child { border-bottom: 0; }
     .detail-row span:first-child { color: #8a8378; flex-shrink: 0; }
     .detail-row span:last-child { text-align: right; word-break: break-all; }
+    .detail-row.is-money span:last-child { font-weight: 600; }
+    .detail-row.is-accent span:last-child { color: #c45c26; font-weight: 700; }
+    .detail-row.is-block {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+    }
+    .detail-row.is-block span:last-child {
+      text-align: left;
+      font-size: 1rem;
+      font-weight: 600;
+      color: #2a2620;
+      line-height: 1.5;
+    }
+    .address-card {
+      background: #fff8f1;
+      border: 1px solid #f0d2b4;
+      border-radius: 12px;
+      padding: 12px;
+      margin-top: 4px;
+    }
+    .address-card .label {
+      font-size: 0.78rem;
+      color: #c45c26;
+      margin-bottom: 6px;
+    }
+    .address-card .value {
+      font-size: 1rem;
+      font-weight: 600;
+      color: #2a2620;
+      line-height: 1.5;
+      word-break: break-all;
+    }
+    .address-card .meta {
+      margin-top: 8px;
+      font-size: 0.88rem;
+      color: #4a433a;
+      line-height: 1.5;
+    }
+    .fee-note {
+      margin: 8px 0 0;
+      font-size: 0.78rem;
+      color: #8a8378;
+      line-height: 1.45;
+    }
     .detail-actions {
       display: flex;
       flex-wrap: wrap;
@@ -52,7 +102,24 @@
     </section>
 
     <section class="section" style="margin-top:12px">
-      <div class="card" id="info"></div>
+      <div class="card">
+        <h3 class="detail-section-title">费用明细</h3>
+        <div id="money"></div>
+      </div>
+    </section>
+
+    <section class="section" style="margin-top:12px">
+      <div class="card">
+        <h3 class="detail-section-title">上门信息</h3>
+        <div id="visit"></div>
+      </div>
+    </section>
+
+    <section class="section" style="margin-top:12px">
+      <div class="card">
+        <h3 class="detail-section-title">订单信息</h3>
+        <div id="info"></div>
+      </div>
     </section>
 
     <section class="section" style="margin-top:12px">
@@ -68,7 +135,11 @@
     let order = null;
 
     document.getElementById("back").onclick = () => {
-      goBack("/pages/my-orders.html");
+      const fallback =
+        order?.viewer_role === "merchant"
+          ? "/pages/customer-orders.html"
+          : "/pages/my-orders.html";
+      goBack(fallback);
     };
 
     function toast(msg) {
@@ -83,46 +154,112 @@
       return status || "-";
     }
 
-    function row(label, value) {
-      if (value == null || value === "") return "";
-      return `<div class="detail-row"><span>${label}</span><span>${value}</span></div>`;
+    function esc(v) {
+      return String(v == null ? "" : v)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function row(label, value, cls) {
+      const text = value == null || value === "" ? "—" : value;
+      return `<div class="detail-row${cls ? " " + cls : ""}"><span>${label}</span><span>${esc(text)}</span></div>`;
+    }
+
+    function moneyText(n) {
+      return `¥${Number(n || 0).toFixed(2)}`;
     }
 
     function render() {
       const o = order;
       const status = normalizeStatus(o.status);
+      const isMerchant = o.viewer_role === "merchant";
+
       document.getElementById("summary").innerHTML = `
         <div class="detail-hero">
-          ${o.image_url ? `<img src="${o.image_url}" alt="">` : ""}
+          ${o.image_url ? `<img src="${esc(o.image_url)}" alt="">` : ""}
           <div style="flex:1;min-width:0">
-            <strong>${o.title || "订单"}</strong>
-            <div class="muted" style="margin-top:4px">${o.merchant_name || "上门管家"}</div>
+            <strong>${esc(o.title || "订单")}</strong>
+            <div class="muted" style="margin-top:4px">
+              ${isMerchant
+                ? `客户：${esc(o.customer_name || "用户")}`
+                : esc(o.merchant_name || "上门管家")}
+            </div>
             <div style="margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:8px">
-              <span style="font-weight:700;color:#c45c26">¥${Number(o.amount || 0).toFixed(2)}</span>
-              <span class="order-status">${status}</span>
+              <span style="font-weight:700;color:#c45c26">${moneyText(o.order_amount ?? o.amount)}</span>
+              <span class="order-status">${esc(status)}</span>
             </div>
           </div>
         </div>
       `;
 
+      const settled = !!o.fee_settled;
+      const refunded = status === "退款中" || status === "已退款";
+      const feeLabel = refunded
+        ? "平台抽取"
+        : settled
+          ? "平台抽取（已扣）"
+          : "平台抽取（完成后）";
+      const receiveLabel = refunded
+        ? "管家实收"
+        : settled
+          ? "管家实收"
+          : "预计实收";
+      document.getElementById("money").innerHTML =
+        row("订单金额", moneyText(o.order_amount ?? o.amount), "is-money") +
+        row(feeLabel, refunded ? "¥0.00（退款不计）" : moneyText(o.platform_fee ?? 5), "is-money") +
+        row(receiveLabel, refunded ? "¥0.00" : moneyText(o.merchant_received), "is-accent") +
+        (isMerchant
+          ? `<p class="fee-note">规则：每完成一单平台固定抽取 ¥${Number(o.platform_fee_fixed || 5).toFixed(0)}。客户实付 = 订单金额；你到账 = 订单金额 − 平台抽取。</p>`
+          : `<p class="fee-note">你支付的是订单金额。平台抽取从管家侧结算，不影响你的实付。</p>`);
+
       const timeRange =
         o.time_start || o.time_end
           ? `${o.time_start || "--:--"} - ${o.time_end || "--:--"}`
-          : "";
+          : "—";
+      const contactBits = [o.contact_name, o.contact_phone].filter(Boolean).join(" · ");
+      document.getElementById("visit").innerHTML = `
+        <div class="address-card">
+          <div class="label">上门地址</div>
+          <div class="value">${esc(o.address || "暂未填写")}</div>
+          <div class="meta">
+            ${contactBits ? `联系人：${esc(contactBits)}<br/>` : ""}
+            上门日期：${esc(o.service_date ? String(o.service_date).slice(0, 10) : "未填")}<br/>
+            上门时段：${esc(timeRange)}
+          </div>
+        </div>
+        ${o.remark ? `<div class="detail-row is-block" style="margin-top:8px;border:0;padding-bottom:0"><span>备注</span><span>${esc(o.remark)}</span></div>` : ""}
+      `;
+
       document.getElementById("info").innerHTML =
         row("订单编号", o.id) +
         row("下单时间", formatTime(o.created_at)) +
-        row("上门日期", o.service_date ? String(o.service_date).slice(0, 10) : "") +
-        row("上门时段", timeRange) +
-        row("上门地址", o.address || "") +
-        row("备注", o.remark || "") +
-        row("管家服务", o.merchant_title || "") +
+        (isMerchant
+          ? row("客户账号", o.customer_account || o.customer_name || "—")
+          : row("服务管家", o.merchant_name || "—") +
+            row("管家职称", o.merchant_title || "—")) +
         (o.rating
-          ? row("我的评分", `${"★".repeat(Number(o.rating))}${"☆".repeat(5 - Number(o.rating))}`)
+          ? row("评分", `${"★".repeat(Number(o.rating))}${"☆".repeat(5 - Number(o.rating))}`)
           : "") +
         (o.review_content ? row("评价内容", o.review_content) : "");
 
       const box = document.getElementById("actions");
+      if (isMerchant) {
+        if (status === "退款中") {
+          box.innerHTML = `
+            <button class="btn" data-act="approve_refund">同意退款</button>
+            <button class="btn btn--ghost" data-act="chat">沟通买家</button>
+          `;
+        } else {
+          box.innerHTML = `
+            <button class="btn btn--ghost" data-act="chat">沟通买家</button>
+            <button class="btn btn--ghost" onclick="location.href='/pages/customer-orders.html'">返回客户订单</button>
+          `;
+        }
+        return;
+      }
+
       if (status === "待付款") {
         box.innerHTML = `
           <button class="btn" data-act="pay">去付款</button>
@@ -148,6 +285,37 @@
       const btn = e.target.closest("[data-act]");
       if (!btn) return;
       const action = btn.dataset.act;
+
+      if (action === "chat") {
+        const uid = Number(order?.user_id);
+        if (!uid) return toast("无法联系该买家");
+        try {
+          const conv = await api("/api/conversations", {
+            method: "POST",
+            body: { peer_id: uid },
+          });
+          location.href = `/pages/chat-room.html?id=${conv.id}&name=${encodeURIComponent(order.customer_name || "买家")}`;
+        } catch (err) {
+          toast(err.message || "打开聊天失败");
+        }
+        return;
+      }
+
+      if (action === "approve_refund") {
+        if (!confirm("确认同意该买家的退款申请？")) return;
+        try {
+          await api(`/api/orders/${orderId}/merchant-action`, {
+            method: "POST",
+            body: { action: "approve_refund" },
+          });
+          toast("已同意退款");
+          await load();
+        } catch (err) {
+          toast(err.message || "操作失败");
+        }
+        return;
+      }
+
       if (action === "pay") {
         location.href = `/pages/pay.html?id=${orderId}`;
         return;
@@ -187,6 +355,8 @@
         render();
       } catch (e) {
         document.getElementById("summary").innerHTML = `<div class="empty">${e.message}</div>`;
+        document.getElementById("money").innerHTML = "";
+        document.getElementById("visit").innerHTML = "";
         document.getElementById("info").innerHTML = "";
         document.getElementById("actions").innerHTML = "";
       }

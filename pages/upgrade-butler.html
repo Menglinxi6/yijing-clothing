@@ -74,11 +74,12 @@
         <div class="notice-box">
           <h3>管家须知（请仔细阅读）</h3>
           <ol>
-            <li>升级为平台认证管家，需缴纳一次性平台费 <strong>¥10</strong>。无论选择妆造管理、资深形象还是衣橱管理，费用相同。</li>
-            <li>每一笔<strong>成功完成</strong>的订单（客户确认收货后），平台将抽取 <strong>¥5</strong> 作为服务抽成。</li>
-            <li>成为管家后可发布内容至「管家」页，接收客户预约与咨询，并查看客户订单。</li>
+            <li><strong>升级免费</strong>：成为平台认证管家<strong>不收取</strong>升级费，妆造管理 / 资深形象 / 衣橱管理均免费开通。</li>
+            <li><strong>按单抽成</strong>：每完成一笔订单（客户确认收货 / 服务成交后），平台固定抽取 <strong>¥5</strong>。例：客户付 ¥99，平台抽 ¥5，你实收 ¥94。</li>
+            <li>抽成在订单详情中会标明「订单金额 / 平台抽取 / 实收」，便于对账。</li>
+            <li>成为管家后可发布内容至「管家」页，接收客户预约与咨询，并查看客户订单与上门地址。</li>
             <li>请如实填写服务类型与职责说明，虚假宣传可能被取消认证资格。</li>
-            <li>提交即表示你已理解上述收费规则，并同意按平台规则提供上门服务。</li>
+            <li>勾选同意即表示你已理解：升级免费、每单固定抽成 ¥5，并同意按平台规则提供上门服务。</li>
           </ol>
         </div>
 
@@ -120,23 +121,25 @@
 
         <label class="agree-row">
           <input type="checkbox" id="agree" />
-          <span>我已阅读并同意《管家须知》：升级费 ¥10（所有类型相同），每单成功抽成 ¥5。</span>
+          <span>我已阅读并同意《管家须知》：升级免费；每完成一单平台抽取固定 ¥5。</span>
         </label>
 
         <div class="fee-line">
-          <span>应付升级费</span>
-          <em>¥10.00</em>
+          <span>升级费用</span>
+          <em>免费</em>
+        </div>
+        <div class="fee-line" style="margin-top:-4px">
+          <span>每单平台抽取</span>
+          <em>¥5.00</em>
         </div>
 
-        <button class="btn" id="submit">同意并支付 ¥10 成为管家</button>
+        <button class="btn" id="submit">同意协议，免费成为管家</button>
       </div>
     </section>
   </div>
   <div class="toast" id="toast"></div>
 
   <script src="/js/common.js?v=nav1"></script>
-  <script src="/js/pay-config.js"></script>
-  <script src="/js/alipay-pay.js"></script>
   <script>
     const user = requireLogin();
     const DRAFT_LS_KEY = "yijing_upgrade_butler_v1";
@@ -258,15 +261,9 @@
       let radius = Number(document.getElementById("radius").value);
       if (!Number.isFinite(radius) || radius < 5) radius = 80;
 
-      const paidOk = await showAlipayPay({
-        amount: 10,
-        reason: "升级为管家 · 平台费（各类型均为 ¥10）",
-      });
-      if (!paidOk) return;
-
       const btn = document.getElementById("submit");
       btn.disabled = true;
-      btn.textContent = "确认中...";
+      btn.textContent = "提交中...";
       try {
         const data = await api("/api/merchant/upgrade", {
           method: "POST",
@@ -280,7 +277,6 @@
             lat: picked.lat,
             service_radius_km: radius,
             agreed: true,
-            paid: true,
           },
         });
         clearPickedLocation();
@@ -289,12 +285,12 @@
         } catch (_) {}
         if (typeof clearPageDraft === "function") clearPageDraft("upgrade_butler");
         setUser({ ...getUser(), ...data, is_merchant: 1 });
-        toast("已支付 ¥10，升级成功");
+        toast("升级成功（免费）");
         setTimeout(() => (location.href = "/pages/mine.html"), 700);
       } catch (e) {
         toast(e.message);
         btn.disabled = false;
-        btn.textContent = "同意并支付 ¥10 成为管家";
+        btn.textContent = "同意协议，免费成为管家";
       }
     };
   </script>

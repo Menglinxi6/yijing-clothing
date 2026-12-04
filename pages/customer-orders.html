@@ -78,6 +78,20 @@
       return "";
     }
 
+    function moneyLine(o) {
+      const amount = Number(o.order_amount ?? o.amount ?? 0).toFixed(2);
+      const fee = Number(o.platform_fee ?? 5).toFixed(2);
+      const got = Number(o.merchant_received ?? Math.max(0, amount - fee)).toFixed(2);
+      const status = normalizeStatus(o.status);
+      if (status === "退款中" || status === "已退款") {
+        return `订单 ¥${amount} · 退款中不计抽成`;
+      }
+      if (o.fee_settled) {
+        return `订单 ¥${amount} · 平台抽取 ¥${fee} · 实收 ¥${got}`;
+      }
+      return `订单 ¥${amount} · 完成后抽 ¥${fee} · 预计实收 ¥${got}`;
+    }
+
     function renderOrders(rows) {
       const box = document.getElementById("list");
       if (!rows.length) {
@@ -90,15 +104,18 @@
           const dateLine = o.service_date
             ? `${String(o.service_date).slice(0, 10)} ${o.time_start || ""}-${o.time_end || ""}`
             : "未填上门时间";
+          const contact = [o.contact_name, o.contact_phone].filter(Boolean).join(" · ");
           return `
-          <article class="card order-card" data-id="${o.id}">
-            <div class="order-card__main">
+          <article class="card order-card" data-id="${o.id}" style="cursor:pointer">
+            <div class="order-card__main" data-open-detail>
               ${o.image_url ? `<img src="${o.image_url}" class="order-card__img" alt="">` : ""}
               <div class="order-card__info">
                 <strong>${o.title || "上门服务"}</strong>
-                <div class="muted">客户：${o.customer_name || "用户"} · ¥${Number(o.amount || 0).toFixed(2)}</div>
+                <div class="muted">客户：${o.customer_name || "用户"}</div>
+                <div style="margin-top:4px;font-size:0.86rem;color:#c45c26;font-weight:600">${moneyLine(o)}</div>
                 <div class="muted">状态：${status}</div>
                 <div class="muted">地址：${o.address || "—"}</div>
+                ${contact ? `<div class="muted">联系：${contact}</div>` : ""}
                 <div class="muted">时间：${dateLine}</div>
               </div>
               <span class="order-status">${status}</span>
@@ -106,6 +123,7 @@
             <div class="order-card__foot">
               <span class="muted">${formatTime(o.created_at)}</span>
               ${o.rating ? `<span class="muted">${o.rating} 星评价</span>` : ""}
+              <span class="muted">点进详情</span>
             </div>
             ${actionsHtml(o)}
           </article>`;
@@ -134,7 +152,13 @@
 
     document.getElementById("list").addEventListener("click", async (e) => {
       const btn = e.target.closest("[data-act]");
-      if (!btn) return;
+      const card = e.target.closest(".order-card");
+      if (!btn) {
+        if (card && (e.target.closest("[data-open-detail]") || e.target.closest(".order-card__main"))) {
+          location.href = `/pages/order-detail.html?id=${card.dataset.id}`;
+        }
+        return;
+      }
       const act = btn.dataset.act;
 
       if (act === "chat") {

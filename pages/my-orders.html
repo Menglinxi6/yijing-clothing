@@ -91,7 +91,7 @@
               ${o.image_url ? `<img src="${o.image_url}" alt="" class="order-card__img">` : ""}
               <div class="order-card__info">
                 <strong>${o.title}</strong>
-                <div class="muted">${o.merchant_name || ""} · ¥${o.amount}</div>
+                <div class="muted">${o.merchant_name || ""} · 实付 ¥${Number(o.order_amount ?? o.amount ?? 0).toFixed(2)}</div>
                 <div class="muted">${formatTime(o.created_at)}</div>
               </div>
               <span class="order-status">${status}</span>

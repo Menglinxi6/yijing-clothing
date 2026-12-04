@@ -218,8 +218,10 @@
               <span class="muted">#${o.id}</span>
             </div>
             <div class="muted">客户：${o.customer_name || "-"}（${o.customer_account || "-"}）</div>
-            <div class="muted">管家：${o.merchant_name || "-"} · ¥${Number(o.amount || 0).toFixed(2)}</div>
+            <div class="muted">管家：${o.merchant_name || "-"}</div>
+            <div class="muted">订单 ¥${Number(o.order_amount ?? o.amount ?? 0).toFixed(2)} · 平台抽取 ¥${Number(o.platform_fee ?? 0).toFixed(2)} · 实收 ¥${Number(o.merchant_received ?? 0).toFixed(2)}</div>
             <div class="muted">状态：${o.status} · ${formatTime(o.created_at)}</div>
+            <div class="muted">联系：${[o.contact_name, o.contact_phone].filter(Boolean).join(" · ") || "—"}</div>
             <div class="muted">地址：${o.address || "—"}</div>
           </article>`
         )
