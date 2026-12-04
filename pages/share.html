@@ -140,7 +140,7 @@
         const label = formatGeoLabel(g);
         const roughTip = roughSourceTip(g);
         const modeTip = picking
-          ? "（下方已选地区，按省市区筛选帖子；定位坐标仍用上方选点）"
+          ? "（下方省市区只筛帖，不改定位）"
           : g.rough
             ? ""
             : "（按服务半径匹配）";
@@ -491,9 +491,12 @@
         getRegion = bindRegionCascade(
           { province: "region-province", city: "region-city", district: "region-district" },
           (region) => {
+            // 省市区只负责筛帖，不再改写「我的定位」
+            // 定位只由「自动定位 / 手动选点」更新，避免一换市定位跟着跑
             renderGeoBar();
             loadPosts();
-            syncGeoFromSelectedCity(region);
+            const exist = readUserGeo();
+            if (!exist) syncGeoFromSelectedCity(region);
           }
         );
         // 已有「精确」定位时，下方默认跟到同一城市
