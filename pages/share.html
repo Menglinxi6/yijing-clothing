@@ -73,7 +73,7 @@
 
     document.getElementById("post-type").addEventListener("change", () => {
       postTypeFilter = document.getElementById("post-type").value || "";
-      loadPosts();
+      scheduleLoadPosts();
     });
 
     function absorbPickedUserGeo() {
@@ -261,14 +261,32 @@
       return true;
     }
 
-    async function loadPosts() {
+    let postsLoadSeq = 0;
+    let regionFilterTimer = null;
+
+    function scheduleLoadPosts() {
+      // 换省市区：只更新列表，不整页刷新；防抖避免连点狂闪
+      clearTimeout(regionFilterTimer);
+      regionFilterTimer = setTimeout(() => loadPosts({ soft: true }), 180);
+    }
+
+    async function loadPosts(opts = {}) {
+      const soft = !!opts.soft;
       const box = document.getElementById("list");
-      box.innerHTML = `<div class="empty">加载中...</div>`;
+      const seq = ++postsLoadSeq;
+      const hasCards = !!box.querySelector(".post-card, .card");
+      if (!soft || !hasCards) {
+        if (!soft) box.innerHTML = `<div class="empty">加载中...</div>`;
+      } else {
+        box.style.opacity = "0.55";
+        box.style.pointerEvents = "none";
+      }
       try {
         const region = getRegion();
         const extra = { scope: "butler", ...regionToQuery(region) };
         if (postTypeFilter) extra.post_type = postTypeFilter;
         let posts = await api(`/api/posts${geoQuery(extra)}`);
+        if (seq !== postsLoadSeq) return;
         // 管家页只展示带服务位置的作品（朋友圈分享不混进来）
         posts = (posts || []).filter((p) => p.city || p.address || p.merchant_city);
         const hasRegion =
@@ -294,7 +312,13 @@
         }
         box.innerHTML = posts.map(renderPost).join("");
       } catch (e) {
+        if (seq !== postsLoadSeq) return;
         box.innerHTML = `<div class="empty">${e.message}</div>`;
+      } finally {
+        if (seq === postsLoadSeq) {
+          box.style.opacity = "";
+          box.style.pointerEvents = "";
+        }
       }
     }
 
@@ -491,10 +515,9 @@
         getRegion = bindRegionCascade(
           { province: "region-province", city: "region-city", district: "region-district" },
           (region) => {
-            // 省市区只负责筛帖，不再改写「我的定位」
-            // 定位只由「自动定位 / 手动选点」更新，避免一换市定位跟着跑
+            // 省市区只负责筛帖，不再改写「我的定位」；列表软刷新，不整页 reload
             renderGeoBar();
-            loadPosts();
+            scheduleLoadPosts();
             const exist = readUserGeo();
             if (!exist) syncGeoFromSelectedCity(region);
           }
