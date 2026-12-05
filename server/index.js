@@ -2824,7 +2824,7 @@ app.post("/api/posts/:id/comments", async (req, res) => {
   }
 });
 
-/** 仅楼主可删本帖下的评论（含回复） */
+/** 楼主可删本帖任意评论；评论者可删自己的评论（删一级时带下属回复） */
 app.delete("/api/posts/:id/comments/:cid", async (req, res) => {
   try {
     const user = await getUser(req);
@@ -2837,15 +2837,18 @@ app.delete("/api/posts/:id/comments/:cid", async (req, res) => {
       postId,
     ]);
     if (!posts.length) return fail(res, "内容不存在");
-    if (Number(posts[0].user_id) !== Number(user.id)) {
-      return fail(res, "只有楼主可以删除评论", 403);
-    }
 
     const [rows] = await pool.query(
-      "SELECT id FROM post_comments WHERE id=? AND post_id=? LIMIT 1",
+      "SELECT id, user_id FROM post_comments WHERE id=? AND post_id=? LIMIT 1",
       [commentId, postId]
     );
     if (!rows.length) return fail(res, "评论不存在");
+
+    const isPostOwner = Number(posts[0].user_id) === Number(user.id);
+    const isCommentAuthor = Number(rows[0].user_id) === Number(user.id);
+    if (!isPostOwner && !isCommentAuthor) {
+      return fail(res, "只能删除自己的评论，或楼主管理本帖评论", 403);
+    }
 
     // 删一级时一并删下属回复
     try {

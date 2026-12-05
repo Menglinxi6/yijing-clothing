@@ -552,7 +552,7 @@ async function togglePostFavorite(btn, postId) {
   }
 }
 
-function renderOneComment(c, { nested = false, canDelete = false } = {}) {
+function renderOneComment(c, { nested = false, postAuthorId = null, meId = null } = {}) {
   const isAuthor = Number(c.is_author) === 1;
   const role = isAuthor
     ? `<span class="comment-role comment-role--author">楼主</span>`
@@ -560,6 +560,9 @@ function renderOneComment(c, { nested = false, canDelete = false } = {}) {
   const replyHint = c.reply_to_nickname
     ? `<span class="comment-reply-to">回复 <em>@${escapeHtml(c.reply_to_nickname)}</em></span> `
     : "";
+  const isPostOwner = meId != null && Number(meId) === Number(postAuthorId);
+  const isMine = meId != null && Number(meId) === Number(c.user_id);
+  const canDelete = isPostOwner || isMine;
   const delBtn = canDelete
     ? `<button type="button" class="comment-del-btn" data-act="delete-comment" data-cid="${c.id}">删除</button>`
     : "";
@@ -587,14 +590,14 @@ function renderOneComment(c, { nested = false, canDelete = false } = {}) {
     </div>`;
 }
 
-/** 一级评论 + 其下回复；canDelete=楼主可删评论 */
+/** 一级评论 + 其下回复；楼主可删任意，本人可删自己的 */
 function renderCommentList(comments, { postAuthorId } = {}) {
   if (!comments.length) {
     return `<div class="comment-empty">还没有评论，来抢沙发吧</div>`;
   }
   const me = typeof getUser === "function" ? getUser() : null;
-  const canDelete =
-    me && postAuthorId != null && Number(me.id) === Number(postAuthorId);
+  const meId = me?.id ?? null;
+  const opts = { postAuthorId, meId };
   const roots = [];
   const children = new Map();
   for (const c of comments) {
@@ -607,17 +610,17 @@ function renderCommentList(comments, { postAuthorId } = {}) {
   }
   // 无 parent 字段的旧数据：全部当一级
   if (!roots.length && comments.length) {
-    return comments.map((c) => renderOneComment(c, { canDelete })).join("");
+    return comments.map((c) => renderOneComment(c, opts)).join("");
   }
   return roots
     .map((c) => {
       const replies = children.get(Number(c.id)) || [];
       const replyHtml = replies.length
         ? `<div class="comment-replies">${replies
-            .map((r) => renderOneComment(r, { nested: true, canDelete }))
+            .map((r) => renderOneComment(r, { ...opts, nested: true }))
             .join("")}</div>`
         : "";
-      return `${renderOneComment(c, { canDelete })}${replyHtml}`;
+      return `${renderOneComment(c, opts)}${replyHtml}`;
     })
     .join("");
 }
