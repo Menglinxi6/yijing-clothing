@@ -104,6 +104,7 @@
     document.getElementById("keep-media-tip").hidden = !editId;
 
     let selectedPostType = "";
+    let pendingMediaFile = null; // 选点返回后 file input 会丢，用草稿文件补
     const typeChips = document.getElementById("post-type-chips");
     function syncTypeChips() {
       typeChips.querySelectorAll(".type-chip").forEach((btn) => {
@@ -115,12 +116,92 @@
       if (!btn) return;
       selectedPostType = btn.dataset.type || "";
       syncTypeChips();
+      persistDraft();
     });
 
     let picked = needLoc ? readPickedLocation(60 * 60 * 1000) : null;
     const locText = document.getElementById("loc-text");
     const contentEl = document.getElementById("content");
     const DRAFT_LS_KEY = "yijing_publish_content_v1";
+
+    function openPublishMediaDb() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open("yijing_publish_draft", 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains("media")) {
+            db.createObjectStore("media");
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function saveDraftMediaFile(file) {
+      try {
+        const db = await openPublishMediaDb();
+        if (!file) {
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction("media", "readwrite");
+            tx.objectStore("media").delete("current");
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+          });
+          db.close();
+          return;
+        }
+        const buf = await file.arrayBuffer();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction("media", "readwrite");
+          tx.objectStore("media").put(
+            {
+              name: file.name || "upload",
+              type: file.type || "application/octet-stream",
+              buf,
+              ts: Date.now(),
+            },
+            "current"
+          );
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+        db.close();
+      } catch (_) {}
+    }
+
+    async function loadDraftMediaFile() {
+      try {
+        const db = await openPublishMediaDb();
+        const row = await new Promise((resolve, reject) => {
+          const tx = db.transaction("media", "readonly");
+          const req = tx.objectStore("media").get("current");
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        db.close();
+        if (!row?.buf) return null;
+        return new File([row.buf], row.name || "upload", {
+          type: row.type || "application/octet-stream",
+        });
+      } catch (_) {
+        return null;
+      }
+    }
+
+    async function clearDraftMediaFile() {
+      pendingMediaFile = null;
+      try {
+        const db = await openPublishMediaDb();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction("media", "readwrite");
+          tx.objectStore("media").delete("current");
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+        db.close();
+      } catch (_) {}
+    }
 
     function publishReturnPath() {
       const q = new URLSearchParams();
@@ -142,32 +223,54 @@
     function persistDraft() {
       if (editId) return;
       const text = contentEl.value;
+      const payload = {
+        content: text,
+        post_type: selectedPostType || "",
+        ts: Date.now(),
+      };
       try {
-        localStorage.setItem(
-          DRAFT_LS_KEY,
-          JSON.stringify({ content: text, ts: Date.now() })
-        );
+        localStorage.setItem(DRAFT_LS_KEY, JSON.stringify(payload));
       } catch (_) {}
       if (typeof savePageDraft === "function") {
-        savePageDraft("publish", { content: text });
+        savePageDraft("publish", {
+          content: text,
+          post_type: selectedPostType || "",
+        });
       }
     }
 
     function restoreDraft() {
       if (editId) return;
       let text = null;
+      let type = null;
       try {
         const raw = localStorage.getItem(DRAFT_LS_KEY);
         if (raw) {
           const data = JSON.parse(raw);
           if (data && data.content != null) text = String(data.content);
+          if (data && data.post_type) type = String(data.post_type);
         }
       } catch (_) {}
-      if (text == null && typeof readPageDraft === "function") {
+      if (typeof readPageDraft === "function") {
         const draft = readPageDraft("publish");
-        if (draft && draft.content != null) text = String(draft.content);
+        if (draft) {
+          if (text == null && draft.content != null) text = String(draft.content);
+          if (!type && draft.post_type) type = String(draft.post_type);
+        }
       }
       if (text != null) contentEl.value = text;
+      if (type) {
+        selectedPostType = type;
+        syncTypeChips();
+      }
+    }
+
+    async function restoreDraftMedia() {
+      if (editId) return;
+      const file = await loadDraftMediaFile();
+      if (!file) return;
+      pendingMediaFile = file;
+      showLocalMediaPreview(file);
     }
 
     function clearDraft() {
@@ -175,6 +278,7 @@
         localStorage.removeItem(DRAFT_LS_KEY);
       } catch (_) {}
       if (typeof clearPageDraft === "function") clearPageDraft("publish");
+      clearDraftMediaFile();
     }
 
     function showExistingMedia(url, type) {
@@ -236,40 +340,6 @@
       }
     }
 
-    if (!editId) restoreDraft();
-    renderLoc();
-    loadEditPost();
-
-    document.getElementById("pick-location")?.addEventListener(
-      "click",
-      () => {
-        persistDraft();
-      },
-      true
-    );
-    document.getElementById("pick-location")?.addEventListener("click", () => {
-      persistDraft();
-      openMapPicker({ mode: "butler", returnTo: publishReturnPath() });
-    });
-
-    if (needLoc) {
-      if (params.get("picked") === "1") {
-        picked = readPickedLocation(60 * 60 * 1000);
-        if (!editId) restoreDraft();
-        renderLoc();
-        history.replaceState({}, "", publishReturnPath());
-        if (!editId) {
-          setTimeout(restoreDraft, 0);
-          setTimeout(restoreDraft, 50);
-        }
-      }
-    }
-
-    contentEl.addEventListener("input", persistDraft);
-    contentEl.addEventListener("blur", persistDraft);
-    window.addEventListener("pagehide", persistDraft);
-    window.addEventListener("beforeunload", persistDraft);
-
     const mediaInput = document.getElementById("media");
     const uploadBox = document.getElementById("upload-box");
     const preview = document.getElementById("preview");
@@ -283,6 +353,95 @@
       el.classList.add("show");
       setTimeout(() => el.classList.remove("show"), 1600);
     }
+
+    function showLocalMediaPreview(file) {
+      if (!file) return;
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+        objectUrl = null;
+      }
+      keepExistingMedia = false;
+      objectUrl = URL.createObjectURL(file);
+      uploadPlus.hidden = true;
+      uploadTip.hidden = true;
+      preview.hidden = false;
+      preview.classList.add("is-show");
+      uploadBox.classList.add("has-media");
+      if (file.type.startsWith("video/")) {
+        preview.innerHTML = `
+          <video src="${objectUrl}" controls playsinline webkit-playsinline preload="metadata"></video>
+          <button type="button" class="upload-box__change" id="change-media">重新选择</button>
+        `;
+      } else {
+        preview.innerHTML = `
+          <img src="${objectUrl}" alt="预览" />
+          <button type="button" class="upload-box__change" id="change-media">重新选择</button>
+        `;
+      }
+      document.getElementById("change-media").addEventListener("click", (e) => {
+        e.stopPropagation();
+        openPicker();
+      });
+    }
+
+    function clearLocalMediaPreview() {
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+        objectUrl = null;
+      }
+      pendingMediaFile = null;
+      preview.hidden = true;
+      preview.classList.remove("is-show");
+      preview.innerHTML = "";
+      uploadPlus.hidden = false;
+      uploadTip.hidden = false;
+      uploadBox.classList.remove("has-media");
+      keepExistingMedia = false;
+    }
+
+    if (!editId) {
+      restoreDraft();
+      restoreDraftMedia();
+    }
+    renderLoc();
+    loadEditPost();
+
+    document.getElementById("pick-location")?.addEventListener(
+      "click",
+      () => {
+        persistDraft();
+      },
+      true
+    );
+    document.getElementById("pick-location")?.addEventListener("click", async () => {
+      persistDraft();
+      const cur = mediaInput.files[0] || pendingMediaFile;
+      if (cur) await saveDraftMediaFile(cur);
+      openMapPicker({ mode: "butler", returnTo: publishReturnPath() });
+    });
+
+    if (needLoc) {
+      if (params.get("picked") === "1") {
+        picked = readPickedLocation(60 * 60 * 1000);
+        if (!editId) {
+          restoreDraft();
+          restoreDraftMedia();
+        }
+        renderLoc();
+        history.replaceState({}, "", publishReturnPath());
+        if (!editId) {
+          setTimeout(restoreDraft, 0);
+          setTimeout(restoreDraft, 50);
+          setTimeout(() => restoreDraftMedia(), 0);
+          setTimeout(() => restoreDraftMedia(), 80);
+        }
+      }
+    }
+
+    contentEl.addEventListener("input", persistDraft);
+    contentEl.addEventListener("blur", persistDraft);
+    window.addEventListener("pagehide", persistDraft);
+    window.addEventListener("beforeunload", persistDraft);
 
     function openPicker() {
       mediaInput.click();
@@ -299,55 +458,27 @@
       }
     });
 
-    mediaInput.addEventListener("change", () => {
+    mediaInput.addEventListener("change", async () => {
       const file = mediaInput.files[0];
-      if (objectUrl) {
-        URL.revokeObjectURL(objectUrl);
-        objectUrl = null;
-      }
       if (!file) {
         if (editId && editingPost?.media_url) {
           showExistingMedia(editingPost.media_url, editingPost.media_type);
           return;
         }
-        preview.hidden = true;
-        preview.classList.remove("is-show");
-        preview.innerHTML = "";
-        uploadPlus.hidden = false;
-        uploadTip.hidden = false;
-        uploadBox.classList.remove("has-media");
-        keepExistingMedia = false;
+        clearLocalMediaPreview();
+        await saveDraftMediaFile(null);
+        persistDraft();
         return;
       }
 
-      keepExistingMedia = false;
-      objectUrl = URL.createObjectURL(file);
-      uploadPlus.hidden = true;
-      uploadTip.hidden = true;
-      preview.hidden = false;
-      preview.classList.add("is-show");
-      uploadBox.classList.add("has-media");
-
-      if (file.type.startsWith("video/")) {
-        preview.innerHTML = `
-          <video src="${objectUrl}" controls playsinline webkit-playsinline preload="metadata"></video>
-          <button type="button" class="upload-box__change" id="change-media">重新选择</button>
-        `;
-      } else {
-        preview.innerHTML = `
-          <img src="${objectUrl}" alt="预览" />
-          <button type="button" class="upload-box__change" id="change-media">重新选择</button>
-        `;
-      }
-
-      document.getElementById("change-media").addEventListener("click", (e) => {
-        e.stopPropagation();
-        openPicker();
-      });
+      pendingMediaFile = file;
+      showLocalMediaPreview(file);
+      await saveDraftMediaFile(file);
+      persistDraft();
     });
 
     document.getElementById("submit").addEventListener("click", async () => {
-      const file = mediaInput.files[0];
+      const file = mediaInput.files[0] || pendingMediaFile;
       const text = document.getElementById("content").value.trim();
       const hasMedia = Boolean(file) || (editId && keepExistingMedia);
       if (!text && !hasMedia) {
