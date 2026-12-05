@@ -287,9 +287,6 @@
         <button id="send">发送</button>
       </div>
       <div class="chat-panel" id="plus-panel">
-        <button type="button" class="chat-panel__item" data-panel="camera">
-          <span class="chat-panel__ico">📷</span>拍照
-        </button>
         <button type="button" class="chat-panel__item" data-panel="album">
           <span class="chat-panel__ico">🖼</span>图片
         </button>
@@ -300,7 +297,6 @@
     </div>
   </div>
 
-  <input type="file" id="file-camera" accept="image/*" capture="environment" hidden />
   <input type="file" id="file-album" accept="image/*" hidden />
 
   <div class="wardrobe-sheet" id="wardrobe-sheet">
@@ -683,16 +679,10 @@
       const btn = e.target.closest("[data-panel]");
       if (!btn) return;
       const act = btn.dataset.panel;
-      if (act === "camera") document.getElementById("file-camera").click();
-      else if (act === "album") document.getElementById("file-album").click();
+      if (act === "album") document.getElementById("file-album").click();
       else if (act === "wardrobe") openWardrobe();
     });
 
-    document.getElementById("file-camera").onchange = (e) => {
-      const f = e.target.files?.[0];
-      e.target.value = "";
-      sendMediaFile(f, "image");
-    };
     document.getElementById("file-album").onchange = (e) => {
       const f = e.target.files?.[0];
       e.target.value = "";
