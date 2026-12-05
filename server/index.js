@@ -2824,6 +2824,49 @@ app.post("/api/posts/:id/comments", async (req, res) => {
   }
 });
 
+/** 仅楼主可删本帖下的评论（含回复） */
+app.delete("/api/posts/:id/comments/:cid", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const postId = Number(req.params.id);
+    const commentId = Number(req.params.cid);
+    if (!postId || !commentId) return fail(res, "参数错误");
+
+    const [posts] = await pool.query("SELECT id, user_id FROM posts WHERE id=?", [
+      postId,
+    ]);
+    if (!posts.length) return fail(res, "内容不存在");
+    if (Number(posts[0].user_id) !== Number(user.id)) {
+      return fail(res, "只有楼主可以删除评论", 403);
+    }
+
+    const [rows] = await pool.query(
+      "SELECT id FROM post_comments WHERE id=? AND post_id=? LIMIT 1",
+      [commentId, postId]
+    );
+    if (!rows.length) return fail(res, "评论不存在");
+
+    // 删一级时一并删下属回复
+    try {
+      await pool.query(
+        "DELETE FROM post_comments WHERE post_id=? AND (id=? OR parent_id=?)",
+        [postId, commentId, commentId]
+      );
+    } catch (e) {
+      if (e.code !== "ER_BAD_FIELD_ERROR") throw e;
+      await pool.query("DELETE FROM post_comments WHERE id=? AND post_id=?", [
+        commentId,
+        postId,
+      ]);
+    }
+    ok(res, { id: commentId }, "已删除评论");
+  } catch (e) {
+    console.error(e);
+    fail(res, e.message || "删除评论失败");
+  }
+});
+
 app.post("/api/posts/:id/favorite", async (req, res) => {
   try {
     const user = await getUser(req);

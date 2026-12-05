@@ -12,12 +12,12 @@
     <header class="topbar">
       <h1>分享</h1>
       <div class="topbar__right">
-        <a class="history-btn" href="/pages/my-posts.html?scope=share&from=%2Fpages%2Fcommunity.html">我的朋友圈</a>
-        <a class="icon-btn" href="/pages/publish.html?to=share" title="发布穿搭">+</a>
+        <a class="history-btn" id="my-moments-btn" href="/pages/my-posts.html?scope=share&from=%2Fpages%2Fcommunity.html">我的朋友圈</a>
+        <a class="icon-btn" id="community-publish" href="/pages/publish.html?to=share" title="发布穿搭">+</a>
       </div>
     </header>
     <div class="section" style="padding-bottom:0">
-      <p class="muted" style="margin:0">普通用户发布在这里；右上角可看「我的朋友圈」</p>
+      <p class="muted" style="margin:0" id="community-hint">普通用户发布在这里；右上角可看「我的朋友圈」</p>
     </div>
 
     <div class="post-list" id="list"><div class="empty">加载中...</div></div>
@@ -30,7 +30,29 @@
     const user = requireLogin();
     if (user) {
       mountBottomNav("community");
+      syncButlerPublishGate();
       loadPosts();
+    }
+
+    /** 认证管家不在分享页发帖，去管家页发布 */
+    async function syncButlerPublishGate() {
+      const pub = document.getElementById("community-publish");
+      const hint = document.getElementById("community-hint");
+      let isButler = Number(user?.is_merchant) === 1;
+      try {
+        const me = await api("/api/me");
+        setUser({ ...getUser(), ...me });
+        isButler = Number(me.is_merchant) === 1;
+      } catch (_) {}
+      if (isButler) {
+        if (pub) pub.hidden = true;
+        if (hint) {
+          hint.textContent =
+            "认证管家请在「管家」页发布服务内容；这里只浏览普通用户分享";
+        }
+      } else if (pub) {
+        pub.hidden = false;
+      }
     }
 
     function toast(msg) {

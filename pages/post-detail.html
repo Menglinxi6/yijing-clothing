@@ -191,7 +191,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=nav4"></script>
+  <script src="/js/common.js?v=nav5"></script>
   <script>
     const me = requireLogin();
     const params = new URLSearchParams(location.search);
@@ -369,7 +369,9 @@
       try {
         const list = await api(`/api/posts/${postId}/comments`);
         document.getElementById("c-count").textContent = `（${list.length}）`;
-        box.innerHTML = renderCommentList(list);
+        box.innerHTML = renderCommentList(list, {
+          postAuthorId: post?.user_id,
+        });
       } catch (e) {
         box.innerHTML = `<div class="empty">${escapeHtml(e.message)}</div>`;
       }
@@ -389,13 +391,27 @@
       }
     }
 
-    document.getElementById("comments").addEventListener("click", (e) => {
+    document.getElementById("comments").addEventListener("click", async (e) => {
       const profile = e.target.closest('[data-act="profile"]');
       if (profile) {
         const uid = Number(profile.dataset.uid || 0);
         if (uid) {
           const back = encodeURIComponent(location.pathname + location.search);
           location.href = `/pages/user-home.html?id=${uid}&from=${back}`;
+        }
+        return;
+      }
+      const delBtn = e.target.closest('[data-act="delete-comment"]');
+      if (delBtn) {
+        const cid = Number(delBtn.dataset.cid || 0);
+        if (!cid) return;
+        if (!confirm("确定删除这条评论？")) return;
+        try {
+          await api(`/api/posts/${postId}/comments/${cid}`, { method: "DELETE" });
+          toast("已删除评论");
+          await loadComments();
+        } catch (err) {
+          toast(err.message || "删除失败");
         }
         return;
       }

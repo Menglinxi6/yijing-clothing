@@ -552,13 +552,16 @@ async function togglePostFavorite(btn, postId) {
   }
 }
 
-function renderOneComment(c, { nested = false } = {}) {
+function renderOneComment(c, { nested = false, canDelete = false } = {}) {
   const isAuthor = Number(c.is_author) === 1;
   const role = isAuthor
     ? `<span class="comment-role comment-role--author">楼主</span>`
     : `<span class="comment-role">用户</span>`;
   const replyHint = c.reply_to_nickname
     ? `<span class="comment-reply-to">回复 <em>@${escapeHtml(c.reply_to_nickname)}</em></span> `
+    : "";
+  const delBtn = canDelete
+    ? `<button type="button" class="comment-del-btn" data-act="delete-comment" data-cid="${c.id}">删除</button>`
     : "";
   return `
     <div class="comment-item ${isAuthor ? "is-author" : ""} ${nested ? "is-reply" : ""}"
@@ -574,18 +577,24 @@ function renderOneComment(c, { nested = false } = {}) {
           <span class="muted">${formatTime(c.created_at)}</span>
         </div>
         <p>${replyHint}${escapeHtml(c.content)}</p>
-        <button type="button" class="comment-reply-btn" data-act="reply-comment"
-          data-cid="${c.id}" data-uid="${c.user_id}"
-          data-name="${escapeHtml(c.nickname || "用户")}">回复</button>
+        <div class="comment-item__actions">
+          <button type="button" class="comment-reply-btn" data-act="reply-comment"
+            data-cid="${c.id}" data-uid="${c.user_id}"
+            data-name="${escapeHtml(c.nickname || "用户")}">回复</button>
+          ${delBtn}
+        </div>
       </div>
     </div>`;
 }
 
-/** 一级评论 + 其下回复（所有人可回复） */
-function renderCommentList(comments) {
+/** 一级评论 + 其下回复；canDelete=楼主可删评论 */
+function renderCommentList(comments, { postAuthorId } = {}) {
   if (!comments.length) {
     return `<div class="comment-empty">还没有评论，来抢沙发吧</div>`;
   }
+  const me = typeof getUser === "function" ? getUser() : null;
+  const canDelete =
+    me && postAuthorId != null && Number(me.id) === Number(postAuthorId);
   const roots = [];
   const children = new Map();
   for (const c of comments) {
@@ -598,15 +607,17 @@ function renderCommentList(comments) {
   }
   // 无 parent 字段的旧数据：全部当一级
   if (!roots.length && comments.length) {
-    return comments.map((c) => renderOneComment(c)).join("");
+    return comments.map((c) => renderOneComment(c, { canDelete })).join("");
   }
   return roots
     .map((c) => {
       const replies = children.get(Number(c.id)) || [];
       const replyHtml = replies.length
-        ? `<div class="comment-replies">${replies.map((r) => renderOneComment(r, { nested: true })).join("")}</div>`
+        ? `<div class="comment-replies">${replies
+            .map((r) => renderOneComment(r, { nested: true, canDelete }))
+            .join("")}</div>`
         : "";
-      return `${renderOneComment(c)}${replyHtml}`;
+      return `${renderOneComment(c, { canDelete })}${replyHtml}`;
     })
     .join("");
 }
@@ -629,7 +640,9 @@ async function openCommentsPanel(card) {
   const listEl = panel.querySelector(".comment-list");
   try {
     const comments = await api(`/api/posts/${postId}/comments`);
-    listEl.innerHTML = renderCommentList(comments);
+    listEl.innerHTML = renderCommentList(comments, {
+      postAuthorId: card.dataset.uid,
+    });
     const btn = card.querySelector('[data-act="toggle-comments"]');
     if (btn) btn.innerHTML = `<span class="action-ico">💬</span> ${comments.length}`;
   } catch (e) {
@@ -649,6 +662,16 @@ async function handlePostCommentAction(e, { reload } = {}) {
   if (act === "toggle-comments") {
     const from = encodeURIComponent(location.pathname + location.search);
     location.href = `/pages/post-detail.html?id=${postId}&from=${from}`;
+    return true;
+  }
+
+  if (act === "delete-comment") {
+    const cid = Number(btn.dataset.cid || 0);
+    if (!cid) return true;
+    if (!confirm("确定删除这条评论？")) return true;
+    await api(`/api/posts/${postId}/comments/${cid}`, { method: "DELETE" });
+    await openCommentsPanel(card);
+    if (typeof reload === "function") reload();
     return true;
   }
 

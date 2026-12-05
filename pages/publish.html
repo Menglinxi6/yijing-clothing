@@ -62,6 +62,10 @@
     const params = new URLSearchParams(location.search);
     const editId = Number(params.get("edit") || 0) || 0;
     const toShare = params.get("to") === "share";
+    // 管家不在分享页发新帖（编辑自己的朋友圈旧帖仍允许带 to=share）
+    if (isButler && toShare && !editId) {
+      location.replace("/pages/publish.html");
+    }
     const needLoc = isButler && !toShare;
 
     function publishBackUrl() {

@@ -528,7 +528,14 @@ img, video { max-width: 100%; display: block; }
   color: #c45c26;
   font-weight: 600;
 }
-.comment-reply-btn {
+.comment-item__actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 2px;
+}
+.comment-reply-btn,
+.comment-del-btn {
   border: 0;
   background: transparent;
   color: #8a8378;
@@ -538,6 +545,8 @@ img, video { max-width: 100%; display: block; }
   cursor: pointer;
 }
 .comment-reply-btn:active { color: #c45c26; }
+.comment-del-btn { color: #c45c26; }
+.comment-del-btn:active { opacity: 0.75; }
 .comment-replies {
   margin: 6px 0 0 36px;
   display: flex;
