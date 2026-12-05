@@ -423,11 +423,12 @@ app.get("/api/me", async (req, res) => {
     const base = rows[0] || user;
     const permissions = await getUserPermissions(user.id);
     const roles = await getUserRoles(user.id);
+    const hasAdminPerm = permissions.some((p) => String(p).startsWith("admin."));
     ok(res, {
       ...base,
       permissions,
       roles,
-      can_admin: permissions.length > 0 || Number(base.is_admin) === 1,
+      can_admin: hasAdminPerm || Number(base.is_admin) === 1,
     });
   } catch (e) {
     console.error(e);

@@ -135,10 +135,11 @@
         const adminEntry = document.getElementById("admin-entry");
         const isButler = Number(me.is_merchant) === 1;
         const isAdmin = Number(me.is_admin) === 1;
-        const canAdmin =
-          isAdmin ||
-          me.can_admin ||
-          (Array.isArray(me.permissions) && me.permissions.length > 0);
+        // 仅超级管理员，或明确拥有 admin.* 后台权限；普通用户/管家不可见
+        const adminPerms = (Array.isArray(me.permissions) ? me.permissions : []).filter(
+          (p) => String(p).startsWith("admin.")
+        );
+        const canAdmin = isAdmin || adminPerms.length > 0;
 
         adminEntry.hidden = !canAdmin;
         const butlerPostsEntry = document.getElementById("butler-posts-entry");

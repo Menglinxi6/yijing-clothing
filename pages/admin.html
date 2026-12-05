@@ -113,8 +113,9 @@
       setUser({ ...getUser(), ...data });
       me = data;
       perms = Array.isArray(data.permissions) ? data.permissions : [];
-      if (!data.can_admin && !Number(data.is_admin) && !perms.length) {
-        toast("无管理员权限");
+      const adminPerms = perms.filter((p) => String(p).startsWith("admin."));
+      if (!Number(data.is_admin) && !adminPerms.length) {
+        toast("无管理员权限，普通用户不能进入后台");
         setTimeout(() => (location.href = "/pages/mine.html"), 600);
         return false;
       }
