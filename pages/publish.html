@@ -122,7 +122,12 @@
     let picked = needLoc ? readPickedLocation(60 * 60 * 1000) : null;
     const locText = document.getElementById("loc-text");
     const contentEl = document.getElementById("content");
-    const DRAFT_LS_KEY = "yijing_publish_content_v1";
+    // 朋友圈草稿和管家草稿分开，避免串台
+    const DRAFT_LS_KEY = needLoc
+      ? "yijing_publish_butler_v1"
+      : "yijing_publish_share_v1";
+    const DRAFT_PAGE_KEY = needLoc ? "publish_butler" : "publish_share";
+    const DRAFT_MEDIA_KEY = needLoc ? "butler" : "share";
 
     function openPublishMediaDb() {
       return new Promise((resolve, reject) => {
@@ -144,7 +149,7 @@
         if (!file) {
           await new Promise((resolve, reject) => {
             const tx = db.transaction("media", "readwrite");
-            tx.objectStore("media").delete("current");
+            tx.objectStore("media").delete(DRAFT_MEDIA_KEY);
             tx.oncomplete = () => resolve();
             tx.onerror = () => reject(tx.error);
           });
@@ -161,7 +166,7 @@
               buf,
               ts: Date.now(),
             },
-            "current"
+            DRAFT_MEDIA_KEY
           );
           tx.oncomplete = () => resolve();
           tx.onerror = () => reject(tx.error);
@@ -175,7 +180,7 @@
         const db = await openPublishMediaDb();
         const row = await new Promise((resolve, reject) => {
           const tx = db.transaction("media", "readonly");
-          const req = tx.objectStore("media").get("current");
+          const req = tx.objectStore("media").get(DRAFT_MEDIA_KEY);
           req.onsuccess = () => resolve(req.result);
           req.onerror = () => reject(req.error);
         });
@@ -195,7 +200,7 @@
         const db = await openPublishMediaDb();
         await new Promise((resolve, reject) => {
           const tx = db.transaction("media", "readwrite");
-          tx.objectStore("media").delete("current");
+          tx.objectStore("media").delete(DRAFT_MEDIA_KEY);
           tx.oncomplete = () => resolve();
           tx.onerror = () => reject(tx.error);
         });
@@ -220,8 +225,10 @@
       }
     }
 
+    let draftAllowed = true; // 发布成功后禁止再写回草稿（避免跳转前 beforeunload 把旧字又存回去）
+
     function persistDraft() {
-      if (editId) return;
+      if (editId || !draftAllowed) return;
       const text = contentEl.value;
       const payload = {
         content: text,
@@ -232,7 +239,7 @@
         localStorage.setItem(DRAFT_LS_KEY, JSON.stringify(payload));
       } catch (_) {}
       if (typeof savePageDraft === "function") {
-        savePageDraft("publish", {
+        savePageDraft(DRAFT_PAGE_KEY, {
           content: text,
           post_type: selectedPostType || "",
         });
@@ -252,7 +259,7 @@
         }
       } catch (_) {}
       if (typeof readPageDraft === "function") {
-        const draft = readPageDraft("publish");
+        const draft = readPageDraft(DRAFT_PAGE_KEY);
         if (draft) {
           if (text == null && draft.content != null) text = String(draft.content);
           if (!type && draft.post_type) type = String(draft.post_type);
@@ -274,10 +281,11 @@
     }
 
     function clearDraft() {
+      draftAllowed = false;
       try {
         localStorage.removeItem(DRAFT_LS_KEY);
       } catch (_) {}
-      if (typeof clearPageDraft === "function") clearPageDraft("publish");
+      if (typeof clearPageDraft === "function") clearPageDraft(DRAFT_PAGE_KEY);
       clearDraftMediaFile();
     }
 
