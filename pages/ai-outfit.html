@@ -831,30 +831,8 @@
     };
     document.getElementById("btn-wardrobe").onclick = toggleWardrobe;
     document.getElementById("wardrobe-send").onclick = closeWardrobePanel;
-    document.getElementById("btn-locate").onclick = async () => {
-      const btn = document.getElementById("btn-locate");
-      btn.disabled = true;
-      btn.textContent = "定位中…";
-      try {
-        if (typeof locateAddressByAmap !== "function") throw new Error("定位组件未加载");
-        const loc = await locateAddressByAmap({ force: true });
-        saveUserGeo({
-          lng: loc.lng,
-          lat: loc.lat,
-          address: loc.address,
-          city: loc.city,
-        });
-        const tip = `已定位：${loc.city || ""}${loc.address ? " · " + loc.address : ""}，可以说需求让我匹配管家。`;
-        addBubble(tip, "sys");
-        saveMsg("system", tip);
-        toast("定位成功");
-      } catch (e) {
-        toast(e.message || "定位失败，可去管家页手动选点");
-        addBubble("定位失败。可到管家页手动选点后再来匹配。", "sys");
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "定位";
-      }
+    document.getElementById("btn-locate").onclick = () => {
+      openMapPicker({ mode: "butler", returnTo: "/pages/ai-outfit.html" });
     };
 
     sendBtn.onclick = () => sendMessage();
@@ -865,13 +843,41 @@
       }
     });
 
+    function absorbPickedGeo() {
+      if (new URLSearchParams(location.search).get("picked") !== "1") return false;
+      const picked = typeof readPickedLocation === "function" ? readPickedLocation(60 * 60 * 1000) : null;
+      if (picked?.lng != null && picked?.lat != null) {
+        saveUserGeo({
+          lng: picked.lng,
+          lat: picked.lat,
+          address: picked.address,
+          city: picked.city,
+          rough: false,
+          source: "manual-pick",
+        });
+        if (typeof clearPickedLocation === "function") clearPickedLocation();
+        history.replaceState({}, "", "/pages/ai-outfit.html");
+        return true;
+      }
+      history.replaceState({}, "", "/pages/ai-outfit.html");
+      return false;
+    }
+
     (async function init() {
+      const justPicked = absorbPickedGeo();
       try {
         const list = await api("/api/ai/chats");
         if (list?.length) await openSession(list[0].id);
         else showIntro();
       } catch (_) {
         showIntro();
+      }
+      if (justPicked) {
+        const g = readUserGeo();
+        const tip = `已选定位置：${g?.city || ""}${g?.address ? " · " + g.address : ""}，可以说需求让我匹配附近管家。`;
+        addBubble(tip, "sys");
+        saveMsg("system", tip);
+        toast("位置已更新");
       }
       try {
         const prompts = await api("/api/ai/quick-prompts");

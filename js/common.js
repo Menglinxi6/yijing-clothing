@@ -10,6 +10,7 @@ const PAGE_PARENT = {
   "/pages/order-detail.html": "/pages/my-orders.html",
   "/pages/chat-room.html": "/pages/chat.html",
   "/pages/map-picker.html": "/pages/home.html",
+  "/pages/ai-outfit.html": "/pages/home.html",
   "/pages/image-manage.html": "/pages/home.html",
   "/pages/butler-book.html": "/pages/share.html",
   "/pages/pay.html": "/pages/my-orders.html",
