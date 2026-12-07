@@ -20,18 +20,6 @@
       background: rgba(255,255,255,0.92);
       backdrop-filter: blur(8px);
     }
-    .ai-actions {
-      display: flex;
-      gap: 8px;
-      padding: 0 14px 8px;
-      flex-shrink: 0;
-    }
-    .ai-actions .btn {
-      flex: 1;
-      width: auto;
-      padding: 9px 10px;
-      font-size: 0.82rem;
-    }
     .ai-messages {
       flex: 1;
       overflow: auto;
@@ -114,6 +102,26 @@
       font-size: 0.78rem;
       font-weight: 700;
       white-space: nowrap;
+    }
+    .tool-row {
+      display: flex;
+      gap: 8px;
+      padding: 0 14px 6px;
+      flex-shrink: 0;
+    }
+    .tool-chip {
+      border: 1px solid #c9ddd2;
+      background: #fff;
+      color: #2f4a3c;
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.78rem;
+      cursor: pointer;
+    }
+    .tool-chip--solid {
+      background: #2f4a3c;
+      color: #fff;
+      border-color: #2f4a3c;
     }
     .quick-row {
       display: flex;
@@ -213,18 +221,17 @@
 <body>
   <div class="ai-shell">
     <header class="topbar">
-      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/home.html'">←</button>
+      <button class="icon-btn icon-btn--ghost" type="button" id="back-btn">←</button>
       <h1>AI 匹配管家</h1>
       <span style="width:36px"></span>
     </header>
 
-    <div class="ai-actions">
-      <button type="button" class="btn btn--blue" id="btn-publish">发布衣橱</button>
-      <button type="button" class="btn btn--soft" id="btn-locate">定位匹配</button>
-    </div>
-
     <div class="ai-messages" id="messages"></div>
     <div class="quick-row" id="quick-row"></div>
+    <div class="tool-row">
+      <button type="button" class="tool-chip tool-chip--solid" id="btn-wardrobe">我的衣橱</button>
+      <button type="button" class="tool-chip" id="btn-locate">定位</button>
+    </div>
 
     <div class="ai-composer">
       <input id="input" maxlength="500" placeholder="说需求：附近上门整理衣橱…" autocomplete="off" />
@@ -282,18 +289,8 @@
       return { lng: g.lng, lat: g.lat };
     }
 
-    function openPublishWardrobe() {
-      try {
-        localStorage.setItem(
-          "yijing_publish_share_v1",
-          JSON.stringify({
-            content:
-              "【衣橱需求】希望附近管家上门帮忙整理/搭配，已在衣境建好衣橱，方便对接。",
-            ts: Date.now(),
-          })
-        );
-      } catch (_) {}
-      location.href = "/pages/publish.html?from=ai-wardrobe";
+    function openWardrobe() {
+      location.href = "/pages/image-manage.html?from=ai";
     }
 
     function renderButlers(list) {
@@ -323,14 +320,14 @@
     }
 
     function setQuick(list) {
-      state.quick = list || [];
+      state.quick = (list || []).filter((t) => !/发布衣橱|朋友圈/.test(String(t)));
       quickRow.innerHTML = state.quick
         .map((t) => `<button type="button" class="quick-chip" data-q="${String(t).replace(/"/g, "&quot;")}">${t}</button>`)
         .join("");
       quickRow.querySelectorAll(".quick-chip").forEach((el) => {
         el.onclick = () => {
           const q = el.dataset.q;
-          if (/发布衣橱/.test(q)) return openPublishWardrobe();
+          if (/我的衣橱|发布衣橱/.test(q)) return openWardrobe();
           inputEl.value = q;
           sendMessage(q);
         };
@@ -399,12 +396,6 @@
       const message = String(text || inputEl.value || "").trim();
       if (!message || state.busy) return;
 
-      if (/发布衣橱/.test(message)) {
-        addBubble(message, "me");
-        openPublishWardrobe();
-        return;
-      }
-
       state.busy = true;
       sendBtn.disabled = true;
       inputEl.value = "";
@@ -427,20 +418,11 @@
           },
         });
         typing.remove();
-        addBubble(data.reply || "暂时没有合适人选，换个需求或先发布衣橱试试。", "bot");
+        addBubble(data.reply || "暂时没有合适人选，换个需求或先看我的衣橱。", "bot");
         state.history.push({ role: "assistant", content: data.reply || "" });
         if (state.history.length > 16) state.history = state.history.slice(-16);
         renderButlers(data.butlers || []);
         setQuick(data.quick_replies?.length ? data.quick_replies : state.quick);
-        if (data.open_publish && data.navigate) {
-          setTimeout(() => {
-            location.href = data.navigate;
-          }, 600);
-        } else if (data.navigate && !data.open_publish) {
-          setTimeout(() => {
-            location.href = data.navigate;
-          }, 700);
-        }
       } catch (e) {
         typing.remove();
         addBubble(e.message || "网络异常，请稍后再试", "bot");
@@ -452,7 +434,10 @@
       }
     }
 
-    document.getElementById("btn-publish").onclick = openPublishWardrobe;
+    document.getElementById("back-btn").onclick = () => {
+      location.href = "/pages/home.html";
+    };
+    document.getElementById("btn-wardrobe").onclick = openWardrobe;
     document.getElementById("btn-locate").onclick = async () => {
       const btn = document.getElementById("btn-locate");
       btn.disabled = true;
@@ -470,7 +455,7 @@
         toast("定位成功");
       } catch (e) {
         toast(e.message || "定位失败，可去管家页手动选点");
-        addBubble("定位失败。可先点「发布衣橱」，或到管家页手动选点后再来匹配。", "sys");
+        addBubble("定位失败。可到管家页手动选点后再来匹配。", "sys");
       } finally {
         btn.disabled = false;
         btn.textContent = "定位匹配";
@@ -487,18 +472,22 @@
 
     (async function init() {
       addBubble("说出你的需求，我按位置和服务类型匹配靠谱管家，推送主页给你点开联系。", "bot");
-      addBubble("也可先点「发布衣橱」发需求，再让我帮你对接。", "sys");
+      addBubble("底部「我的衣橱」可查看已添加的衣服件数。", "sys");
       const g = readUserGeo();
       if (g) {
         addBubble(`当前定位：${g.city || ""}${g.address ? " · " + g.address : ""}`, "sys");
       } else {
-        addBubble("尚未定位：点「定位匹配」后，推荐会更准。", "sys");
+        addBubble("尚未定位：点底部「定位」后，推荐会更准。", "sys");
       }
       try {
         const prompts = await api("/api/ai/quick-prompts");
-        setQuick(prompts?.length ? prompts : ["帮我找附近衣橱整理管家", "需要上门妆造化妆", "发布衣橱需求"]);
+        setQuick(
+          (prompts || []).filter((t) => !/发布衣橱|我的衣橱/.test(t)).length
+            ? prompts.filter((t) => !/发布衣橱|我的衣橱/.test(t))
+            : ["帮我找附近衣橱整理管家", "需要上门妆造化妆", "找形象管理顾问"]
+        );
       } catch (_) {
-        setQuick(["帮我找附近衣橱整理管家", "需要上门妆造化妆", "找形象管理顾问", "发布衣橱需求"]);
+        setQuick(["帮我找附近衣橱整理管家", "需要上门妆造化妆", "找形象管理顾问"]);
       }
       inputEl.focus();
     })();

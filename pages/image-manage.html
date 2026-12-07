@@ -36,7 +36,7 @@
 <body>
   <div class="app-shell">
     <header class="topbar">
-      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/home.html'">←</button>
+      <button class="icon-btn icon-btn--ghost" type="button" id="back-btn">←</button>
       <h1>我的衣柜和搭配</h1>
       <span style="width:36px"></span>
     </header>
@@ -101,6 +101,10 @@
   <script src="/js/alipay-pay.js"></script>
   <script>
     requireLogin();
+    document.getElementById("back-btn").onclick = () => {
+      const from = new URLSearchParams(location.search).get("from");
+      location.href = from === "ai" ? "/pages/ai-outfit.html" : "/pages/home.html";
+    };
     const FREE_LIMIT = 10;
     const UNLOCK_FEE = 5;
     let quota = { count: 0, freeLimit: FREE_LIMIT, unlocked: false, canAdd: true, unlockFee: UNLOCK_FEE };

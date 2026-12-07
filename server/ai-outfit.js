@@ -14,7 +14,6 @@ const QUICK_PROMPTS = [
   "帮我找附近衣橱整理管家",
   "需要上门妆造化妆",
   "找形象管理顾问",
-  "发布衣橱需求",
 ];
 
 const CATEGORY_ALIAS = [
@@ -133,7 +132,7 @@ async function callMatchLlm({ message, history, merchants, wardrobeCount, profil
 1. 只能从给定候选管家里选，禁止虚构。
 2. 优先：服务类型匹配、距离近、可私聊联系（can_chat=true）。
 3. 用口语简短中文回复；引导用户点卡片查看主页或立即联系。
-4. 若用户要「发布衣橱」，告诉他点「发布衣橱」按钮发需求，管家更容易接单。
+4. 衣橱件数在「我的衣橱」页查看，不要引导去发朋友圈或发布页。
 5. 必须返回严格 JSON（不要 markdown）：
 {"reply":"回复文案","merchant_ids":[1,2],"reasons":{"1":"推荐理由"},"quick_replies":["短句"]}
 6. merchant_ids 最多 3 个；没有合适人选时给空数组并说明原因（如未定位、附近无人）。
@@ -205,11 +204,9 @@ function ruleMatchReply({ message, merchants, hasGeo, wardrobeCount }) {
     return {
       mode: "need_geo",
       reply:
-        "先定位或手动选点，我才能按服务半径给你匹配附近靠谱管家。也可以先点「发布衣橱」把需求发出来。",
+        "先定位或手动选点，我才能按服务半径给你匹配附近靠谱管家。衣橱里有多少件，点底部「我的衣橱」查看。",
       butlers: [],
-      quick_replies: ["帮我找附近衣橱整理管家", "发布衣橱需求", "需要上门妆造化妆"],
-      navigate: null,
-      open_publish: /发布衣橱|发需求/.test(message),
+      quick_replies: ["帮我找附近衣橱整理管家", "需要上门妆造化妆", "找形象管理顾问"],
     };
   }
 
@@ -217,11 +214,10 @@ function ruleMatchReply({ message, merchants, hasGeo, wardrobeCount }) {
     return {
       mode: "empty",
       reply: preferCat
-        ? `附近暂时没有「${preferCat}」类管家。可换个需求描述，或先发布衣橱需求等管家来接。`
-        : "附近暂未匹配到管家。确认已定位后重试，或发布衣橱需求让管家看到你。",
+        ? `附近暂时没有「${preferCat}」类管家。可以换个需求，或先到「我的衣橱」看已有衣服。`
+        : "附近暂未匹配到管家。确认已定位后重试。",
       butlers: [],
-      quick_replies: ["发布衣橱需求", "找形象管理顾问", "需要上门妆造化妆"],
-      open_publish: /发布衣橱|发需求/.test(message),
+      quick_replies: ["找形象管理顾问", "需要上门妆造化妆", "帮我找附近衣橱整理管家"],
     };
   }
 
@@ -234,8 +230,7 @@ function ruleMatchReply({ message, merchants, hasGeo, wardrobeCount }) {
         }`
       : `已按距离为你筛出靠谱管家：${names}。点开主页看看作品，合适就直接联系。`,
     butlers,
-    quick_replies: ["发布衣橱需求", "再换一批更近的", "需要上门妆造化妆"],
-    open_publish: /发布衣橱|发需求/.test(message),
+    quick_replies: ["再换一批更近的", "需要上门妆造化妆", "找形象管理顾问"],
   };
 }
 
@@ -256,15 +251,12 @@ async function chatOutfit(input) {
     };
   }
 
-  if (/发布衣橱|发衣橱|发需求/.test(message)) {
+  if (/我的衣橱|发布衣橱|衣橱有多少|看看衣橱/.test(message)) {
     return {
-      mode: "publish",
-      reply:
-        "好，去发布衣橱需求吧。写清位置与期望（整理/妆造/形象），发布后管家更容易找到你；发完回来我还能继续帮你匹配联系。",
+      mode: "wardrobe",
+      reply: "衣橱件数在「我的衣橱」里看，点输入框上方的「我的衣橱」即可，不会跳到分享发布页。",
       butlers: [],
-      quick_replies: ["帮我找附近衣橱整理管家", "需要上门妆造化妆"],
-      open_publish: true,
-      navigate: "/pages/publish.html?from=ai-wardrobe",
+      quick_replies: QUICK_PROMPTS,
     };
   }
 
@@ -298,9 +290,8 @@ async function chatOutfit(input) {
       butlers,
       recommendations: [], // 兼容旧前端字段
       quick_replies: Array.isArray(parsed.quick_replies)
-        ? parsed.quick_replies.map(String).slice(0, 4)
+        ? parsed.quick_replies.map(String).filter((t) => !/发布/.test(t)).slice(0, 4)
         : QUICK_PROMPTS.slice(0, 3),
-      open_publish: /发布衣橱|发需求/.test(message + (parsed.reply || "")),
       ai_error: aiError,
     };
   }
