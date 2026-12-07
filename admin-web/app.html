@@ -31,8 +31,8 @@
           <p class="muted" id="page-desc">连接前台同一套用户、内容、订单与 RBAC</p>
         </div>
         <div class="main__actions">
-          <a class="btn-ghost" href="/" target="_blank" rel="noopener">打开前台</a>
-          <a class="btn-ghost" href="/pages/admin-map.html" target="_blank" rel="noopener">MassMarks 地图</a>
+          <button type="button" class="btn-ghost" id="link-app">打开前台</button>
+          <button type="button" class="btn-ghost" id="link-map">MassMarks 地图</button>
           <button type="button" class="btn-ghost" id="refresh-btn">刷新</button>
         </div>
       </header>
@@ -62,8 +62,25 @@
   <div class="toast" id="toast"></div>
 
   <script src="/js/regions.js?v=5"></script>
-  <script src="./js/config.js"></script>
-  <script src="./js/api.js"></script>
-  <script src="./js/app.js?v=3"></script>
+  <script src="./js/config.js?v=6"></script>
+  <script src="./js/api.js?v=6"></script>
+  <script src="./js/app.js?v=6"></script>
+  <script>
+    (function () {
+      function openWithFrontSession(path) {
+        const admin = window.AdminAPI?.getAdmin?.();
+        if (admin?.id) window.AdminAPI.syncFrontUser(admin);
+        window.open(path, "_blank", "noopener");
+      }
+      document.getElementById("link-app")?.addEventListener("click", () => {
+        openWithFrontSession("/");
+      });
+      document.getElementById("link-map")?.addEventListener("click", () => {
+        const admin = window.AdminAPI?.getAdmin?.();
+        const uid = admin?.id || "";
+        openWithFrontSession(`/pages/admin-map.html?uid=${encodeURIComponent(uid)}`);
+      });
+    })();
+  </script>
 </body>
 </html>

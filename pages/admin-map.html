@@ -62,7 +62,7 @@
 <body>
   <div class="map-page">
     <div class="map-toolbar">
-      <button type="button" onclick="location.href='/pages/admin.html'">← 后台</button>
+      <button type="button" onclick="location.href='/admin-web/app.html'">← 后台</button>
       <h1>地图渲染对比演示</h1>
       <button type="button" class="mode-btn is-warn" data-mode="marker">普通Marker·2千点</button>
       <button type="button" class="mode-btn is-active" data-mode="mass" data-n="10000">MassMarks·1万</button>
@@ -82,6 +82,14 @@
   <script src="/js/amap-config.js"></script>
   <script src="/js/common.js?v=nav3"></script>
   <script>
+    // 管理后台跨项目跳入：?uid=管理员id
+    (function () {
+      const uid = Number(new URLSearchParams(location.search).get("uid") || 0);
+      if (uid) {
+        const cur = typeof getUser === "function" ? getUser() : null;
+        setUser({ ...(cur || {}), id: uid });
+      }
+    })();
     requireLogin();
 
     let map = null;
@@ -225,12 +233,16 @@
       setStats("正在校验权限…");
       const data = await api("/api/me");
       setUser({ ...getUser(), ...data });
+      const perms = data.permissions || [];
       const ok =
         Number(data.is_admin) === 1 ||
-        (data.permissions || []).includes("admin.map");
+        Number(data.can_admin) === 1 ||
+        data.can_admin === true ||
+        perms.includes("admin.map") ||
+        perms.some((p) => String(p).startsWith("admin."));
       if (!ok) {
         toast("无演示权限");
-        setTimeout(() => (location.href = "/pages/admin.html"), 700);
+        setTimeout(() => (location.href = "/admin-web/app.html"), 700);
         return false;
       }
       return true;

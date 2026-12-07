@@ -209,9 +209,29 @@ function requireAdmin(user) {
   return Boolean(user && Number(user.is_admin) === 1);
 }
 
-/** RBAC：用户权限码列表（兼容 is_admin=1 → 全部权限） */
+const ALL_ADMIN_PERMS = [
+  "admin.overview",
+  "admin.users",
+  "admin.posts",
+  "admin.orders",
+  "admin.merchants",
+  "admin.roles",
+  "admin.geo",
+  "admin.map",
+];
+
+/** RBAC：用户权限码列表（is_admin=1 → 全部后台权限） */
 async function getUserPermissions(userId) {
   if (!userId) return [];
+  try {
+    const [urows] = await pool.query(
+      "SELECT is_admin FROM users WHERE id=? LIMIT 1",
+      [userId]
+    );
+    if (Number(urows[0]?.is_admin) === 1) return [...ALL_ADMIN_PERMS];
+  } catch (e) {
+    if (e.code !== "ER_BAD_FIELD_ERROR") throw e;
+  }
   try {
     const [rows] = await pool.query(
       `SELECT DISTINCT p.code
@@ -221,28 +241,11 @@ async function getUserPermissions(userId) {
        WHERE ur.user_id = ?`,
       [userId]
     );
-    const codes = rows.map((r) => r.code);
-    if (codes.length) return codes;
+    return rows.map((r) => r.code);
   } catch (e) {
-    if (e.code !== "ER_NO_SUCH_TABLE") throw e;
+    if (e.code === "ER_NO_SUCH_TABLE") return [];
+    throw e;
   }
-  const [urows] = await pool.query(
-    "SELECT is_admin FROM users WHERE id=? LIMIT 1",
-    [userId]
-  );
-  if (Number(urows[0]?.is_admin) === 1) {
-    return [
-      "admin.overview",
-      "admin.users",
-      "admin.posts",
-      "admin.orders",
-      "admin.merchants",
-      "admin.roles",
-      "admin.geo",
-      "admin.map",
-    ];
-  }
-  return [];
 }
 
 async function getUserRoles(userId) {

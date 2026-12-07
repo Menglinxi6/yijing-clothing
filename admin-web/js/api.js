@@ -1,5 +1,6 @@
 (() => {
   const USER_KEY = window.ADMIN_USER_KEY || "yijing_admin_user";
+  const FRONT_KEY = "yijing_user";
   const API_BASE = window.ADMIN_API_BASE || "";
 
   function getAdmin() {
@@ -10,12 +11,26 @@
     }
   }
 
+  /** 后台登录后同步前台登录态（同域名下打开前台/地图不用再登） */
+  function syncFrontUser(user) {
+    if (!user?.id) return;
+    try {
+      const prev = JSON.parse(localStorage.getItem(FRONT_KEY) || "null") || {};
+      localStorage.setItem(FRONT_KEY, JSON.stringify({ ...prev, ...user }));
+    } catch (_) {
+      localStorage.setItem(FRONT_KEY, JSON.stringify(user));
+    }
+  }
+
   function setAdmin(user) {
     localStorage.setItem(USER_KEY, JSON.stringify(user));
+    syncFrontUser(user);
   }
 
   function clearAdmin() {
     localStorage.removeItem(USER_KEY);
+    // 退出后台时一并清前台态，避免权限残留
+    localStorage.removeItem(FRONT_KEY);
   }
 
   async function api(url, options = {}) {
@@ -61,5 +76,13 @@
     )}`;
   }
 
-  window.AdminAPI = { getAdmin, setAdmin, clearAdmin, api, toast, formatTime };
+  window.AdminAPI = {
+    getAdmin,
+    setAdmin,
+    clearAdmin,
+    syncFrontUser,
+    api,
+    toast,
+    formatTime,
+  };
 })();
