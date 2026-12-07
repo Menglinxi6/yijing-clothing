@@ -15,6 +15,7 @@ const scripts = [
   "migrate-merchant-category.js",
   "migrate-merchant-showcase.js",
   "migrate-admin.js",
+  "set-admin-phone.js",
   "migrate-rbac.js",
   "migrate-comments.js",
   "migrate-conv-hide.js",

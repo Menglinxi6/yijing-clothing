@@ -30,6 +30,9 @@ app.use(
 );
 app.use("/pages", express.static(path.join(ROOT, "pages")));
 app.use("/admin-web", express.static(path.join(ROOT, "admin-web")));
+app.get(["/admin", "/admin/"], (_req, res) => {
+  res.redirect(302, "/admin-web/");
+});
 app.use(express.static(ROOT));
 
 const storage = multer.diskStorage({

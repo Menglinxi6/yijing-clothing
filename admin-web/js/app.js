@@ -3,22 +3,78 @@
 
   let me = getAdmin();
   let perms = Array.isArray(me?.permissions) ? me.permissions : [];
-  let tab = "users";
+  let tab = "dashboard";
+  let cache = { users: [], posts: [], orders: [], merchants: [], overview: null };
   let allRoles = [];
   let roleMatrix = {};
 
   const TAB_DEFS = [
-    { id: "users", label: "用户管理", perm: "admin.users", desc: "停用账号、设置管家身份" },
-    { id: "posts", label: "内容管理", perm: "admin.posts", desc: "审核并删除分享内容" },
-    { id: "orders", label: "订单管理", perm: "admin.orders", desc: "查看订单与平台抽取" },
-    { id: "merchants", label: "管家管理", perm: "admin.merchants", desc: "管家上架 / 下架" },
-    { id: "roles", label: "角色权限", perm: "admin.roles", desc: "RBAC：用户 → 角色 → 权限" },
-    { id: "geo", label: "位置配置", perm: "admin.geo", desc: "前台可选省市区白名单" },
+    {
+      id: "dashboard",
+      label: "数据概览",
+      perm: "admin.overview",
+      desc: "用户 / 内容 / 订单 / 管家一览",
+    },
+    {
+      id: "users",
+      label: "用户管理",
+      perm: "admin.users",
+      desc: "停用账号、设置管家身份",
+      search: true,
+      status: true,
+    },
+    {
+      id: "posts",
+      label: "内容管理",
+      perm: "admin.posts",
+      desc: "审核并删除分享内容",
+      search: true,
+    },
+    {
+      id: "orders",
+      label: "订单管理",
+      perm: "admin.orders",
+      desc: "查看订单金额与平台抽取",
+      search: true,
+    },
+    {
+      id: "merchants",
+      label: "管家管理",
+      perm: "admin.merchants",
+      desc: "管家上架 / 下架",
+      search: true,
+      status: true,
+    },
+    {
+      id: "roles",
+      label: "角色权限",
+      perm: "admin.roles",
+      desc: "RBAC：用户 → 角色 → 权限",
+    },
+    {
+      id: "geo",
+      label: "位置配置",
+      perm: "admin.geo",
+      desc: "前台可选省市区白名单",
+    },
   ];
+
+  const panel = document.getElementById("panel");
+  const toolbar = document.getElementById("toolbar");
+  const searchInput = document.getElementById("search");
+  const statusFilter = document.getElementById("filter-status");
 
   function can(code) {
     if (Number(me?.is_admin) === 1) return true;
     return perms.includes(code);
+  }
+
+  function escapeHtml(s) {
+    return String(s ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
   }
 
   async function ensureAdmin() {
@@ -41,7 +97,7 @@
       document.getElementById("admin-name").textContent = me.nickname || "管理员";
       document.getElementById("admin-phone").textContent = me.account || "";
       return true;
-    } catch (e) {
+    } catch (_) {
       clearAdmin();
       location.replace("./index.html");
       return false;
@@ -53,31 +109,38 @@
     const visible = TAB_DEFS.filter((t) => can(t.perm));
     if (!visible.length) {
       nav.innerHTML = `<div class="empty" style="color:#ccc">无可管理菜单</div>`;
-      document.getElementById("panel").innerHTML = `<div class="empty">当前角色无可管理菜单</div>`;
+      panel.innerHTML = `<div class="empty">当前角色无可管理菜单</div>`;
       return;
     }
-    tab = visible[0].id;
+    if (!visible.some((t) => t.id === tab)) tab = visible[0].id;
     nav.innerHTML = visible
       .map(
-        (t, i) =>
-          `<button type="button" class="nav-btn${i === 0 ? " is-active" : ""}" data-tab="${t.id}">${
-            t.label
-          }</button>`
+        (t) => `<button type="button" class="nav-btn${t.id === tab ? " is-active" : ""}" data-tab="${
+          t.id
+        }">${t.label}</button>`
       )
       .join("");
     document.getElementById("stats").hidden = !can("admin.overview");
-    setPageMeta(visible[0]);
+    setPageMeta(TAB_DEFS.find((t) => t.id === tab));
   }
 
   function setPageMeta(def) {
-    document.getElementById("page-title").textContent = def?.label || "概览";
+    document.getElementById("page-title").textContent = def?.label || "管理后台";
     document.getElementById("page-desc").textContent = def?.desc || "";
+    const showSearch = Boolean(def?.search);
+    const showStatus = Boolean(def?.status);
+    toolbar.classList.toggle("hidden", !showSearch && !showStatus);
+    searchInput.classList.toggle("hidden", !showSearch);
+    statusFilter.classList.toggle("hidden", !showStatus);
+    if (!showSearch) searchInput.value = "";
+    if (!showStatus) statusFilter.value = "";
   }
 
   async function loadOverview() {
     if (!can("admin.overview")) return;
     try {
       const o = await api("/api/admin/overview");
+      cache.overview = o;
       document.getElementById("s-users").textContent = o.users;
       document.getElementById("s-posts").textContent = o.posts;
       document.getElementById("s-orders").textContent = o.orders;
@@ -85,30 +148,109 @@
     } catch (_) {}
   }
 
+  function kw() {
+    return searchInput.value.trim().toLowerCase();
+  }
+
+  function matchText(row, fields) {
+    const q = kw();
+    if (!q) return true;
+    return fields.some((f) => String(row[f] ?? "").toLowerCase().includes(q));
+  }
+
+  function renderDashboard() {
+    const o = cache.overview || {};
+    const recentUsers = (cache.users || []).slice(0, 6);
+    const recentOrders = (cache.orders || []).slice(0, 6);
+    return `
+      <div class="dash-grid">
+        <div class="dash-card">
+          <h3>最近注册用户</h3>
+          <ul class="dash-list">
+            ${
+              recentUsers.length
+                ? recentUsers
+                    .map(
+                      (u) => `<li>
+                        <span><strong>${escapeHtml(u.nickname || "用户")}</strong>
+                          <span class="muted"> · ${escapeHtml(u.account || "")}</span></span>
+                        <span class="muted">${formatTime(u.created_at)}</span>
+                      </li>`
+                    )
+                    .join("")
+                : `<li><span class="muted">暂无数据</span></li>`
+            }
+          </ul>
+        </div>
+        <div class="dash-card">
+          <h3>系统概况</h3>
+          <ul class="dash-list">
+            <li><span>注册用户</span><strong>${o.users ?? "-"}</strong></li>
+            <li><span>分享内容</span><strong>${o.posts ?? "-"}</strong></li>
+            <li><span>订单总数</span><strong>${o.orders ?? "-"}</strong></li>
+            <li><span>上架管家</span><strong>${o.merchants ?? "-"}</strong></li>
+          </ul>
+          <p class="muted" style="margin:12px 0 0;line-height:1.5">
+            权限模型：RBAC（用户 → 角色 → 权限）。超级管理员拥有全部后台权限。
+          </p>
+        </div>
+        <div class="dash-card" style="grid-column:1/-1">
+          <h3>最近订单</h3>
+          <ul class="dash-list">
+            ${
+              recentOrders.length
+                ? recentOrders
+                    .map(
+                      (o) => `<li>
+                        <span>#${o.id} ${escapeHtml(o.title || "订单")}
+                          <span class="muted"> · ${escapeHtml(o.customer_name || "-")}</span></span>
+                        <span>¥${Number(o.order_amount ?? o.amount ?? 0).toFixed(2)}
+                          <span class="muted"> · ${escapeHtml(o.status || "")}</span></span>
+                      </li>`
+                    )
+                    .join("")
+                : `<li><span class="muted">暂无订单</span></li>`
+            }
+          </ul>
+        </div>
+      </div>`;
+  }
+
   function renderUsers(rows) {
-    if (!rows.length) return `<div class="empty">暂无用户</div>`;
-    const body = rows
+    const status = statusFilter.value;
+    const list = rows.filter((u) => {
+      if (status !== "" && String(u.status) !== status) return false;
+      return matchText(u, ["nickname", "account", "location"]);
+    });
+    if (!list.length) return `<div class="empty">暂无匹配用户</div>`;
+    const body = list
       .map((u) => {
         const roleNames = (u.roles || []).map((r) => r.name || r.code).join("、") || "无";
+        const identity = Number(u.is_admin)
+          ? `<span class="badge badge--admin">超管</span>`
+          : Number(u.is_merchant)
+            ? `<span class="badge badge--warn">管家</span>`
+            : `<span class="badge">用户</span>`;
+        const st = Number(u.status)
+          ? `<span class="badge badge--ok">正常</span>`
+          : `<span class="badge badge--danger">停用</span>`;
         return `<tr>
-          <td>#${u.id}<br/><strong>${u.nickname || "用户"}</strong></td>
-          <td>${u.account || "—"}</td>
-          <td>${Number(u.is_admin) ? "超管" : Number(u.is_merchant) ? "管家" : "用户"} · ${
-            Number(u.status) ? "正常" : "停用"
-          }</td>
-          <td>${roleNames}</td>
+          <td>#${u.id}<br/><strong>${escapeHtml(u.nickname || "用户")}</strong></td>
+          <td>${escapeHtml(u.account || "—")}</td>
+          <td>${identity} ${st}</td>
+          <td>${escapeHtml(roleNames)}</td>
           <td>${formatTime(u.created_at)}</td>
           <td class="actions">
             ${
               Number(u.is_admin)
                 ? `<span class="muted">超管账号</span>`
                 : `
-              <button data-act="toggle-user" data-id="${u.id}" data-status="${
-                    Number(u.status) ? 0 : 1
-                  }">${Number(u.status) ? "停用" : "启用"}</button>
-              <button data-act="toggle-merchant" data-id="${u.id}" data-merchant="${
-                    Number(u.is_merchant) ? 0 : 1
-                  }">${Number(u.is_merchant) ? "取消管家" : "设为管家"}</button>`
+              <button class="btn-sm" data-act="toggle-user" data-id="${u.id}" data-status="${
+                  Number(u.status) ? 0 : 1
+                }">${Number(u.status) ? "停用" : "启用"}</button>
+              <button class="btn-sm" data-act="toggle-merchant" data-id="${u.id}" data-merchant="${
+                  Number(u.is_merchant) ? 0 : 1
+                }">${Number(u.is_merchant) ? "取消管家" : "设为管家"}</button>`
             }
           </td>
         </tr>`;
@@ -121,16 +263,17 @@
   }
 
   function renderPosts(rows) {
-    if (!rows.length) return `<div class="empty">暂无内容</div>`;
-    const body = rows
+    const list = rows.filter((p) => matchText(p, ["nickname", "account", "content"]));
+    if (!list.length) return `<div class="empty">暂无匹配内容</div>`;
+    const body = list
       .map(
         (p) => `<tr>
-        <td>#${p.id}<br/>${p.nickname || "用户"}</td>
-        <td>${p.account || "—"}</td>
-        <td style="max-width:320px">${p.content || "（无文字）"}</td>
+        <td>#${p.id}<br/>${escapeHtml(p.nickname || "用户")}</td>
+        <td>${escapeHtml(p.account || "—")}</td>
+        <td style="max-width:340px">${escapeHtml(p.content || "（无文字）")}</td>
         <td>${formatTime(p.created_at)} · ♥ ${p.like_count || 0}</td>
         <td class="actions">
-          <button class="danger" data-act="del-post" data-id="${p.id}">删除</button>
+          <button class="btn-sm btn-danger" data-act="del-post" data-id="${p.id}">删除</button>
         </td>
       </tr>`
       )
@@ -142,21 +285,26 @@
   }
 
   function renderOrders(rows) {
-    if (!rows.length) return `<div class="empty">暂无订单</div>`;
-    const body = rows
+    const list = rows.filter((o) =>
+      matchText(o, ["title", "customer_name", "customer_account", "merchant_name", "contact_phone", "address"])
+    );
+    if (!list.length) return `<div class="empty">暂无匹配订单</div>`;
+    const body = list
       .map(
         (o) => `<tr>
-        <td>#${o.id}<br/><strong>${o.title || "订单"}</strong></td>
-        <td>${o.customer_name || "-"}<br/><span class="muted">${o.customer_account || ""}</span></td>
-        <td>${o.merchant_name || "-"}</td>
+        <td>#${o.id}<br/><strong>${escapeHtml(o.title || "订单")}</strong></td>
+        <td>${escapeHtml(o.customer_name || "-")}<br/><span class="muted">${escapeHtml(
+          o.customer_account || ""
+        )}</span></td>
+        <td>${escapeHtml(o.merchant_name || "-")}</td>
         <td>¥${Number(o.order_amount ?? o.amount ?? 0).toFixed(2)}<br/>
           <span class="muted">抽 ¥${Number(o.platform_fee ?? 0).toFixed(2)} / 实收 ¥${Number(
-          o.merchant_received ?? 0
-        ).toFixed(2)}</span>
+            o.merchant_received ?? 0
+          ).toFixed(2)}</span>
         </td>
-        <td>${o.status}<br/><span class="muted">${formatTime(o.created_at)}</span></td>
-        <td>${[o.contact_name, o.contact_phone].filter(Boolean).join(" · ") || "—"}<br/>
-          <span class="muted">${o.address || "—"}</span>
+        <td>${escapeHtml(o.status)}<br/><span class="muted">${formatTime(o.created_at)}</span></td>
+        <td>${escapeHtml([o.contact_name, o.contact_phone].filter(Boolean).join(" · ") || "—")}<br/>
+          <span class="muted">${escapeHtml(o.address || "—")}</span>
         </td>
       </tr>`
       )
@@ -168,18 +316,27 @@
   }
 
   function renderMerchants(rows) {
-    if (!rows.length) return `<div class="empty">暂无管家</div>`;
-    const body = rows
+    const status = statusFilter.value;
+    const list = rows.filter((m) => {
+      if (status !== "" && String(m.status) !== status) return false;
+      return matchText(m, ["name", "category", "title", "user_nickname", "user_account"]);
+    });
+    if (!list.length) return `<div class="empty">暂无匹配管家</div>`;
+    const body = list
       .map(
         (m) => `<tr>
-        <td>#${m.id}<br/><strong>${m.name}</strong></td>
-        <td>${m.category || ""} · ${m.title || ""}</td>
-        <td>${m.user_nickname || "-"} / ${m.user_account || "-"}</td>
-        <td>${Number(m.status) ? "上架" : "下架"}</td>
+        <td>#${m.id}<br/><strong>${escapeHtml(m.name)}</strong></td>
+        <td>${escapeHtml(m.category || "")} · ${escapeHtml(m.title || "")}</td>
+        <td>${escapeHtml(m.user_nickname || "-")} / ${escapeHtml(m.user_account || "-")}</td>
+        <td>${
+          Number(m.status)
+            ? `<span class="badge badge--ok">上架</span>`
+            : `<span class="badge badge--danger">下架</span>`
+        }</td>
         <td class="actions">
-          <button data-act="toggle-merchant-status" data-id="${m.id}" data-status="${
-          Number(m.status) ? 0 : 1
-        }">${Number(m.status) ? "下架" : "上架"}</button>
+          <button class="btn-sm" data-act="toggle-merchant-status" data-id="${m.id}" data-status="${
+            Number(m.status) ? 0 : 1
+          }">${Number(m.status) ? "下架" : "上架"}</button>
         </td>
       </tr>`
       )
@@ -196,7 +353,7 @@
     const permsList = data.permissions || [];
     const users = data.users || [];
     const matrixHead = allRoles
-      .map((r) => `<th>${r.name}<br/><span class="muted">${r.code}</span></th>`)
+      .map((r) => `<th>${escapeHtml(r.name)}<br/><span class="muted">${escapeHtml(r.code)}</span></th>`)
       .join("");
     const matrixBody = permsList
       .map((p) => {
@@ -206,30 +363,31 @@
             return `<td>${ok ? "✓" : ""}</td>`;
           })
           .join("");
-        return `<tr><td style="text-align:left">${p.name}<br/><span class="muted">${p.code}</span></td>${cells}</tr>`;
+        return `<tr><td style="text-align:left">${escapeHtml(p.name)}<br/><span class="muted">${escapeHtml(
+          p.code
+        )}</span></td>${cells}</tr>`;
       })
       .join("");
 
     const userCards = users
-      .slice(0, 80)
+      .slice(0, 100)
       .map((u) => {
         const codes = (u.roles || []).map((r) => r.code);
         const checks = allRoles
           .map(
             (r) => `<label>
-            <input type="checkbox" data-role-code="${r.code}" ${
+            <input type="checkbox" data-role-code="${escapeHtml(r.code)}" ${
               codes.includes(r.code) ? "checked" : ""
             } />
-            ${r.name}
+            ${escapeHtml(r.name)}
           </label>`
           )
           .join("");
         return `<tr data-user-roles="${u.id}">
-          <td>#${u.id}<br/><strong>${u.nickname || "用户"}</strong><br/><span class="muted">${
-          u.account || ""
-        }</span></td>
+          <td>#${u.id}<br/><strong>${escapeHtml(u.nickname || "用户")}</strong><br/>
+            <span class="muted">${escapeHtml(u.account || "")}</span></td>
           <td><div class="role-checks">${checks}</div></td>
-          <td class="actions"><button data-act="save-roles" data-id="${u.id}">保存角色</button></td>
+          <td class="actions"><button class="btn-sm" data-act="save-roles" data-id="${u.id}">保存角色</button></td>
         </tr>`;
       })
       .join("");
@@ -262,10 +420,10 @@
     const provChecks = provinces
       .map(
         (p) => `<label>
-        <input type="checkbox" name="prov" value="${p}" ${
+        <input type="checkbox" name="prov" value="${escapeHtml(p)}" ${
           !enabledP.size || enabledP.has(p) ? "checked" : ""
         } />
-        <span>${p}</span>
+        <span>${escapeHtml(p)}</span>
       </label>`
       )
       .join("");
@@ -274,10 +432,10 @@
     for (const p of provinces) {
       for (const c of Object.keys(tree[p] || {})) {
         cityChecks += `<label>
-          <input type="checkbox" name="city" value="${c}" data-prov="${p}" ${
-          !enabledC.size || enabledC.has(c) ? "checked" : ""
-        } />
-          <span>${c}</span>
+          <input type="checkbox" name="city" value="${escapeHtml(c)}" data-prov="${escapeHtml(p)}" ${
+            !enabledC.size || enabledC.has(c) ? "checked" : ""
+          } />
+          <span>${escapeHtml(c)}</span>
         </label>`;
       }
     }
@@ -294,48 +452,81 @@
         强制用户先定位再看附近
       </label>
       <div><strong>开放省份</strong>
-        <div style="margin:8px 0">
-          <button type="button" data-act="geo-prov-all">全选省</button>
-          <button type="button" data-act="geo-prov-none">清空省</button>
+        <div style="margin:8px 0" class="actions">
+          <button type="button" class="btn-sm" data-act="geo-prov-all">全选省</button>
+          <button type="button" class="btn-sm" data-act="geo-prov-none">清空省</button>
         </div>
         <div class="geo-grid" id="geo-prov-box">${provChecks}</div>
       </div>
       <div><strong>开放城市</strong>
-        <div style="margin:8px 0">
-          <button type="button" data-act="geo-city-all">全选市</button>
-          <button type="button" data-act="geo-city-none">清空市</button>
+        <div style="margin:8px 0" class="actions">
+          <button type="button" class="btn-sm" data-act="geo-city-all">全选市</button>
+          <button type="button" class="btn-sm" data-act="geo-city-none">清空市</button>
         </div>
         <div class="geo-grid" id="geo-city-box" style="max-height:280px;overflow:auto">${cityChecks}</div>
       </div>
       <button class="btn-primary" data-act="save-geo" style="margin-top:8px">保存位置配置</button>`;
   }
 
+  function paintFromCache() {
+    if (tab === "dashboard") panel.innerHTML = renderDashboard();
+    else if (tab === "users") panel.innerHTML = renderUsers(cache.users || []);
+    else if (tab === "posts") panel.innerHTML = renderPosts(cache.posts || []);
+    else if (tab === "orders") panel.innerHTML = renderOrders(cache.orders || []);
+    else if (tab === "merchants") panel.innerHTML = renderMerchants(cache.merchants || []);
+  }
+
   async function loadTab() {
-    const box = document.getElementById("panel");
-    box.innerHTML = `<div class="empty">加载中…</div>`;
+    panel.innerHTML = `<div class="empty">加载中…</div>`;
     try {
-      if (tab === "users") box.innerHTML = renderUsers(await api("/api/admin/users"));
-      else if (tab === "posts") box.innerHTML = renderPosts(await api("/api/admin/posts"));
-      else if (tab === "orders") box.innerHTML = renderOrders(await api("/api/admin/orders"));
-      else if (tab === "merchants")
-        box.innerHTML = renderMerchants(await api("/api/admin/merchants"));
-      else if (tab === "roles") box.innerHTML = renderRolesPanel(await api("/api/admin/roles"));
-      else if (tab === "geo")
-        box.innerHTML = renderGeoPanel(await api("/api/admin/geo-settings"));
-      else box.innerHTML = `<div class="empty">未知面板</div>`;
+      if (tab === "dashboard") {
+        await Promise.all([
+          can("admin.users")
+            ? api("/api/admin/users").then((d) => (cache.users = d || []))
+            : Promise.resolve(),
+          can("admin.orders")
+            ? api("/api/admin/orders").then((d) => (cache.orders = d || []))
+            : Promise.resolve(),
+          loadOverview(),
+        ]);
+        panel.innerHTML = renderDashboard();
+      } else if (tab === "users") {
+        cache.users = (await api("/api/admin/users")) || [];
+        panel.innerHTML = renderUsers(cache.users);
+      } else if (tab === "posts") {
+        cache.posts = (await api("/api/admin/posts")) || [];
+        panel.innerHTML = renderPosts(cache.posts);
+      } else if (tab === "orders") {
+        cache.orders = (await api("/api/admin/orders")) || [];
+        panel.innerHTML = renderOrders(cache.orders);
+      } else if (tab === "merchants") {
+        cache.merchants = (await api("/api/admin/merchants")) || [];
+        panel.innerHTML = renderMerchants(cache.merchants);
+      } else if (tab === "roles") {
+        panel.innerHTML = renderRolesPanel(await api("/api/admin/roles"));
+      } else if (tab === "geo") {
+        panel.innerHTML = renderGeoPanel(await api("/api/admin/geo-settings"));
+      } else {
+        panel.innerHTML = `<div class="empty">未知面板</div>`;
+      }
     } catch (e) {
-      box.innerHTML = `<div class="empty">${e.message}</div>`;
+      panel.innerHTML = `<div class="empty">${escapeHtml(e.message)}</div>`;
     }
+  }
+
+  function switchTab(next) {
+    tab = next;
+    document.querySelectorAll(".nav-btn").forEach((el) => {
+      el.classList.toggle("is-active", el.dataset.tab === tab);
+    });
+    setPageMeta(TAB_DEFS.find((t) => t.id === tab));
+    loadTab();
   }
 
   document.getElementById("nav").addEventListener("click", (e) => {
     const btn = e.target.closest(".nav-btn");
     if (!btn) return;
-    tab = btn.dataset.tab;
-    document.querySelectorAll(".nav-btn").forEach((el) => el.classList.toggle("is-active", el === btn));
-    const def = TAB_DEFS.find((t) => t.id === tab);
-    setPageMeta(def);
-    loadTab();
+    switchTab(btn.dataset.tab);
   });
 
   document.getElementById("logout").addEventListener("click", () => {
@@ -343,7 +534,15 @@
     location.href = "./index.html";
   });
 
-  document.getElementById("panel").addEventListener("click", async (e) => {
+  document.getElementById("refresh-btn").addEventListener("click", () => {
+    loadOverview();
+    loadTab();
+  });
+
+  searchInput.addEventListener("input", () => paintFromCache());
+  statusFilter.addEventListener("change", () => paintFromCache());
+
+  panel.addEventListener("click", async (e) => {
     const btn = e.target.closest("[data-act]");
     if (!btn) return;
     const act = btn.dataset.act;
@@ -411,8 +610,8 @@
         return;
       }
       if (!String(act).startsWith("geo-")) {
-        loadOverview();
-        loadTab();
+        await loadOverview();
+        await loadTab();
       }
     } catch (err) {
       toast(err.message);
@@ -423,6 +622,6 @@
     if (!(await ensureAdmin())) return;
     buildNav();
     await loadOverview();
-    if (tab) await loadTab();
+    await loadTab();
   })().catch((e) => toast(e.message));
 })();
