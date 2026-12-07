@@ -104,7 +104,7 @@ function hydrateButlersByIds(ids, merchants, reasons = {}) {
   return out;
 }
 
-async function callMatchLlm({ message, history, merchants, wardrobeCount, profile, hasGeo }) {
+async function callMatchLlm({ message, history, merchants, wardrobeCount, profile, hasGeo, selectedClothes }) {
   const apiKey = process.env.AI_API_KEY || process.env.DASHSCOPE_API_KEY || "";
   if (!apiKey) return null;
 
@@ -127,16 +127,15 @@ async function callMatchLlm({ message, history, merchants, wardrobeCount, profil
     can_chat: Boolean(m.user_id),
   }));
 
-  const system = `你是「衣境」平台的管家匹配助手。根据用户需求，从候选管家列表里挑选靠谱人选。
+  const system = `你是「衣境」里的对话顾问。用户说什么，你就按这句话自然回复，可以打招呼、闲聊、追问细节，不要背固定稿。
 规则：
-1. 只能从给定候选管家里选，禁止虚构。
-2. 优先：服务类型匹配、距离近、可私聊联系（can_chat=true）。
-3. 用口语简短中文回复；引导用户点卡片查看主页或立即联系。
-4. 衣橱件数在「我的衣橱」页查看，不要引导去发朋友圈或发布页。
-5. 必须返回严格 JSON（不要 markdown）：
-{"reply":"回复文案","merchant_ids":[1,2],"reasons":{"1":"推荐理由"},"quick_replies":["短句"]}
-6. merchant_ids 最多 3 个；没有合适人选时给空数组并说明原因（如未定位、附近无人）。
-7. quick_replies 最多 4 条。`;
+1. 先听懂这句话再答。问好就问好，闲聊就闲聊，不要每句都逼用户找管家。
+2. 只有用户明确想找人、上门、化妆、整理衣橱、形象顾问、推荐管家时，才从候选列表里选人。
+3. 选人只能用候选 id，禁止虚构。优先类型匹配、距离近、can_chat=true。闲聊时 merchant_ids 必须是 []。
+4. 若用户选了衣服，回复里要接得上这些衣服，不要装作没看见。
+5. 口语、简短，像真人。必须返回严格 JSON（不要 markdown）：
+{"reply":"针对用户这句话的回复","merchant_ids":[],"reasons":{},"quick_replies":["可点的短句"]}
+merchant_ids 最多 3 个；quick_replies 最多 4 条。`;
 
   const context = {
     has_location: Boolean(hasGeo),
@@ -145,6 +144,7 @@ async function callMatchLlm({ message, history, merchants, wardrobeCount, profil
       ? { body_shape: profile.body_shape, skin_tone: profile.skin_tone }
       : null,
     candidates: brief,
+    selected_clothes: (selectedClothes || []).slice(0, 12),
   };
 
   const messages = [
@@ -156,7 +156,7 @@ async function callMatchLlm({ message, history, merchants, wardrobeCount, profil
     {
       role: "assistant",
       content: JSON.stringify({
-        reply: "好的，把你的需求告诉我，例如「附近上门整理衣橱」。",
+        reply: "在的，你想聊什么，或是想找什么样的管家，直接说就行。",
         merchant_ids: [],
         reasons: {},
         quick_replies: QUICK_PROMPTS.slice(0, 3),
@@ -179,7 +179,7 @@ async function callMatchLlm({ message, history, merchants, wardrobeCount, profil
     },
     body: JSON.stringify({
       model,
-      temperature: 0.45,
+      temperature: 0.7,
       enable_thinking: enableThinking,
       messages,
     }),
@@ -193,7 +193,27 @@ async function callMatchLlm({ message, history, merchants, wardrobeCount, profil
   const msg = data?.choices?.[0]?.message || {};
   const content = msg.content || msg.reasoning_content || "";
   if (!content) throw new Error("AI 返回为空");
-  return JSON.parse(stripJsonFence(content));
+  try {
+    return JSON.parse(stripJsonFence(content));
+  } catch (_) {
+    return { reply: String(content).replace(/```/g, "").trim().slice(0, 800), merchant_ids: [], quick_replies: [] };
+  }
+}
+
+function wantsButler(text) {
+  return /管家|推荐|上门|预约|化妆|妆造|整理|收纳|形象|找人|帮我找|匹配|穿这|穿着/.test(String(text || ""));
+}
+
+function chatFallback(message) {
+  const t = String(message || "").trim();
+  if (/你好|您好|嗨|哈喽|在吗|早上好|晚上好|hello|hi/i.test(t)) {
+    return "你好，我在。想聊天可以直接说，想找附近管家也可以，比如化妆、整理衣橱。";
+  }
+  if (/谢谢|感谢/.test(t)) return "不客气。还要找人的话，直接说你要什么样的管家。";
+  if (/你是谁|你叫什么|你能做|干什么/.test(t)) {
+    return "我是衣境顾问。你说什么我按什么回，需要时再按你的话匹配附近管家主页。";
+  }
+  return `我听到了：「${t.slice(0, 40)}」。你接着说就行；如果是想找管家，告诉我要化妆、整理还是形象方面的。`;
 }
 
 function ruleMatchReply({ message, merchants, hasGeo, wardrobeCount }) {
@@ -251,18 +271,10 @@ async function chatOutfit(input) {
     };
   }
 
-  if (/我的衣橱|发布衣橱|衣橱有多少|看看衣橱/.test(message)) {
-    return {
-      mode: "wardrobe",
-      reply: "衣橱件数在「我的衣橱」里看，点输入框上方的「我的衣橱」即可，不会跳到分享发布页。",
-      butlers: [],
-      quick_replies: QUICK_PROMPTS,
-    };
-  }
-
   let mode = "rule";
   let parsed = null;
   let aiError = null;
+  const selectedClothes = input.selectedClothes || [];
 
   try {
     parsed = await callMatchLlm({
@@ -272,6 +284,7 @@ async function chatOutfit(input) {
       wardrobeCount,
       profile,
       hasGeo,
+      selectedClothes,
     });
     if (parsed?.reply) mode = "ai";
   } catch (e) {
@@ -280,18 +293,26 @@ async function chatOutfit(input) {
   }
 
   if (parsed?.reply) {
-    let butlers = hydrateButlersByIds(parsed.merchant_ids, merchants, parsed.reasons || {});
-    if (!butlers.length && merchants.length && hasGeo) {
-      butlers = rankButlers(merchants, message, detectCategory(message), 3);
-    }
+    const butlers = hydrateButlersByIds(parsed.merchant_ids, merchants, parsed.reasons || {});
     return {
       mode,
       reply: String(parsed.reply).slice(0, 800),
       butlers,
-      recommendations: [], // 兼容旧前端字段
+      recommendations: [],
       quick_replies: Array.isArray(parsed.quick_replies)
         ? parsed.quick_replies.map(String).filter((t) => !/发布/.test(t)).slice(0, 4)
-        : QUICK_PROMPTS.slice(0, 3),
+        : [],
+      ai_error: aiError,
+    };
+  }
+
+  if (!wantsButler(message)) {
+    return {
+      mode: "chat",
+      reply: chatFallback(message),
+      butlers: [],
+      recommendations: [],
+      quick_replies: [],
       ai_error: aiError,
     };
   }

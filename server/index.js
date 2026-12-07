@@ -2408,6 +2408,14 @@ app.post("/api/ai/chat", async (req, res) => {
       }));
     }
 
+    const selectedClothes = Array.isArray(req.body?.clothes)
+      ? req.body.clothes.slice(0, 12).map((c) => ({
+          name: String(c?.name || "").slice(0, 40),
+          color: String(c?.color || "").slice(0, 20),
+          category: String(c?.category_name || c?.category || "").slice(0, 20),
+        }))
+      : [];
+
     const data = await chatOutfit({
       message,
       history,
@@ -2415,6 +2423,7 @@ app.post("/api/ai/chat", async (req, res) => {
       hasGeo,
       wardrobeCount: (clothes || []).length,
       profile,
+      selectedClothes,
     });
     ok(res, data, data.mode === "ai" ? "AI 已匹配" : "已回复");
   } catch (e) {

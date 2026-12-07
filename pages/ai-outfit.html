@@ -445,16 +445,8 @@
         .map((m) => ({ role: m.role, content: m.extra?.prompt || m.content || "" }));
       const clothesMsg = [...(messages || [])].reverse().find((m) => m.extra?.clothes?.length);
       state.picked = clothesMsg ? clothesMsg.extra.clothes : [];
-      const lastBot = [...(messages || [])].reverse().find((m) => m.role === "assistant");
       state.step = "idle";
       state.owns = null;
-      if (lastBot && /有这些衣服，还是没有/.test(lastBot.content || "")) {
-        state.step = "asked_own";
-      } else if (lastBot && /想要什么需求的管家/.test(lastBot.content || "")) {
-        state.step = "asked_need";
-        const ownMsg = [...(messages || [])].reverse().find((m) => m.role === "user" && /衣服/.test(m.content || ""));
-        if (ownMsg) state.owns = /没有/.test(ownMsg.content) ? false : true;
-      }
     }
 
     function renderStoredMessage(m) {
@@ -478,7 +470,7 @@
     }
 
     function showIntro() {
-      addBubble("先点底部「我的衣橱」，展开后选中衣服并发送。我会先问你有没有这些衣服，再说你要什么管家，然后推送管家主页。", "bot");
+      addBubble("直接说就行。打招呼、聊天都可以；想找管家时说出需求，比如附近化妆、整理衣橱，我会按你的话回复，并在需要时推送管家主页。", "bot");
       const g = typeof readUserGeo === "function" ? readUserGeo() : null;
       if (g) addBubble(`当前定位：${g.city || ""}${g.address ? " · " + g.address : ""}`, "sys");
       else addBubble("尚未定位：点底部「定位」后，推荐会更准。", "sys");
@@ -616,47 +608,16 @@
       scrollBottom();
     }
 
-    function askOwnClothes() {
-      state.step = "asked_own";
-      state.owns = null;
-      const names = state.picked.map(clothLabel).filter(Boolean).join("、");
-      const reply = `已收到你选的衣服：${names}。你目前有这些衣服，还是没有这些衣服？`;
-      addBubble(reply, "bot");
-      state.history.push({ role: "assistant", content: reply });
-      saveMsg("assistant", reply);
-      setQuick(["我目前有这些衣服", "我没有这些衣服"]);
-    }
-
-    function askButlerNeed() {
-      state.step = "asked_need";
-      const ownText = state.owns ? "你目前有这些衣服。" : "你目前没有这些衣服。";
-      const reply = `${ownText}想要什么需求的管家？说一下，我按需求和位置给你推送管家主页。`;
-      addBubble(reply, "bot");
-      state.history.push({ role: "assistant", content: reply });
-      saveMsg("assistant", reply);
-      setQuick(["衣橱整理管家", "上门妆造化妆", "形象管理顾问"]);
-    }
-
     function sendPickedClothes() {
       const picked = state.clothes.filter((c) => state.selected.has(c.id));
       if (!picked.length) return toast("先点选衣服");
       state.picked = picked;
-      state.step = "asked_own";
+      state.step = "idle";
       showSentClothes(picked);
-      const text = `发送衣服：${picked.map(clothLabel).join("、")}`;
-      state.history.push({ role: "user", content: text });
-      saveMsg("user", text, {
-        clothes: picked.map((c) => ({
-          id: c.id,
-          name: c.name,
-          color: c.color,
-          image: c.image,
-          category_name: c.category_name,
-        })),
-      });
       document.getElementById("wardrobe-panel").hidden = true;
       state.panelOpen = false;
-      askOwnClothes();
+      const text = `我选了这些衣服：${picked.map(clothLabel).filter(Boolean).join("、")}`;
+      runMatch(text, text, false);
     }
 
     function renderButlers(list) {
@@ -760,43 +721,30 @@
 
     function matchMessage(need) {
       const names = state.picked.map(clothLabel).filter(Boolean).join("、");
-      const own = state.owns === false ? "用户目前没有这些衣服" : "用户目前已经有这些衣服";
-      const cloth = names ? `${own}：${names}。` : "";
+      const own = state.owns === false ? "用户目前没有这些衣服" : state.owns === true ? "用户目前已经有这些衣服" : "";
+      const cloth = names ? `${own ? own + "：" : "选中衣服："}${names}。` : "";
       return `${cloth}需求：${need}。请匹配靠谱管家并推送可点击的主页。`;
     }
 
     async function sendMessage(text) {
       const message = String(text || inputEl.value || "").trim();
       if (!message || state.busy) return;
+      state.step = "idle";
+      await runMatch(message, message, false);
+    }
 
-      if (state.step === "asked_own") {
-        inputEl.value = "";
-        addBubble(message, "me");
-        state.history.push({ role: "user", content: message });
-        saveMsg("user", message);
-        if (/没有|还未|还没/.test(message)) state.owns = false;
-        else if (/有/.test(message)) state.owns = true;
-        else {
-          addBubble("请选择：我目前有这些衣服，或我没有这些衣服。", "bot");
-          saveMsg("assistant", "请选择：我目前有这些衣服，或我没有这些衣服。");
-          setQuick(["我目前有这些衣服", "我没有这些衣服"]);
-          return;
-        }
-        askButlerNeed();
-        return;
-      }
-
-      const outgoing = state.step === "asked_need" && state.picked.length
-        ? matchMessage(message)
-        : message;
-      if (state.step === "asked_need") state.step = "idle";
-
+    async function runMatch(message, outgoing, alreadyShown) {
       state.busy = true;
       sendBtn.disabled = true;
       inputEl.value = "";
-      addBubble(message, "me");
-      state.history.push({ role: "user", content: outgoing });
-      saveMsg("user", message, outgoing !== message ? { prompt: outgoing } : null);
+      if (!alreadyShown) {
+        addBubble(message, "me");
+        state.history.push({ role: "user", content: outgoing });
+        saveMsg("user", message, outgoing !== message ? { prompt: outgoing } : null);
+      } else {
+        const last = state.history[state.history.length - 1];
+        if (last && last.role === "user") last.content = outgoing;
+      }
 
       const typing = document.createElement("div");
       typing.className = "typing";
@@ -810,6 +758,11 @@
           body: {
             message: outgoing,
             history: state.history.slice(0, -1),
+            clothes: state.picked.map((c) => ({
+              name: c.name,
+              color: c.color,
+              category_name: c.category_name,
+            })),
             ...geoPayload(),
           },
         });
@@ -820,7 +773,7 @@
         saveMsg("assistant", reply, data.butlers?.length ? { butlers: data.butlers } : null);
         if (state.history.length > 16) state.history = state.history.slice(-16);
         renderButlers(data.butlers || []);
-        setQuick(data.quick_replies?.length ? data.quick_replies : state.quick);
+        setQuick(Array.isArray(data.quick_replies) ? data.quick_replies : []);
       } catch (e) {
         typing.remove();
         addBubble(e.message || "网络异常，请稍后再试", "bot");
