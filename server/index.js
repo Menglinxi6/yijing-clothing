@@ -30,7 +30,12 @@ const express = require("express");
 const cors = require("cors");
 const multer = require("multer");
 const pool = require("./db");
-const { OCCASIONS: AI_OCCASIONS, generateOutfitPlan } = require("./ai-outfit");
+const {
+  OCCASIONS: AI_OCCASIONS,
+  QUICK_PROMPTS: AI_QUICK_PROMPTS,
+  generateOutfitPlan,
+  chatOutfit,
+} = require("./ai-outfit");
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -2160,9 +2165,83 @@ app.get("/api/profile", async (req, res) => {
   }
 });
 
-/* ---------- AI 搭配（规则兜底 + 可选大模型） ---------- */
+/* ---------- AI 搭配（对话问答 + 可点推荐 + 规则兜底） ---------- */
+async function loadAiContext(userId, clothesIds = []) {
+  let clothesSql = `SELECT c.*, cat.name AS category_name
+     FROM clothes c
+     LEFT JOIN categories cat ON cat.id=c.category_id
+     WHERE c.user_id=?`;
+  const clothesParams = [userId];
+  if (clothesIds.length) {
+    clothesSql += ` AND c.id IN (${clothesIds.map(() => "?").join(",")})`;
+    clothesParams.push(...clothesIds);
+  }
+  clothesSql += " ORDER BY c.id DESC LIMIT 80";
+  const [clothes] = await pool.query(clothesSql, clothesParams);
+
+  const [profiles] = await pool.query("SELECT * FROM user_profiles WHERE user_id=? LIMIT 1", [
+    userId,
+  ]);
+  const profile = profiles[0] || null;
+
+  let styleHints = null;
+  if (profile) {
+    const [[body]] = await pool.query(
+      "SELECT recommend, avoid, extra FROM style_rules WHERE rule_type='body' AND rule_key=?",
+      [profile.body_shape]
+    );
+    const [[skin]] = await pool.query(
+      "SELECT recommend, avoid, extra FROM style_rules WHERE rule_type='skin' AND rule_key=?",
+      [profile.skin_tone]
+    );
+    styleHints = {
+      body: {
+        recommend: (body?.recommend || "").split(",").filter(Boolean),
+        avoid: (body?.avoid || "").split(",").filter(Boolean),
+        tip: body?.extra || "",
+      },
+      skin: {
+        colors: (skin?.recommend || "").split(",").filter(Boolean),
+        tip: skin?.extra || "",
+      },
+    };
+  }
+  return { clothes, profile, styleHints };
+}
+
 app.get("/api/ai/occasions", (_req, res) => {
   ok(res, AI_OCCASIONS);
+});
+
+app.get("/api/ai/quick-prompts", (_req, res) => {
+  ok(res, AI_QUICK_PROMPTS);
+});
+
+app.post("/api/ai/chat", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+
+    const message = String(req.body?.message || "").trim().slice(0, 500);
+    if (!message) return fail(res, "请输入问题");
+
+    const history = Array.isArray(req.body?.history)
+      ? req.body.history
+          .slice(-8)
+          .map((h) => ({
+            role: h?.role === "assistant" ? "assistant" : "user",
+            content: String(h?.content || "").slice(0, 800),
+          }))
+          .filter((h) => h.content)
+      : [];
+
+    const { clothes, profile, styleHints } = await loadAiContext(user.id);
+    const data = await chatOutfit({ message, history, clothes, profile, styleHints });
+    ok(res, data, data.mode === "ai" ? "AI 已回复" : "已回复");
+  } catch (e) {
+    console.error(e);
+    fail(res, e.message || "对话失败");
+  }
 });
 
 app.post("/api/ai/outfit", async (req, res) => {
@@ -2177,46 +2256,7 @@ app.post("/api/ai/outfit", async (req, res) => {
       ? req.body.clothes_ids.map(Number).filter(Boolean)
       : [];
 
-    let clothesSql = `SELECT c.*, cat.name AS category_name
-       FROM clothes c
-       LEFT JOIN categories cat ON cat.id=c.category_id
-       WHERE c.user_id=?`;
-    const clothesParams = [user.id];
-    if (clothesIds.length) {
-      clothesSql += ` AND c.id IN (${clothesIds.map(() => "?").join(",")})`;
-      clothesParams.push(...clothesIds);
-    }
-    clothesSql += " ORDER BY c.id DESC LIMIT 80";
-    const [clothes] = await pool.query(clothesSql, clothesParams);
-
-    const [profiles] = await pool.query("SELECT * FROM user_profiles WHERE user_id=? LIMIT 1", [
-      user.id,
-    ]);
-    const profile = profiles[0] || null;
-
-    let styleHints = null;
-    if (profile) {
-      const [[body]] = await pool.query(
-        "SELECT recommend, avoid, extra FROM style_rules WHERE rule_type='body' AND rule_key=?",
-        [profile.body_shape]
-      );
-      const [[skin]] = await pool.query(
-        "SELECT recommend, avoid, extra FROM style_rules WHERE rule_type='skin' AND rule_key=?",
-        [profile.skin_tone]
-      );
-      styleHints = {
-        body: {
-          recommend: (body?.recommend || "").split(",").filter(Boolean),
-          avoid: (body?.avoid || "").split(",").filter(Boolean),
-          tip: body?.extra || "",
-        },
-        skin: {
-          colors: (skin?.recommend || "").split(",").filter(Boolean),
-          tip: skin?.extra || "",
-        },
-      };
-    }
-
+    const { clothes, profile, styleHints } = await loadAiContext(user.id, clothesIds);
     const plan = await generateOutfitPlan({
       clothes,
       occasion: occasion || "通勤",

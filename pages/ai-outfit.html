@@ -3,144 +3,269 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>衣境 · AI 搭配</title>
+  <title>衣境 · AI 穿搭顾问</title>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/css/app.css" />
   <style>
-    .ai-lead {
-      margin: 0 0 14px;
-      color: var(--muted);
-      font-size: 0.88rem;
-      line-height: 1.55;
+    .ai-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      max-width: 480px;
+      margin: 0 auto;
+      background: linear-gradient(180deg, #f7f4ef 0%, #f3f7f4 40%, #eef3f0 100%);
     }
-    .ai-meta {
+    .ai-shell .topbar {
+      flex-shrink: 0;
+      background: rgba(255,255,255,0.92);
+      backdrop-filter: blur(8px);
+    }
+    .ai-messages {
+      flex: 1;
+      overflow: auto;
+      padding: 12px 14px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .ai-bubble {
+      max-width: 88%;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: #fff;
+      box-shadow: 0 4px 14px rgba(47, 74, 60, 0.06);
+      font-size: 0.9rem;
+      line-height: 1.55;
+      color: #2f2a24;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .ai-bubble.is-me {
+      align-self: flex-end;
+      background: #ffe8d4;
+      border-bottom-right-radius: 4px;
+    }
+    .ai-bubble.is-bot {
+      align-self: flex-start;
+      border-bottom-left-radius: 4px;
+    }
+    .ai-bubble.is-sys {
+      align-self: center;
+      max-width: 94%;
+      background: transparent;
+      box-shadow: none;
+      color: #6d655c;
+      font-size: 0.8rem;
+      text-align: center;
+      padding: 4px 8px;
+    }
+    .rec-stack {
+      align-self: stretch;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: -4px;
+      max-width: 100%;
+    }
+    .rec-card {
+      border: 0;
+      text-align: left;
+      width: 100%;
+      padding: 12px;
+      border-radius: 14px;
+      background: #fff;
+      box-shadow: 0 6px 16px rgba(47, 74, 60, 0.07);
+      cursor: pointer;
+      display: grid;
+      grid-template-columns: 64px 1fr auto;
+      gap: 10px;
+      align-items: center;
+    }
+    .rec-card:active { transform: scale(0.99); }
+    .rec-thumbs {
+      width: 64px;
+      height: 64px;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #ebe4da;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: 1fr 1fr;
+    }
+    .rec-thumbs img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .rec-thumbs .ph {
+      display: grid;
+      place-items: center;
+      font-size: 0.65rem;
+      color: #9a9084;
+      grid-column: 1 / -1;
+      grid-row: 1 / -1;
+    }
+    .rec-main strong {
+      display: block;
+      font-size: 0.92rem;
+      margin-bottom: 2px;
+    }
+    .rec-main span {
+      color: #6d655c;
+      font-size: 0.78rem;
+      line-height: 1.4;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .rec-go {
+      color: #2f4a3c;
+      font-size: 0.78rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .quick-row {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
-      margin-bottom: 12px;
+      padding: 0 14px 8px;
     }
-    .ai-chip {
-      font-size: 0.78rem;
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: #eef4f0;
-      color: #2f4a3c;
-    }
-    .outfit-card {
-      margin-top: 14px;
-      padding: 14px;
-      border-radius: 14px;
+    .quick-chip {
+      border: 1px solid #d7e3db;
       background: #fff;
-      box-shadow: 0 6px 18px rgba(47, 74, 60, 0.06);
-      border: 1px solid rgba(47, 74, 60, 0.06);
+      color: #2f4a3c;
+      border-radius: 999px;
+      padding: 7px 12px;
+      font-size: 0.78rem;
+      cursor: pointer;
     }
-    .outfit-card h3 {
-      margin: 0 0 6px;
-      font-size: 1.02rem;
+    .ai-composer {
+      flex-shrink: 0;
+      background: #fff;
+      border-top: 1px solid #ebe4da;
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+      display: flex;
+      gap: 8px;
+      align-items: center;
     }
-    .outfit-items {
+    .ai-composer input {
+      flex: 1;
+      border: 1px solid #e4ddd3;
+      border-radius: 999px;
+      padding: 11px 14px;
+      outline: none;
+      font-size: 0.92rem;
+      background: #faf8f5;
+    }
+    .ai-composer button {
+      border: 0;
+      border-radius: 999px;
+      padding: 0 16px;
+      height: 40px;
+      background: #2f4a3c;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .ai-composer button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .sheet {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      background: rgba(20, 24, 22, 0.45);
+    }
+    .sheet.is-open { display: flex; }
+    .sheet__panel {
+      width: 100%;
+      max-width: 480px;
+      max-height: 82vh;
+      overflow: auto;
+      background: #fff;
+      border-radius: 18px 18px 0 0;
+      padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+      animation: sheetUp 0.22s ease;
+    }
+    @keyframes sheetUp {
+      from { transform: translateY(24px); opacity: 0.6; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .sheet__head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .sheet__head h3 { margin: 0; font-size: 1.05rem; }
+    .sheet__close {
+      border: 0;
+      background: #f3eee7;
+      width: 32px;
+      height: 32px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .sheet-items {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
       gap: 8px;
       margin: 12px 0;
     }
-    .outfit-item {
+    .sheet-item {
       border-radius: 10px;
       overflow: hidden;
       background: #f6f3ee;
-      min-height: 96px;
     }
-    .outfit-item img {
+    .sheet-item img {
       width: 100%;
-      height: 72px;
+      height: 78px;
       object-fit: cover;
       display: block;
       background: #e8e2d8;
     }
-    .outfit-item .cap {
+    .sheet-item .cap {
       padding: 6px 7px 8px;
       font-size: 0.72rem;
       line-height: 1.35;
-      color: #3d3831;
     }
-    .outfit-item .cap strong {
+    .sheet-item .cap strong {
       display: block;
       font-size: 0.78rem;
-      margin-bottom: 2px;
     }
-    .butler-banner {
-      margin-top: 16px;
-      padding: 14px;
-      border-radius: 14px;
-      background: linear-gradient(135deg, #f3f7f4, #e8f0ea);
-      border: 1px solid rgba(47, 74, 60, 0.1);
-    }
-    .butler-banner p {
-      margin: 0 0 10px;
-      font-size: 0.86rem;
-      line-height: 1.5;
-      color: #2f4a3c;
-    }
-    .mode-tag {
-      display: inline-block;
-      font-size: 0.72rem;
-      padding: 2px 8px;
-      border-radius: 6px;
-      background: #efe8dc;
-      color: #6a5740;
-      margin-left: 6px;
-      vertical-align: middle;
-    }
-    .mode-tag.is-ai {
-      background: #e3efe8;
-      color: #2f4a3c;
+    .typing {
+      align-self: flex-start;
+      color: #6d655c;
+      font-size: 0.82rem;
+      padding: 4px 8px;
     }
   </style>
 </head>
 <body>
-  <div class="app-shell" style="padding-bottom:28px">
+  <div class="ai-shell">
     <header class="topbar">
-      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/image-manage.html'">←</button>
-      <h1>AI 搭配</h1>
+      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/home.html'">←</button>
+      <h1>AI 穿搭顾问</h1>
       <span style="width:36px"></span>
     </header>
 
-    <section class="section">
-      <div class="card">
-        <p class="ai-lead">
-          根据你的衣橱和形象档案生成穿搭思路。AI 负责「怎么搭」；合身、现场整理可再约附近管家。
-        </p>
-        <div class="ai-meta" id="meta-bar">
-          <span class="ai-chip" id="wardrobe-chip">衣橱加载中…</span>
-          <span class="ai-chip" id="profile-chip">形象档案…</span>
-        </div>
+    <div class="ai-messages" id="messages"></div>
+    <div class="quick-row" id="quick-row"></div>
 
-        <div class="field">
-          <label>场合</label>
-          <select id="occasion"></select>
-        </div>
-        <div class="field">
-          <label>季节</label>
-          <select id="season">
-            <option value="不限">不限</option>
-            <option value="春天">春天</option>
-            <option value="夏天">夏天</option>
-            <option value="秋天">秋天</option>
-            <option value="冬天">冬天</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>补充说明（可选）</label>
-          <input id="note" maxlength="200" placeholder="例如：要显高、少露肤、公司偏正式" />
-        </div>
-        <button class="btn btn--blue" id="gen-btn" type="button">生成搭配方案</button>
-      </div>
-    </section>
+    <div class="ai-composer">
+      <input id="input" maxlength="500" placeholder="问我：明天面试穿什么？" autocomplete="off" />
+      <button type="button" id="send-btn">发送</button>
+    </div>
+  </div>
 
-    <section class="section" id="result-section" hidden>
-      <div class="recommend">—— 搭配方案 ——</div>
-      <div id="result-box"></div>
-    </section>
+  <div class="sheet" id="sheet" hidden>
+    <div class="sheet__panel" id="sheet-panel"></div>
   </div>
   <div class="toast" id="toast"></div>
 
@@ -149,136 +274,202 @@
     requireLogin();
 
     const state = {
-      wardrobeCount: 0,
-      profile: null,
-      plan: null,
+      history: [],
+      recMap: {},
+      busy: false,
+      quick: [],
     };
+
+    const messagesEl = document.getElementById("messages");
+    const quickRow = document.getElementById("quick-row");
+    const inputEl = document.getElementById("input");
+    const sendBtn = document.getElementById("send-btn");
+    const sheet = document.getElementById("sheet");
 
     function toast(msg) {
       const el = document.getElementById("toast");
       el.textContent = msg;
       el.classList.add("show");
-      setTimeout(() => el.classList.remove("show"), 1800);
+      setTimeout(() => el.classList.remove("show"), 1600);
     }
 
-    function modeLabel(mode) {
-      if (mode === "ai") return '<span class="mode-tag is-ai">大模型</span>';
-      if (mode === "rule_fallback") return '<span class="mode-tag">规则兜底</span>';
-      if (mode === "empty") return '<span class="mode-tag">待建档</span>';
-      return '<span class="mode-tag">智能规则</span>';
+    function scrollBottom() {
+      messagesEl.scrollTop = messagesEl.scrollHeight;
     }
 
-    function itemHtml(it) {
-      const img = it.image
-        ? `<img src="${it.image}" alt="" />`
-        : `<div style="height:72px;display:flex;align-items:center;justify-content:center;color:#9a9084;font-size:0.75rem">${it.category || "单品"}</div>`;
-      return `<div class="outfit-item">${img}<div class="cap"><strong>${it.name || "单品"}</strong>${[it.color, it.category].filter(Boolean).join(" · ")}</div></div>`;
+    function addBubble(text, type) {
+      const div = document.createElement("div");
+      div.className = `ai-bubble ${type === "me" ? "is-me" : type === "sys" ? "is-sys" : "is-bot"}`;
+      div.textContent = text;
+      messagesEl.appendChild(div);
+      scrollBottom();
+      return div;
     }
 
-    function renderPlan(plan) {
-      const box = document.getElementById("result-box");
-      const section = document.getElementById("result-section");
-      section.hidden = false;
-      state.plan = plan;
+    function thumbHtml(items) {
+      const list = (items || []).slice(0, 4);
+      if (!list.length) return `<div class="ph">搭配</div>`;
+      const imgs = list
+        .filter((i) => i.image)
+        .slice(0, 4)
+        .map((i) => `<img src="${i.image}" alt="" />`)
+        .join("");
+      return imgs || `<div class="ph">${list[0].name || "搭配"}</div>`;
+    }
 
-      if (!plan.outfits?.length) {
-        box.innerHTML = `
-          <div class="card">
-            <p class="muted" style="margin:0 0 12px">${plan.butler_hint || "暂无方案"}</p>
-            <button class="btn" onclick="location.href='/pages/image-manage.html'">去添加衣物</button>
-            <button class="btn btn--soft" style="margin-top:8px" onclick="location.href='/pages/share.html'">直接约附近管家</button>
-          </div>`;
-        return;
-      }
-
-      box.innerHTML = `
-        <p class="muted" style="margin:0 0 4px">场合 · ${plan.occasion}${plan.season && plan.season !== "不限" ? " · " + plan.season : ""}${modeLabel(plan.mode)}</p>
-        ${plan.outfits
-          .map(
-            (o) => `
-          <div class="outfit-card">
-            <h3>${o.title}</h3>
-            <p class="muted" style="margin:0">${o.summary || ""}</p>
-            <div class="outfit-items">${(o.items || []).map(itemHtml).join("")}</div>
-            <p style="margin:0;font-size:0.86rem;line-height:1.55"><strong>理由</strong>　${o.reason || ""}</p>
-            ${o.tip ? `<p class="muted" style="margin:8px 0 0;font-size:0.82rem">提示：${o.tip}</p>` : ""}
-          </div>`
-          )
-          .join("")}
-        <div class="butler-banner">
-          <p>${plan.butler_hint || "需要落地执行时，可预约附近管家上门整理与试穿。"}</p>
-          <div class="btn-row" style="gap:8px">
-            <button class="btn btn--green" type="button" onclick="location.href='/pages/share.html'">约附近管家</button>
-            <button class="btn btn--soft" type="button" onclick="location.href='/pages/butler-book.html?cat=${encodeURIComponent("衣橱管理")}">衣橱管理服务</button>
+    function renderRecs(recs) {
+      if (!recs?.length) return;
+      const stack = document.createElement("div");
+      stack.className = "rec-stack";
+      recs.forEach((rec) => {
+        state.recMap[rec.id] = rec;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "rec-card";
+        btn.innerHTML = `
+          <div class="rec-thumbs">${thumbHtml(rec.items)}</div>
+          <div class="rec-main">
+            <strong>${rec.title || "推荐搭配"}</strong>
+            <span>${rec.summary || rec.reason || "点击查看详情"}</span>
           </div>
+          <div class="rec-go">查看</div>
+        `;
+        btn.onclick = () => openSheet(rec.id);
+        stack.appendChild(btn);
+      });
+      messagesEl.appendChild(stack);
+      scrollBottom();
+    }
+
+    function setQuick(list) {
+      state.quick = list || [];
+      quickRow.innerHTML = state.quick
+        .map((t) => `<button type="button" class="quick-chip" data-q="${String(t).replace(/"/g, "&quot;")}">${t}</button>`)
+        .join("");
+      quickRow.querySelectorAll(".quick-chip").forEach((el) => {
+        el.onclick = () => {
+          const q = el.dataset.q;
+          if (q === "去添加衣物") return (location.href = "/pages/image-manage.html");
+          if (q === "约附近管家") return (location.href = "/pages/share.html");
+          inputEl.value = q;
+          sendMessage(q);
+        };
+      });
+    }
+
+    function openSheet(id) {
+      const rec = state.recMap[id];
+      if (!rec) return;
+      const panel = document.getElementById("sheet-panel");
+      panel.innerHTML = `
+        <div class="sheet__head">
+          <div>
+            <h3>${rec.title || "搭配详情"}</h3>
+            <p class="muted" style="margin:6px 0 0;font-size:0.82rem">${rec.summary || ""}</p>
+          </div>
+          <button type="button" class="sheet__close" id="sheet-close">×</button>
+        </div>
+        <div class="sheet-items">
+          ${(rec.items || [])
+            .map((it) => {
+              const img = it.image
+                ? `<img src="${it.image}" alt="" />`
+                : `<div style="height:78px;display:grid;place-items:center;color:#9a9084;font-size:0.75rem">${it.category || "单品"}</div>`;
+              return `<div class="sheet-item">${img}<div class="cap"><strong>${it.name || "单品"}</strong>${[it.color, it.category].filter(Boolean).join(" · ")}</div></div>`;
+            })
+            .join("")}
+        </div>
+        <p style="margin:0;font-size:0.88rem;line-height:1.55"><strong>为什么这样搭</strong><br/>${rec.reason || ""}</p>
+        ${rec.tip ? `<p class="muted" style="margin:10px 0 0;font-size:0.82rem">${rec.tip}</p>` : ""}
+        <div class="btn-row" style="margin-top:14px;gap:8px">
+          <button class="btn btn--soft" type="button" onclick="location.href='/pages/image-manage.html'">查看衣橱</button>
+          <button class="btn btn--green" type="button" onclick="location.href='/pages/share.html'">约附近管家</button>
         </div>
       `;
+      sheet.hidden = false;
+      sheet.classList.add("is-open");
+      document.getElementById("sheet-close").onclick = closeSheet;
+      sheet.onclick = (e) => {
+        if (e.target === sheet) closeSheet();
+      };
     }
 
-    async function loadMeta() {
-      try {
-        const data = await api("/api/clothes");
-        state.wardrobeCount = (data?.list || []).length;
-        document.getElementById("wardrobe-chip").textContent = `衣橱 ${state.wardrobeCount} 件`;
-      } catch (_) {
-        document.getElementById("wardrobe-chip").textContent = "衣橱未加载";
-      }
-      try {
-        const profile = await api("/api/profile");
-        state.profile = profile;
-        document.getElementById("profile-chip").textContent = profile
-          ? `档案 ${profile.body_shape || ""} · ${profile.skin_tone || ""}`
-          : "暂无形象档案";
-      } catch (_) {
-        document.getElementById("profile-chip").textContent = "档案未加载";
-      }
+    function closeSheet() {
+      sheet.classList.remove("is-open");
+      sheet.hidden = true;
     }
 
-    async function loadOccasions() {
-      const sel = document.getElementById("occasion");
-      let list = [];
-      try {
-        list = await api("/api/ai/occasions");
-      } catch (_) {
-        list = [
-          { key: "通勤" },
-          { key: "面试" },
-          { key: "约会" },
-          { key: "休闲" },
-          { key: "运动" },
-          { key: "聚会" },
-          { key: "正式场合" },
-          { key: "换季出门" },
-        ];
-      }
-      sel.innerHTML = list.map((o) => `<option value="${o.key}">${o.key}</option>`).join("");
-    }
+    async function sendMessage(text) {
+      const message = String(text || inputEl.value || "").trim();
+      if (!message || state.busy) return;
+      state.busy = true;
+      sendBtn.disabled = true;
+      inputEl.value = "";
+      addBubble(message, "me");
+      state.history.push({ role: "user", content: message });
 
-    document.getElementById("gen-btn").onclick = async () => {
-      const btn = document.getElementById("gen-btn");
-      btn.disabled = true;
-      btn.textContent = "生成中…";
+      const typing = document.createElement("div");
+      typing.className = "typing";
+      typing.id = "typing";
+      typing.textContent = "顾问思考中…";
+      messagesEl.appendChild(typing);
+      scrollBottom();
+
       try {
-        const plan = await api("/api/ai/outfit", {
+        const data = await api("/api/ai/chat", {
           method: "POST",
           body: {
-            occasion: document.getElementById("occasion").value,
-            season: document.getElementById("season").value,
-            note: document.getElementById("note").value.trim(),
+            message,
+            history: state.history.slice(0, -1),
           },
         });
-        renderPlan(plan);
-        toast(plan.mode === "ai" ? "AI 搭配完成" : "方案已生成");
+        typing.remove();
+        addBubble(data.reply || "我这边暂时没想好，换个问法试试。", "bot");
+        state.history.push({ role: "assistant", content: data.reply || "" });
+        if (state.history.length > 16) state.history = state.history.slice(-16);
+        renderRecs(data.recommendations || []);
+        setQuick(data.quick_replies?.length ? data.quick_replies : state.quick);
+        if (data.navigate) {
+          setTimeout(() => {
+            location.href = data.navigate;
+          }, 700);
+        }
       } catch (e) {
-        toast(e.message || "生成失败");
+        typing.remove();
+        addBubble(e.message || "网络异常，请稍后再试", "bot");
+        toast(e.message || "发送失败");
       } finally {
-        btn.disabled = false;
-        btn.textContent = "生成搭配方案";
+        state.busy = false;
+        sendBtn.disabled = false;
+        inputEl.focus();
       }
-    };
+    }
 
-    loadOccasions();
-    loadMeta();
+    sendBtn.onclick = () => sendMessage();
+    inputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+
+    (async function init() {
+      addBubble("你好，我是衣境 AI 穿搭顾问。直接问场合或风格，我会从你的衣橱里给出可点击查看的精准方案。", "bot");
+      addBubble("合身、熨烫、现场取舍仍建议约附近管家上门完成。", "sys");
+      try {
+        const prompts = await api("/api/ai/quick-prompts");
+        setQuick(prompts?.length ? prompts : ["明天面试穿什么", "周末约会怎么搭", "今天通勤推荐"]);
+      } catch (_) {
+        setQuick(["明天面试穿什么", "周末约会怎么搭", "今天通勤推荐", "约附近管家"]);
+      }
+      try {
+        const clothes = await api("/api/clothes");
+        const n = (clothes?.list || []).length;
+        if (!n) addBubble("你还没往衣橱里加衣服。可以先添加，或点「约附近管家」上门建档。", "sys");
+        else addBubble(`已读取衣橱 ${n} 件，可以开始提问。`, "sys");
+      } catch (_) {}
+      inputEl.focus();
+    })();
   </script>
 </body>
 </html>
