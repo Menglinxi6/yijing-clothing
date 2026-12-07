@@ -113,6 +113,20 @@ body {
   color: var(--danger);
   font-size: 0.86rem;
 }
+.field-hint {
+  margin: -0.35rem 0 0;
+  color: var(--accent);
+  font-size: 0.8rem;
+}
+.code-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.5rem;
+}
+.code-row .btn-ghost {
+  white-space: nowrap;
+  min-width: 6.5rem;
+}
 .login-foot {
   margin: 1.1rem 0 0;
   text-align: center;

@@ -13,8 +13,10 @@
 | | 前台 `/` | 管理端 `/admin-web/` |
 |--|--|--|
 | 形态 | 手机端登录页 | PC 侧栏控制台 |
-| 登录接口 | `/api/auth/login` | `/api/auth/admin-login`（无权限直接拒绝） |
-| 账号 | 手机号 | 手机号（同一 `users.account`） |
+| 登录接口 | `/api/auth/login` + 验证码 | `/api/auth/admin-login` + 验证码（无权限直接拒绝） |
+| 账号 | 手机号 + 验证码 | 手机号 + 验证码（同一 `users.account`） |
+
+验证码：`POST /api/auth/send-code`，毕设演示会在返回里带 `demo_code`，正式上线可接短信通道。
 
 ## 技术
 

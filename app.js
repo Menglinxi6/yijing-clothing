@@ -3,21 +3,21 @@
   const tabs = document.querySelector(".tabs");
   const tabButtons = document.querySelectorAll(".tabs__btn");
   const nameField = document.getElementById("name-field");
-  const confirmField = document.getElementById("confirm-field");
-  const loginExtras = document.getElementById("login-extras");
   const title = document.getElementById("form-title");
   const subtitle = document.getElementById("form-subtitle");
   const submitBtn = document.getElementById("submit-btn");
   const footer = document.getElementById("form-footer");
   const errorEl = document.getElementById("form-error");
-  const passwordInput = document.getElementById("password");
-  const confirmInput = document.getElementById("confirm");
-  const togglePassword = document.getElementById("toggle-password");
   const nameInput = document.getElementById("name");
   const phoneInput = document.getElementById("phone");
+  const codeInput = document.getElementById("code");
+  const sendBtn = document.getElementById("send-code");
+  const codeHint = document.getElementById("code-hint");
 
   const PHONE_RE = /^1[3-9]\d{9}$/;
   let mode = "login";
+  let coolTimer = null;
+  let coolLeft = 0;
 
   try {
     const cached = JSON.parse(localStorage.getItem("yijing_user") || "null");
@@ -26,20 +26,18 @@
 
   const copy = {
     login: {
-      title: "手机号登录",
-      subtitle: "用手机号进入你的衣境空间",
+      title: "验证码登录",
+      subtitle: "手机号 + 验证码，快速进入衣境",
       submit: "登录",
       footer:
         '还没有账户？ <button type="button" class="link link--btn" data-switch="register">立即注册</button>',
-      passwordAutocomplete: "current-password",
     },
     register: {
-      title: "手机号注册",
+      title: "验证码注册",
       subtitle: "创建账户，开始整理衣橱",
       submit: "注册",
       footer:
         '已有账户？ <button type="button" class="link link--btn" data-switch="login">去登录</button>',
-      passwordAutocomplete: "new-password",
     },
   };
 
@@ -56,18 +54,14 @@
     });
 
     nameField.classList.toggle("is-hidden", !isRegister);
-    confirmField.classList.toggle("is-hidden", !isRegister);
-    loginExtras.hidden = isRegister;
-
     nameInput.required = isRegister;
-    confirmInput.required = isRegister;
-    passwordInput.autocomplete = text.passwordAutocomplete;
 
     title.textContent = text.title;
     subtitle.textContent = text.subtitle;
     submitBtn.textContent = text.submit;
     footer.innerHTML = text.footer;
     clearError();
+    codeHint.hidden = true;
   }
 
   function clearError() {
@@ -80,33 +74,42 @@
     errorEl.textContent = message;
   }
 
+  function startCooldown(seconds) {
+    coolLeft = seconds;
+    sendBtn.disabled = true;
+    sendBtn.textContent = `${coolLeft}s`;
+    clearInterval(coolTimer);
+    coolTimer = setInterval(() => {
+      coolLeft -= 1;
+      if (coolLeft <= 0) {
+        clearInterval(coolTimer);
+        sendBtn.disabled = false;
+        sendBtn.textContent = "获取验证码";
+        return;
+      }
+      sendBtn.textContent = `${coolLeft}s`;
+    }, 1000);
+  }
+
   function validate() {
     const phone = phoneInput.value.trim();
-    const password = passwordInput.value;
+    const code = codeInput.value.trim();
     const name = nameInput.value.trim();
-    const confirm = confirmInput.value;
 
     if (!PHONE_RE.test(phone)) {
       showError("请输入正确的11位手机号");
       phoneInput.focus();
       return false;
     }
-    if (password.length < 6) {
-      showError("密码至少需要 6 位");
-      passwordInput.focus();
+    if (!/^\d{6}$/.test(code)) {
+      showError("请输入6位验证码");
+      codeInput.focus();
       return false;
     }
-    if (mode === "register") {
-      if (!name) {
-        showError("请填写昵称");
-        nameInput.focus();
-        return false;
-      }
-      if (password !== confirm) {
-        showError("两次输入的密码不一致");
-        confirmInput.focus();
-        return false;
-      }
+    if (mode === "register" && !name) {
+      showError("请填写昵称");
+      nameInput.focus();
+      return false;
     }
     return true;
   }
@@ -125,11 +128,44 @@
     phoneInput.value = phoneInput.value.replace(/\D/g, "").slice(0, 11);
   });
 
-  togglePassword.addEventListener("click", () => {
-    const show = passwordInput.type === "password";
-    passwordInput.type = show ? "text" : "password";
-    togglePassword.textContent = show ? "隐藏" : "显示";
-    togglePassword.setAttribute("aria-label", show ? "隐藏密码" : "显示密码");
+  codeInput.addEventListener("input", () => {
+    codeInput.value = codeInput.value.replace(/\D/g, "").slice(0, 6);
+  });
+
+  sendBtn.addEventListener("click", async () => {
+    clearError();
+    const phone = phoneInput.value.trim();
+    if (!PHONE_RE.test(phone)) {
+      showError("请输入正确的11位手机号");
+      phoneInput.focus();
+      return;
+    }
+
+    sendBtn.disabled = true;
+    sendBtn.textContent = "发送中…";
+    try {
+      const res = await fetch("/api/auth/send-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone, scene: mode }),
+      });
+      const data = await res.json();
+      if (data.code !== 0) throw new Error(data.message || "发送失败");
+
+      startCooldown(60);
+      if (data.data?.demo_code) {
+        codeHint.hidden = false;
+        codeHint.textContent = `演示验证码：${data.data.demo_code}（正式环境走短信）`;
+        codeInput.value = String(data.data.demo_code);
+      } else {
+        codeHint.hidden = false;
+        codeHint.textContent = "验证码已发送，5分钟内有效";
+      }
+    } catch (err) {
+      showError(err.message || "发送失败");
+      sendBtn.disabled = false;
+      sendBtn.textContent = "获取验证码";
+    }
   });
 
   form.addEventListener("submit", async (event) => {
@@ -145,12 +181,12 @@
         mode === "login"
           ? {
               phone: phoneInput.value.trim(),
-              password: passwordInput.value,
+              code: codeInput.value.trim(),
             }
           : {
               nickname: nameInput.value.trim(),
               phone: phoneInput.value.trim(),
-              password: passwordInput.value,
+              code: codeInput.value.trim(),
             };
 
       const res = await fetch(`/api/auth/${mode}`, {

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Noto+Sans+SC:wght@300;400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=3" />
 </head>
 <body>
   <div class="phone-shell">
@@ -21,8 +21,8 @@
       <main class="panel">
         <header class="panel__header">
           <p class="panel__eyebrow">欢迎回来</p>
-          <h2 class="panel__title" id="form-title">手机号登录</h2>
-          <p class="panel__subtitle" id="form-subtitle">用手机号进入你的衣境空间</p>
+          <h2 class="panel__title" id="form-title">验证码登录</h2>
+          <p class="panel__subtitle" id="form-subtitle">手机号 + 验证码，快速进入衣境</p>
         </header>
 
         <div class="tabs" role="tablist" aria-label="账户操作">
@@ -78,40 +78,21 @@
           </div>
 
           <div class="field">
-            <label for="password">密码</label>
-            <div class="field__password">
+            <label for="code">验证码</label>
+            <div class="field__code">
               <input
-                type="password"
-                id="password"
-                name="password"
-                autocomplete="current-password"
-                placeholder="请输入密码"
+                type="text"
+                id="code"
+                name="code"
+                inputmode="numeric"
+                maxlength="6"
+                autocomplete="one-time-code"
+                placeholder="6位验证码"
                 required
-                minlength="6"
               />
-              <button type="button" class="field__toggle" id="toggle-password" aria-label="显示密码">
-                显示
-              </button>
+              <button type="button" class="code-btn" id="send-code">获取验证码</button>
             </div>
-          </div>
-
-          <div class="field field--confirm is-hidden" id="confirm-field">
-            <label for="confirm">确认密码</label>
-            <input
-              type="password"
-              id="confirm"
-              name="confirm"
-              autocomplete="new-password"
-              placeholder="再次输入密码"
-              minlength="6"
-            />
-          </div>
-
-          <div class="form__row" id="login-extras">
-            <label class="checkbox">
-              <input type="checkbox" id="remember" name="remember" />
-              <span>记住我</span>
-            </label>
+            <p class="field__hint" id="code-hint" hidden></p>
           </div>
 
           <p class="form__error" id="form-error" role="alert" hidden></p>
@@ -127,6 +108,6 @@
     </div>
   </div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>

@@ -221,30 +221,45 @@ body {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-.field__password {
-  position: relative;
+.field__code {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.55rem;
+  align-items: stretch;
 }
 
-.field__password input {
-  padding-right: 4rem;
+.field__code input {
+  min-width: 0;
 }
 
-.field__toggle {
-  position: absolute;
-  right: 0.5rem;
-  top: 50%;
-  transform: translateY(-50%);
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 0.8rem;
-  cursor: pointer;
-  padding: 0.35rem 0.5rem;
-}
-
-.field__toggle:hover {
+.code-btn {
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
   color: var(--accent);
+  border-radius: 12px;
+  padding: 0 0.9rem;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  min-width: 6.6rem;
+}
+
+.code-btn:hover:not(:disabled) {
+  background: rgba(61, 90, 76, 0.18);
+}
+
+.code-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.field__hint {
+  margin: 0.45rem 0 0;
+  color: var(--accent);
+  font-size: 0.78rem;
+  line-height: 1.4;
 }
 
 .field.is-hidden {

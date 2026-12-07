@@ -366,22 +366,57 @@ async function loadGeoSettings() {
   }
 }
 
-/* ---------- 认证 ---------- */
+/* ---------- 认证（手机号 + 验证码） ---------- */
 const PHONE_RE = /^1[3-9]\d{9}$/;
+/** 内存验证码：phone|scene -> { code, expireAt }；毕设演示不接真实短信 */
+const SMS_CODES = new Map();
+const SMS_TTL_MS = 5 * 60 * 1000;
+const SMS_COOLDOWN_MS = 60 * 1000;
+const SMS_LAST_SENT = new Map();
 
 function normalizePhone(input) {
-  const raw = String(input || "").trim().replace(/\s+/g, "");
-  return raw;
+  return String(input || "")
+    .trim()
+    .replace(/\s+/g, "");
 }
 
 function isPhone(input) {
   return PHONE_RE.test(normalizePhone(input));
 }
 
-/** 登录账号：优先 phone，兼容旧字段 account */
 function resolveLoginAccount(body = {}) {
-  const phone = normalizePhone(body.phone || body.account);
-  return phone;
+  return normalizePhone(body.phone || body.account);
+}
+
+function smsKey(phone, scene) {
+  return `${phone}|${scene || "login"}`;
+}
+
+function createSmsCode() {
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+function saveSmsCode(phone, scene, code) {
+  SMS_CODES.set(smsKey(phone, scene), {
+    code: String(code),
+    expireAt: Date.now() + SMS_TTL_MS,
+  });
+  SMS_LAST_SENT.set(smsKey(phone, scene), Date.now());
+}
+
+function consumeSmsCode(phone, scene, code) {
+  const key = smsKey(phone, scene);
+  const row = SMS_CODES.get(key);
+  if (!row) return { ok: false, message: "请先获取验证码" };
+  if (Date.now() > row.expireAt) {
+    SMS_CODES.delete(key);
+    return { ok: false, message: "验证码已过期，请重新获取" };
+  }
+  if (String(code).trim() !== row.code) {
+    return { ok: false, message: "验证码错误" };
+  }
+  SMS_CODES.delete(key);
+  return { ok: true };
 }
 
 async function buildAuthUserPayload(row) {
@@ -396,20 +431,69 @@ async function buildAuthUserPayload(row) {
   };
 }
 
+/** 发送验证码：scene = login | register | admin */
+app.post("/api/auth/send-code", async (req, res) => {
+  try {
+    const phone = resolveLoginAccount(req.body);
+    const scene = String(req.body.scene || "login").trim() || "login";
+    if (!isPhone(phone)) return fail(res, "请输入正确的11位手机号");
+    if (!["login", "register", "admin"].includes(scene)) {
+      return fail(res, "验证码场景无效");
+    }
+
+    const last = SMS_LAST_SENT.get(smsKey(phone, scene)) || 0;
+    const wait = SMS_COOLDOWN_MS - (Date.now() - last);
+    if (wait > 0) return fail(res, `请 ${Math.ceil(wait / 1000)} 秒后再获取`);
+
+    if (scene === "register") {
+      const [exist] = await pool.query("SELECT id FROM users WHERE account=?", [phone]);
+      if (exist.length) return fail(res, "该手机号已注册，请直接登录");
+    }
+    if (scene === "login" || scene === "admin") {
+      const [exist] = await pool.query(
+        "SELECT id, is_admin, status FROM users WHERE account=? LIMIT 1",
+        [phone]
+      );
+      if (!exist.length) return fail(res, "该手机号未注册，请先注册");
+      if (Number(exist[0].status) !== 1) return fail(res, "账号已停用");
+      if (scene === "admin") {
+        const payload = await buildAuthUserPayload(exist[0]);
+        if (!payload.can_admin) return fail(res, "无管理后台权限", 403);
+      }
+    }
+
+    const code = createSmsCode();
+    saveSmsCode(phone, scene, code);
+    console.log(`[SMS] ${scene} ${phone} => ${code}`);
+
+    // 毕设演示：接口直接返回验证码，正式上线可改为对接短信通道且不回传
+    ok(
+      res,
+      { expire_in: Math.floor(SMS_TTL_MS / 1000), demo_code: code },
+      "验证码已发送"
+    );
+  } catch (e) {
+    console.error(e);
+    fail(res, "发送验证码失败");
+  }
+});
+
 app.post("/api/auth/register", async (req, res) => {
   try {
-    const { nickname, password } = req.body;
+    const { nickname, code } = req.body;
     const account = resolveLoginAccount(req.body);
-    if (!nickname || !account || !password) return fail(res, "请填写完整信息");
+    if (!nickname || !account || !code) return fail(res, "请填写完整信息");
     if (!isPhone(account)) return fail(res, "请输入正确的11位手机号");
-    if (String(password).length < 6) return fail(res, "密码至少6位");
+
+    const check = consumeSmsCode(account, "register", code);
+    if (!check.ok) return fail(res, check.message);
 
     const [exist] = await pool.query("SELECT id FROM users WHERE account=?", [account]);
     if (exist.length) return fail(res, "该手机号已注册");
 
     const [result] = await pool.query(
       "INSERT INTO users (nickname, account, password) VALUES (?, ?, ?)",
-      [nickname.trim(), account, String(password)]
+      [nickname.trim(), account, `sms_${Date.now()}`]
     );
     const user = await buildAuthUserPayload({
       id: result.insertId,
@@ -428,15 +512,19 @@ app.post("/api/auth/register", async (req, res) => {
 
 app.post("/api/auth/login", async (req, res) => {
   try {
-    const { password } = req.body;
+    const { code } = req.body;
     const account = resolveLoginAccount(req.body);
-    if (!account || !password) return fail(res, "请输入手机号和密码");
+    if (!account || !code) return fail(res, "请输入手机号和验证码");
     if (!isPhone(account)) return fail(res, "请输入正确的11位手机号");
+
+    const check = consumeSmsCode(account, "login", code);
+    if (!check.ok) return fail(res, check.message);
+
     const [rows] = await pool.query(
-      "SELECT id, nickname, account, avatar, is_merchant, is_admin FROM users WHERE account=? AND password=? AND status=1",
-      [account, String(password)]
+      "SELECT id, nickname, account, avatar, is_merchant, is_admin FROM users WHERE account=? AND status=1",
+      [account]
     );
-    if (!rows.length) return fail(res, "手机号或密码错误");
+    if (!rows.length) return fail(res, "该手机号未注册");
     ok(res, await buildAuthUserPayload(rows[0]), "登录成功");
   } catch (e) {
     console.error(e);
@@ -444,18 +532,22 @@ app.post("/api/auth/login", async (req, res) => {
   }
 });
 
-/** 管理端专用登录：仅超级管理员或有 admin.* 权限的账号 */
+/** 管理端：手机号 + 验证码，且必须有后台权限 */
 app.post("/api/auth/admin-login", async (req, res) => {
   try {
-    const { password } = req.body;
+    const { code } = req.body;
     const account = resolveLoginAccount(req.body);
-    if (!account || !password) return fail(res, "请输入手机号和密码");
+    if (!account || !code) return fail(res, "请输入手机号和验证码");
     if (!isPhone(account)) return fail(res, "请输入正确的11位手机号");
+
+    const check = consumeSmsCode(account, "admin", code);
+    if (!check.ok) return fail(res, check.message);
+
     const [rows] = await pool.query(
-      "SELECT id, nickname, account, avatar, is_merchant, is_admin FROM users WHERE account=? AND password=? AND status=1",
-      [account, String(password)]
+      "SELECT id, nickname, account, avatar, is_merchant, is_admin FROM users WHERE account=? AND status=1",
+      [account]
     );
-    if (!rows.length) return fail(res, "手机号或密码错误");
+    if (!rows.length) return fail(res, "该手机号未注册");
     const user = await buildAuthUserPayload(rows[0]);
     if (!user.can_admin) return fail(res, "无管理后台权限", 403);
     ok(res, user, "登录成功");
