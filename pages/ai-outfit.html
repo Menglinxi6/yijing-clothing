@@ -327,6 +327,24 @@
       font-size: 0.82rem;
       padding: 4px 8px;
     }
+    .history-item {
+      width: 100%;
+      text-align: left;
+      border: 0;
+      border-bottom: 1px solid #efe8df;
+      background: #fff;
+      padding: 12px 4px;
+      cursor: pointer;
+    }
+    .history-item strong {
+      display: block;
+      font-size: 0.92rem;
+      margin-bottom: 4px;
+    }
+    .history-item span {
+      color: #6d655c;
+      font-size: 0.78rem;
+    }
   </style>
 </head>
 <body>
@@ -334,7 +352,7 @@
     <header class="topbar">
       <button class="icon-btn icon-btn--ghost" type="button" id="back-btn">←</button>
       <h1>AI 匹配管家</h1>
-      <span style="width:36px"></span>
+      <button class="history-btn" id="history-btn" type="button">历史</button>
     </header>
 
     <div class="ai-messages" id="messages"></div>
@@ -379,6 +397,8 @@
       owns: null,
       step: "idle",
       panelOpen: false,
+      sessionId: null,
+      restoring: false,
     };
 
     const messagesEl = document.getElementById("messages");
@@ -396,6 +416,120 @@
 
     function scrollBottom() {
       messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    async function ensureSession() {
+      if (state.sessionId) return state.sessionId;
+      const created = await api("/api/ai/chats", { method: "POST", body: {} });
+      state.sessionId = created.id;
+      return state.sessionId;
+    }
+
+    async function saveMsg(role, content, extra) {
+      if (state.restoring) return;
+      try {
+        const id = await ensureSession();
+        await api(`/api/ai/chats/${id}/messages`, {
+          method: "POST",
+          body: { role, content: content || "", extra: extra || null },
+        });
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function rebuildMemory(messages) {
+        state.history = (messages || [])
+        .filter((m) => m.role === "user" || m.role === "assistant")
+        .slice(-16)
+        .map((m) => ({ role: m.role, content: m.extra?.prompt || m.content || "" }));
+      const clothesMsg = [...(messages || [])].reverse().find((m) => m.extra?.clothes?.length);
+      state.picked = clothesMsg ? clothesMsg.extra.clothes : [];
+      const lastBot = [...(messages || [])].reverse().find((m) => m.role === "assistant");
+      state.step = "idle";
+      state.owns = null;
+      if (lastBot && /有这些衣服，还是没有/.test(lastBot.content || "")) {
+        state.step = "asked_own";
+      } else if (lastBot && /想要什么需求的管家/.test(lastBot.content || "")) {
+        state.step = "asked_need";
+        const ownMsg = [...(messages || [])].reverse().find((m) => m.role === "user" && /衣服/.test(m.content || ""));
+        if (ownMsg) state.owns = /没有/.test(ownMsg.content) ? false : true;
+      }
+    }
+
+    function renderStoredMessage(m) {
+      if (m.role === "user" && m.extra?.clothes?.length) {
+        showSentClothes(m.extra.clothes);
+        return;
+      }
+      if (m.role === "assistant") addBubble(m.content || "", "bot");
+      else if (m.role === "system") addBubble(m.content || "", "sys");
+      else addBubble(m.content || "", "me");
+      if (m.role === "assistant" && m.extra?.butlers?.length) renderButlers(m.extra.butlers);
+    }
+
+    function clearThread() {
+      messagesEl.innerHTML = "";
+      state.history = [];
+      state.picked = [];
+      state.owns = null;
+      state.step = "idle";
+      state.selected = new Set();
+    }
+
+    function showIntro() {
+      addBubble("先点底部「我的衣橱」，展开后选中衣服并发送。我会先问你有没有这些衣服，再说你要什么管家，然后推送管家主页。", "bot");
+      const g = typeof readUserGeo === "function" ? readUserGeo() : null;
+      if (g) addBubble(`当前定位：${g.city || ""}${g.address ? " · " + g.address : ""}`, "sys");
+      else addBubble("尚未定位：点底部「定位」后，推荐会更准。", "sys");
+    }
+
+    async function openSession(id) {
+      const data = await api(`/api/ai/chats/${id}`);
+      state.restoring = true;
+      clearThread();
+      state.sessionId = data.id;
+      (data.messages || []).forEach(renderStoredMessage);
+      rebuildMemory(data.messages || []);
+      state.restoring = false;
+      if (!(data.messages || []).length) showIntro();
+      closeSheet();
+    }
+
+    async function openHistory() {
+      const panel = document.getElementById("sheet-panel");
+      panel.innerHTML = `<div class="sheet__head"><h3 style="margin:0">历史聊天</h3><button type="button" class="sheet__close" id="sheet-close">×</button></div><div class="empty">加载中...</div>`;
+      sheet.hidden = false;
+      sheet.classList.add("is-open");
+      document.getElementById("sheet-close").onclick = closeSheet;
+      sheet.onclick = (e) => { if (e.target === sheet) closeSheet(); };
+      try {
+        const list = await api("/api/ai/chats");
+        const rows = (list || []).map((s) => `
+          <button type="button" class="history-item" data-id="${s.id}">
+            <strong>${s.title || "新的匹配"}</strong>
+            <span>${s.preview || "暂无内容"} · ${formatTime(s.updated_at)}</span>
+          </button>`).join("");
+        panel.innerHTML = `
+          <div class="sheet__head">
+            <h3 style="margin:0">历史聊天</h3>
+            <button type="button" class="sheet__close" id="sheet-close">×</button>
+          </div>
+          <button class="btn btn--soft" type="button" id="new-chat">新对话</button>
+          <div style="margin-top:8px">${rows || `<div class="empty">还没有历史记录</div>`}</div>`;
+        document.getElementById("sheet-close").onclick = closeSheet;
+        document.getElementById("new-chat").onclick = () => {
+          state.sessionId = null;
+          clearThread();
+          showIntro();
+          closeSheet();
+        };
+        panel.querySelectorAll(".history-item").forEach((btn) => {
+          btn.onclick = () => openSession(Number(btn.dataset.id)).catch((e) => toast(e.message || "打开失败"));
+        });
+      } catch (e) {
+        panel.innerHTML = `<div class="empty">${e.message || "加载失败"}</div>`;
+      }
     }
 
     function addBubble(text, type) {
@@ -489,6 +623,7 @@
       const reply = `已收到你选的衣服：${names}。你目前有这些衣服，还是没有这些衣服？`;
       addBubble(reply, "bot");
       state.history.push({ role: "assistant", content: reply });
+      saveMsg("assistant", reply);
       setQuick(["我目前有这些衣服", "我没有这些衣服"]);
     }
 
@@ -498,6 +633,7 @@
       const reply = `${ownText}想要什么需求的管家？说一下，我按需求和位置给你推送管家主页。`;
       addBubble(reply, "bot");
       state.history.push({ role: "assistant", content: reply });
+      saveMsg("assistant", reply);
       setQuick(["衣橱整理管家", "上门妆造化妆", "形象管理顾问"]);
     }
 
@@ -509,6 +645,15 @@
       showSentClothes(picked);
       const text = `发送衣服：${picked.map(clothLabel).join("、")}`;
       state.history.push({ role: "user", content: text });
+      saveMsg("user", text, {
+        clothes: picked.map((c) => ({
+          id: c.id,
+          name: c.name,
+          color: c.color,
+          image: c.image,
+          category_name: c.category_name,
+        })),
+      });
       document.getElementById("wardrobe-panel").hidden = true;
       state.panelOpen = false;
       askOwnClothes();
@@ -628,10 +773,12 @@
         inputEl.value = "";
         addBubble(message, "me");
         state.history.push({ role: "user", content: message });
+        saveMsg("user", message);
         if (/没有|还未|还没/.test(message)) state.owns = false;
         else if (/有/.test(message)) state.owns = true;
         else {
           addBubble("请选择：我目前有这些衣服，或我没有这些衣服。", "bot");
+          saveMsg("assistant", "请选择：我目前有这些衣服，或我没有这些衣服。");
           setQuick(["我目前有这些衣服", "我没有这些衣服"]);
           return;
         }
@@ -649,6 +796,7 @@
       inputEl.value = "";
       addBubble(message, "me");
       state.history.push({ role: "user", content: outgoing });
+      saveMsg("user", message, outgoing !== message ? { prompt: outgoing } : null);
 
       const typing = document.createElement("div");
       typing.className = "typing";
@@ -666,8 +814,10 @@
           },
         });
         typing.remove();
-        addBubble(data.reply || "暂时没有合适人选，换个需求或先看我的衣橱。", "bot");
-        state.history.push({ role: "assistant", content: data.reply || "" });
+        const reply = data.reply || "暂时没有合适人选，换个需求或先看我的衣橱。";
+        addBubble(reply, "bot");
+        state.history.push({ role: "assistant", content: reply });
+        saveMsg("assistant", reply, data.butlers?.length ? { butlers: data.butlers } : null);
         if (state.history.length > 16) state.history = state.history.slice(-16);
         renderButlers(data.butlers || []);
         setQuick(data.quick_replies?.length ? data.quick_replies : state.quick);
@@ -682,6 +832,7 @@
       }
     }
 
+    document.getElementById("history-btn").onclick = () => openHistory();
     document.getElementById("back-btn").onclick = () => {
       location.href = "/pages/home.html";
     };
@@ -700,7 +851,9 @@
           address: loc.address,
           city: loc.city,
         });
-        addBubble(`已定位：${loc.city || ""}${loc.address ? " · " + loc.address : ""}，可以说需求让我匹配管家。`, "sys");
+        const tip = `已定位：${loc.city || ""}${loc.address ? " · " + loc.address : ""}，可以说需求让我匹配管家。`;
+        addBubble(tip, "sys");
+        saveMsg("system", tip);
         toast("定位成功");
       } catch (e) {
         toast(e.message || "定位失败，可去管家页手动选点");
@@ -720,12 +873,12 @@
     });
 
     (async function init() {
-      addBubble("先点底部「我的衣橱」，展开后选中衣服并发送。我会先问你有没有这些衣服，再说你要什么管家，然后推送管家主页。", "bot");
-      const g = readUserGeo();
-      if (g) {
-        addBubble(`当前定位：${g.city || ""}${g.address ? " · " + g.address : ""}`, "sys");
-      } else {
-        addBubble("尚未定位：点底部「定位」后，推荐会更准。", "sys");
+      try {
+        const list = await api("/api/ai/chats");
+        if (list?.length) await openSession(list[0].id);
+        else showIntro();
+      } catch (_) {
+        showIntro();
       }
       try {
         const prompts = await api("/api/ai/quick-prompts");

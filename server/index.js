@@ -2209,8 +2209,159 @@ async function loadAiContext(userId, clothesIds = []) {
   return { clothes, profile, styleHints };
 }
 
+let aiChatTablesReady = false;
+async function ensureAiChatTables() {
+  if (aiChatTablesReady) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS ai_chat_sessions (
+      id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+      user_id INT UNSIGNED NOT NULL,
+      title VARCHAR(80) NOT NULL DEFAULT '新的匹配',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (id),
+      KEY idx_ai_chat_user (user_id, updated_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS ai_chat_messages (
+      id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+      session_id INT UNSIGNED NOT NULL,
+      user_id INT UNSIGNED NOT NULL,
+      role VARCHAR(20) NOT NULL,
+      content TEXT,
+      extra_json MEDIUMTEXT,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (id),
+      KEY idx_ai_chat_session (session_id, id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+  aiChatTablesReady = true;
+}
+
+function parseExtra(raw) {
+  if (!raw) return null;
+  if (typeof raw === "object") return raw;
+  try {
+    return JSON.parse(raw);
+  } catch (_) {
+    return null;
+  }
+}
+
 app.get("/api/ai/occasions", (_req, res) => {
   ok(res, AI_OCCASIONS);
+});
+
+app.get("/api/ai/chats", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    await ensureAiChatTables();
+    const [rows] = await pool.query(
+      `SELECT s.id, s.title, s.created_at, s.updated_at,
+              (SELECT content FROM ai_chat_messages m
+               WHERE m.session_id=s.id AND m.role='user'
+               ORDER BY m.id DESC LIMIT 1) AS preview
+       FROM ai_chat_sessions s
+       WHERE s.user_id=?
+       ORDER BY s.updated_at DESC, s.id DESC
+       LIMIT 50`,
+      [user.id]
+    );
+    ok(res, rows);
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取聊天记录失败");
+  }
+});
+
+app.post("/api/ai/chats", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    await ensureAiChatTables();
+    const title = String(req.body?.title || "新的匹配").trim().slice(0, 80) || "新的匹配";
+    const [result] = await pool.query(
+      "INSERT INTO ai_chat_sessions (user_id, title) VALUES (?, ?)",
+      [user.id, title]
+    );
+    ok(res, { id: result.insertId, title });
+  } catch (e) {
+    console.error(e);
+    fail(res, "创建对话失败");
+  }
+});
+
+app.get("/api/ai/chats/:id", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    await ensureAiChatTables();
+    const id = Number(req.params.id);
+    const [sessions] = await pool.query(
+      "SELECT id, title, created_at, updated_at FROM ai_chat_sessions WHERE id=? AND user_id=?",
+      [id, user.id]
+    );
+    if (!sessions.length) return fail(res, "对话不存在");
+    const [msgs] = await pool.query(
+      `SELECT id, role, content, extra_json, created_at
+       FROM ai_chat_messages WHERE session_id=? AND user_id=? ORDER BY id ASC`,
+      [id, user.id]
+    );
+    ok(res, {
+      ...sessions[0],
+      messages: msgs.map((m) => ({
+        id: m.id,
+        role: m.role,
+        content: m.content || "",
+        extra: parseExtra(m.extra_json),
+        created_at: m.created_at,
+      })),
+    });
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取对话失败");
+  }
+});
+
+app.post("/api/ai/chats/:id/messages", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    await ensureAiChatTables();
+    const id = Number(req.params.id);
+    const [sessions] = await pool.query(
+      "SELECT id, title FROM ai_chat_sessions WHERE id=? AND user_id=?",
+      [id, user.id]
+    );
+    if (!sessions.length) return fail(res, "对话不存在");
+    const role = ["user", "assistant", "system"].includes(req.body?.role) ? req.body.role : "user";
+    const content = String(req.body?.content || "").slice(0, 4000);
+    const extra = req.body?.extra ? JSON.stringify(req.body.extra).slice(0, 60000) : null;
+    const [result] = await pool.query(
+      `INSERT INTO ai_chat_messages (session_id, user_id, role, content, extra_json)
+       VALUES (?, ?, ?, ?, ?)`,
+      [id, user.id, role, content, extra]
+    );
+    if (role === "user" && content && (sessions[0].title === "新的匹配" || !sessions[0].title)) {
+      const title = content.replace(/^发送衣服：/, "").slice(0, 24);
+      await pool.query("UPDATE ai_chat_sessions SET title=? WHERE id=? AND user_id=?", [
+        title || "新的匹配",
+        id,
+        user.id,
+      ]);
+    } else {
+      await pool.query("UPDATE ai_chat_sessions SET updated_at=NOW() WHERE id=? AND user_id=?", [
+        id,
+        user.id,
+      ]);
+    }
+    ok(res, { id: result.insertId });
+  } catch (e) {
+    console.error(e);
+    fail(res, "保存消息失败");
+  }
 });
 
 app.get("/api/ai/quick-prompts", (_req, res) => {

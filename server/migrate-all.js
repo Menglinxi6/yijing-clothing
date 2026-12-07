@@ -29,6 +29,7 @@ const scripts = [
   "migrate-post-interact.js",
   "migrate-post-type.js",
   "migrate-post-text.js",
+  "migrate-ai-chat.js",
 ];
 
 let failed = 0;
