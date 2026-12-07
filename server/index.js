@@ -36,6 +36,8 @@ const {
   generateOutfitPlan,
   chatOutfit,
 } = require("./ai-outfit");
+const { cleanInvalidIdentity } = require("./clean-invalid-identity");
+const dbCfg = require("./db-config");
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -4396,6 +4398,55 @@ app.put("/api/admin/geo-settings", async (req, res) => {
   }
 });
 
+/** 看后台当前连的是哪套库（排查 Navicat 与网站数据不一致） */
+app.get("/api/admin/db-info", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!(await requirePerm(user, "admin.overview"))) return fail(res, "无权限", 403);
+    const [[u]] = await pool.query("SELECT COUNT(*) AS c FROM users");
+    const [[m]] = await pool.query("SELECT COUNT(*) AS c FROM merchants");
+    const [[p]] = await pool.query("SELECT COUNT(*) AS c FROM posts");
+    ok(res, {
+      host: dbCfg.host,
+      port: dbCfg.port,
+      database: dbCfg.database,
+      user: dbCfg.user,
+      users: u.c,
+      merchants: m.c,
+      posts: p.c,
+    });
+  } catch (e) {
+    console.error(e);
+    fail(res, "获取数据库信息失败");
+  }
+});
+
+/** 删除无真实手机号身份的管家/用户及其发帖（茜茜、22、演示号等） */
+app.post("/api/admin/cleanup-invalid-identity", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!(await requirePerm(user, "admin.users"))) return fail(res, "无权限", 403);
+    const summary = await cleanInvalidIdentity(pool);
+    const [[u]] = await pool.query("SELECT COUNT(*) AS c FROM users");
+    const [[m]] = await pool.query("SELECT COUNT(*) AS c FROM merchants WHERE status=1");
+    ok(
+      res,
+      {
+        ...summary,
+        usersLeft: u.c,
+        merchantsLeft: m.c,
+        db: { host: dbCfg.host, port: dbCfg.port, database: dbCfg.database },
+      },
+      "已清理无身份管家及相关内容"
+    );
+  } catch (e) {
+    console.error(e);
+    fail(res, "清理失败");
+  }
+});
+
 app.get("*", (req, res, next) => {
   if (req.path.startsWith("/api")) return next();
   const file = path.join(ROOT, req.path === "/" ? "index.html" : req.path);
@@ -4406,4 +4457,5 @@ app.get("*", (req, res, next) => {
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`衣境服务已启动: http://127.0.0.1:${PORT}`);
   console.log(`（已监听 0.0.0.0，可供公网/容器访问）`);
+  console.log(`数据库: ${dbCfg.host}:${dbCfg.port}/${dbCfg.database}`);
 });

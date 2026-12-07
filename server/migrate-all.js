@@ -31,6 +31,7 @@ const scripts = [
   "migrate-post-text.js",
   "migrate-ai-chat.js",
   "migrate-clear-feed-posts.js",
+  "migrate-clean-invalid-butlers.js",
 ];
 
 let failed = 0;

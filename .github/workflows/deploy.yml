@@ -40,6 +40,7 @@ jobs:
             # shellcheck disable=SC1091
             source /root/yijing.env
             set +a
+            echo "DB_HOST=${DB_HOST:-unset} DB_PORT=${DB_PORT:-unset} DB_NAME=${DB_NAME:-unset}"
             cd /root/yijing-clothing/server
             npm install --omit=dev
 
