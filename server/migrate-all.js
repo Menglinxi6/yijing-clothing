@@ -30,6 +30,7 @@ const scripts = [
   "migrate-post-type.js",
   "migrate-post-text.js",
   "migrate-ai-chat.js",
+  "migrate-clear-feed-posts.js",
 ];
 
 let failed = 0;
