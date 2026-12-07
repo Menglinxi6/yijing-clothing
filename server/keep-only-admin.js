@@ -69,6 +69,7 @@ async function del(c, sql, params = []) {
     [keepId, keepId]
   );
   await del(c, "DELETE FROM posts WHERE user_id <> ?", [keepId]);
+  await del(c, "DELETE FROM notifications");
 
   // 聊天
   await del(
@@ -121,11 +122,9 @@ async function del(c, sql, params = []) {
   );
   await del(c, "DELETE FROM platform_fees WHERE order_id NOT IN (SELECT id FROM orders)");
 
-  await del(
-    c,
-    "UPDATE merchants SET user_id = NULL WHERE user_id IS NOT NULL AND user_id <> ?",
-    [keepId]
-  );
+  await del(c, "DELETE FROM merchant_reviews");
+  await del(c, "DELETE FROM merchant_works");
+  await del(c, "DELETE FROM merchants");
 
   const n = await del(c, "DELETE FROM users WHERE id <> ?", [keepId]);
   console.log("deleted other users:", n);

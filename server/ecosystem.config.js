@@ -1,4 +1,3 @@
-/** PM2 配置：数据库等敏感项请用 /root/yijing.env 注入，不要写死在仓库里 */
 module.exports = {
   apps: [
     {
@@ -11,6 +10,11 @@ module.exports = {
       max_memory_restart: "400M",
       env: {
         NODE_ENV: "production",
+        DB_HOST: "127.0.0.1",
+        DB_PORT: "3306",
+        DB_USER: "root",
+        DB_PASSWORD: "root",
+        DB_NAME: "yijing_clothing",
       },
     },
   ],

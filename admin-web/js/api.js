@@ -11,14 +11,25 @@
     }
   }
 
-  /** 后台登录后同步前台登录态（同域名下打开前台/地图不用再登） */
+  /** 后台登录后同步前台登录态，但不把后台权限写进前台 */
   function syncFrontUser(user) {
     if (!user?.id) return;
+    const frontSafe = {
+      id: user.id,
+      nickname: user.nickname,
+      account: user.account,
+      avatar: user.avatar || null,
+      is_merchant: Number(user.is_merchant) || 0,
+      is_admin: 0,
+      can_admin: false,
+      permissions: [],
+      roles: [],
+    };
     try {
       const prev = JSON.parse(localStorage.getItem(FRONT_KEY) || "null") || {};
-      localStorage.setItem(FRONT_KEY, JSON.stringify({ ...prev, ...user }));
+      localStorage.setItem(FRONT_KEY, JSON.stringify({ ...prev, ...frontSafe }));
     } catch (_) {
-      localStorage.setItem(FRONT_KEY, JSON.stringify(user));
+      localStorage.setItem(FRONT_KEY, JSON.stringify(frontSafe));
     }
   }
 
@@ -37,6 +48,7 @@
     const user = getAdmin();
     const headers = {
       "Content-Type": "application/json",
+      "x-admin-client": "1",
       ...(options.headers || {}),
     };
     if (user?.id) headers["x-user-id"] = String(user.id);

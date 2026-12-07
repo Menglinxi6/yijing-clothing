@@ -131,7 +131,6 @@
     let currentTab =
       tabParam === "customers" || tabParam === "notify" ? tabParam : "normal";
     let isButler = false;
-    let isAdmin = false;
     let unreadChat = 0;
     let unreadNotify = 0;
 
@@ -192,11 +191,10 @@
         const me = await api("/api/me");
         setUser({ ...getUser(), ...me });
         isButler = Number(me.is_merchant) === 1;
-        isAdmin = Number(me.is_admin) === 1;
-        // 仅管家/官方显示「客户信息」
-        document.getElementById("tab-customers").hidden = !(isButler || isAdmin);
-        document.getElementById("find-user-btn").hidden = !isAdmin;
-        if (!(isButler || isAdmin) && currentTab === "customers") {
+        // 仅管家显示「客户信息」；后台权限不在前台开放
+        document.getElementById("tab-customers").hidden = !isButler;
+        document.getElementById("find-user-btn").hidden = true;
+        if (!isButler && currentTab === "customers") {
           currentTab = "normal";
         }
         syncTabs();
@@ -221,9 +219,7 @@
       document.getElementById("mark-notify-read").hidden = currentTab !== "notify";
       document.getElementById("hint").textContent =
         currentTab === "customers"
-          ? isAdmin
-            ? "客户/平台相关会话；可点右上角「找用户」"
-            : "客户咨询、预约相关会话在这里"
+          ? "客户咨询、预约相关会话在这里"
           : currentTab === "notify"
             ? "点赞、收藏、评论、回复都会出现在这里（类似抖音互动消息）"
             : "右键（手机长按）可删除聊天记录或隐藏会话";
@@ -381,11 +377,7 @@
         : "暂无客户";
 
       if (!list.length) {
-        convBox.innerHTML = `<div class="empty">${
-          isAdmin
-            ? "暂无平台会话<br/>可点右上角「找用户」发起沟通"
-            : "暂无客户会话<br/>客户预约咨询后会出现在这里"
-        }</div>`;
+        convBox.innerHTML = `<div class="empty">暂无客户会话<br/>客户预约咨询后会出现在这里</div>`;
         return;
       }
 
@@ -393,9 +385,7 @@
         .map((c) => {
           const tag = c.is_service
             ? `<span class="chat-tag">服务咨询</span>`
-            : isAdmin && c.is_participant === false
-              ? `<span class="chat-tag chat-tag--muted">平台旁听</span>`
-              : `<span class="chat-tag chat-tag--soft">客户私聊</span>`;
+            : `<span class="chat-tag chat-tag--soft">客户私聊</span>`;
           const name = String(c.peer_name || "客户").replace(/"/g, "&quot;");
           return `
             <div class="list-item" data-id="${c.id}" data-name="${name}" data-merchant="${c.is_service ? 1 : 0}">

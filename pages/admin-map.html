@@ -229,10 +229,15 @@
       });
     }
 
+    function adminApi(url, options = {}) {
+      const headers = Object.assign({}, options.headers || {}, { "x-admin-client": "1" });
+      return api(url, { ...options, headers });
+    }
+
     async function ensureAccess() {
       setStats("正在校验权限…");
-      const data = await api("/api/me");
-      setUser({ ...getUser(), ...data });
+      // 地图页属于管理端演示，须走 admin 客户端头
+      const data = await adminApi("/api/me");
       const perms = data.permissions || [];
       const ok =
         Number(data.is_admin) === 1 ||
@@ -241,8 +246,8 @@
         perms.includes("admin.map") ||
         perms.some((p) => String(p).startsWith("admin."));
       if (!ok) {
-        toast("无演示权限");
-        setTimeout(() => (location.href = "/admin-web/app.html"), 700);
+        toast("无演示权限，请先在管理后台登录");
+        setTimeout(() => (location.href = "/admin-web/index.html"), 700);
         return false;
       }
       return true;
@@ -250,7 +255,7 @@
 
     async function loadMerchants() {
       try {
-        const rows = await api("/api/admin/merchants");
+        const rows = await adminApi("/api/admin/merchants");
         merchantPts = (rows || [])
           .filter((m) => Number.isFinite(Number(m.lng)) && Number.isFinite(Number(m.lat)))
           .map((m) => [Number(m.lng), Number(m.lat)]);

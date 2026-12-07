@@ -36,8 +36,6 @@ const {
   generateOutfitPlan,
   chatOutfit,
 } = require("./ai-outfit");
-const { cleanInvalidIdentity } = require("./clean-invalid-identity");
-const dbCfg = require("./db-config");
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -459,7 +457,26 @@ function consumeSmsCode(phone, scene, code) {
   return { ok: true };
 }
 
-async function buildAuthUserPayload(row) {
+function isAdminClient(req) {
+  return String(req.headers["x-admin-client"] || "") === "1";
+}
+
+/** forAdmin=true 仅管理端登录/接口返回后台权限；前台永远不带 admin.* */
+async function buildAuthUserPayload(row, { forAdmin = false } = {}) {
+  if (!forAdmin) {
+    return {
+      id: row.id,
+      nickname: row.nickname,
+      account: row.account,
+      avatar: row.avatar || null,
+      is_merchant: Number(row.is_merchant) || 0,
+      is_admin: 0,
+      wardrobe_unlocked: row.wardrobe_unlocked,
+      permissions: [],
+      roles: [],
+      can_admin: false,
+    };
+  }
   const permissions = await getUserPermissions(row.id);
   const roles = await getUserRoles(row.id);
   const hasAdminPerm = permissions.some((p) => String(p).startsWith("admin."));
@@ -469,6 +486,20 @@ async function buildAuthUserPayload(row) {
     roles,
     can_admin: hasAdminPerm || Number(row.is_admin) === 1,
   };
+}
+
+/** 管理端接口：必须带 x-admin-client:1，前台即使超管也不能调 */
+async function requireAdminApi(req, res) {
+  if (!isAdminClient(req)) {
+    fail(res, "请从管理后台登录访问", 403);
+    return null;
+  }
+  const user = await getUser(req);
+  if (!user) {
+    fail(res, "请先登录", 401);
+    return null;
+  }
+  return user;
 }
 
 /** 发送验证码：scene = login | register | admin */
@@ -497,7 +528,7 @@ app.post("/api/auth/send-code", async (req, res) => {
       if (!exist.length) return fail(res, "该手机号未注册，请先注册");
       if (Number(exist[0].status) !== 1) return fail(res, "账号已停用");
       if (scene === "admin") {
-        const payload = await buildAuthUserPayload(exist[0]);
+        const payload = await buildAuthUserPayload(exist[0], { forAdmin: true });
         if (!payload.can_admin) return fail(res, "无管理后台权限", 403);
       }
     }
@@ -565,7 +596,8 @@ app.post("/api/auth/login", async (req, res) => {
       [account]
     );
     if (!rows.length) return fail(res, "该手机号未注册");
-    ok(res, await buildAuthUserPayload(rows[0]), "登录成功");
+    // 前台登录：永不返回后台权限
+    ok(res, await buildAuthUserPayload(rows[0], { forAdmin: false }), "登录成功");
   } catch (e) {
     console.error(e);
     fail(res, "登录失败");
@@ -588,7 +620,7 @@ app.post("/api/auth/admin-login", async (req, res) => {
       [account]
     );
     if (!rows.length) return fail(res, "该手机号未注册");
-    const user = await buildAuthUserPayload(rows[0]);
+    const user = await buildAuthUserPayload(rows[0], { forAdmin: true });
     if (!user.can_admin) return fail(res, "无管理后台权限", 403);
     ok(res, user, "登录成功");
   } catch (e) {
@@ -610,6 +642,17 @@ app.get("/api/me", async (req, res) => {
       [user.id]
     );
     const base = rows[0] || user;
+    // 前台 /api/me 不暴露后台权限；仅管理端带 x-admin-client:1 时返回
+    if (!isAdminClient(req)) {
+      ok(res, {
+        ...base,
+        is_admin: 0,
+        permissions: [],
+        roles: [],
+        can_admin: false,
+      });
+      return;
+    }
     const permissions = await getUserPermissions(user.id);
     const roles = await getUserRoles(user.id);
     const hasAdminPerm = permissions.some((p) => String(p).startsWith("admin."));
@@ -3399,17 +3442,40 @@ app.post("/api/posts/:id/favorite", async (req, res) => {
   }
 });
 
+/** 清掉演员/帖子已删的幽灵通知，避免角标有数列表为空 */
+async function purgeOrphanNotifications(userId) {
+  try {
+    await pool.query(
+      `DELETE n FROM notifications n
+       LEFT JOIN users u ON u.id = n.actor_id
+       WHERE n.user_id=? AND u.id IS NULL`,
+      [userId]
+    );
+    await pool.query(
+      `DELETE n FROM notifications n
+       LEFT JOIN posts p ON p.id = n.post_id
+       WHERE n.user_id=? AND n.post_id IS NOT NULL AND p.id IS NULL`,
+      [userId]
+    );
+  } catch (e) {
+    if (e.code !== "ER_NO_SUCH_TABLE") throw e;
+  }
+}
+
 /* ---------- 互动通知（类抖音） ---------- */
 app.get("/api/notifications", async (req, res) => {
   try {
     const user = await getUser(req);
     if (!user) return fail(res, "请先登录", 401);
+    await purgeOrphanNotifications(user.id);
     const [rows] = await pool.query(
-      `SELECT n.*, u.nickname AS actor_name, u.avatar AS actor_avatar,
+      `SELECT n.*,
+              IFNULL(u.nickname, '用户') AS actor_name,
+              u.avatar AS actor_avatar,
               p.media_url AS post_cover, p.media_type AS post_media_type,
               LEFT(IFNULL(p.content,''), 40) AS post_excerpt
        FROM notifications n
-       JOIN users u ON u.id=n.actor_id
+       LEFT JOIN users u ON u.id=n.actor_id
        LEFT JOIN posts p ON p.id=n.post_id
        WHERE n.user_id=?
        ORDER BY n.id DESC
@@ -3428,8 +3494,11 @@ app.get("/api/notifications/unread-count", async (req, res) => {
   try {
     const user = await getUser(req);
     if (!user) return fail(res, "请先登录", 401);
+    await purgeOrphanNotifications(user.id);
     const [rows] = await pool.query(
-      "SELECT COUNT(*) AS count FROM notifications WHERE user_id=? AND is_read=0",
+      `SELECT COUNT(*) AS count FROM notifications n
+       INNER JOIN users u ON u.id=n.actor_id
+       WHERE n.user_id=? AND n.is_read=0`,
       [user.id]
     );
     ok(res, { count: Number(rows[0]?.count || 0) });
@@ -3443,6 +3512,7 @@ app.post("/api/notifications/read", async (req, res) => {
   try {
     const user = await getUser(req);
     if (!user) return fail(res, "请先登录", 401);
+    await purgeOrphanNotifications(user.id);
     const ids = Array.isArray(req.body?.ids)
       ? req.body.ids.map(Number).filter((n) => n > 0)
       : [];
@@ -3524,8 +3594,11 @@ app.get("/api/conversations/unread-total", async (req, res) => {
     );
     let notify = 0;
     try {
+      await purgeOrphanNotifications(user.id);
       const [nrows] = await pool.query(
-        "SELECT COUNT(*) AS count FROM notifications WHERE user_id=? AND is_read=0",
+        `SELECT COUNT(*) AS count FROM notifications n
+         INNER JOIN users u ON u.id=n.actor_id
+         WHERE n.user_id=? AND n.is_read=0`,
         [user.id]
       );
       notify = Number(nrows[0]?.count || 0);
@@ -3542,64 +3615,13 @@ app.get("/api/conversations/unread-total", async (req, res) => {
   }
 });
 
-// 客户聊天：管家看自己的客户会话；官方管理员可看全部会话
+// 客户聊天：仅管家看自己的客户会话（平台管理改到 admin-web）
 app.get("/api/conversations/customers", async (req, res) => {
   try {
     const user = await getUser(req);
     if (!user) return fail(res, "请先登录", 401);
-    const isAdmin = Number(user.is_admin) === 1;
     const isButler = Number(user.is_merchant) === 1;
-    if (!isAdmin && !isButler) return fail(res, "仅管家或官方可查看客户聊天", 403);
-
-    if (isAdmin) {
-      const [rows] = await pool.query(
-        `SELECT c.*,
-          ua.nickname AS user_a_name, ub.nickname AS user_b_name,
-          ua.id AS user_a_id, ub.id AS user_b_id,
-          ua.avatar AS user_a_avatar, ub.avatar AS user_b_avatar,
-          m.name AS merchant_name,
-          (SELECT content FROM messages msg WHERE msg.conversation_id=c.id ORDER BY id DESC LIMIT 1) AS last_message
-         FROM conversations c
-         JOIN users ua ON ua.id=c.user_a
-         JOIN users ub ON ub.id=c.user_b
-         LEFT JOIN merchants m ON m.id=c.merchant_id
-         ORDER BY c.updated_at DESC
-         LIMIT 200`
-      );
-      const list = rows.map((c) => {
-        const peerIsA = Number(c.user_a_id) !== Number(user.id);
-        // 管理员看会话时：优先展示“对方”；若自己不在会话里，展示双方
-        let peer_name;
-        let peer_id;
-        let peer_avatar;
-        if (Number(c.user_a_id) === Number(user.id)) {
-          peer_name = c.user_b_name;
-          peer_id = c.user_b_id;
-          peer_avatar = c.user_b_avatar;
-        } else if (Number(c.user_b_id) === Number(user.id)) {
-          peer_name = c.user_a_name;
-          peer_id = c.user_a_id;
-          peer_avatar = c.user_a_avatar;
-        } else {
-          peer_name = `${c.user_a_name} ↔ ${c.user_b_name}`;
-          peer_id = c.user_a_id;
-          peer_avatar = c.user_a_avatar;
-        }
-        return {
-          ...c,
-          peer_name,
-          peer_id,
-          peer_avatar,
-          is_service: Boolean(c.merchant_id),
-          // 官方可打开查看；若自己不在会话中，聊天室仅可阅读
-          can_open: true,
-          is_participant:
-            Number(c.user_a_id) === Number(user.id) ||
-            Number(c.user_b_id) === Number(user.id),
-        };
-      });
-      return ok(res, list);
-    }
+    if (!isButler) return fail(res, "仅管家可查看客户聊天", 403);
 
     // 管家：与自己相关的服务咨询会话 + 普通客户私聊
     const [merchantRows] = await pool.query(
@@ -3699,10 +3721,9 @@ app.get("/api/conversations/:id", async (req, res) => {
     if (!user) return fail(res, "请先登录", 401);
     const convId = Number(req.params.id);
     const [rows] = await pool.query("SELECT * FROM conversations WHERE id=?", [convId]);
-    const isAdmin = Number(user.is_admin) === 1;
     if (
       !rows.length ||
-      (!isAdmin && rows[0].user_a !== user.id && rows[0].user_b !== user.id)
+      (rows[0].user_a !== user.id && rows[0].user_b !== user.id)
     ) {
       return fail(res, "无权查看该会话");
     }
@@ -3776,10 +3797,9 @@ app.get("/api/conversations/:id/messages", async (req, res) => {
     if (!user) return fail(res, "请先登录", 401);
     const convId = Number(req.params.id);
     const [conv] = await pool.query("SELECT * FROM conversations WHERE id=?", [convId]);
-    const isAdmin = Number(user.is_admin) === 1;
     const isMember =
       conv.length && (conv[0].user_a === user.id || conv[0].user_b === user.id);
-    if (!conv.length || (!isAdmin && !isMember)) {
+    if (!conv.length || !isMember) {
       return fail(res, "无权查看该会话");
     }
     // 我打开会话 = 看到对方发来的消息 => 标记为已读（仅会话成员）
@@ -4089,6 +4109,12 @@ app.get("/api/categories", async (_req, res) => {
 });
 
 /* ---------- 管理员（RBAC） ---------- */
+/** 所有 /api/admin/* 必须从 admin-web 带 x-admin-client:1，前台不可调 */
+app.use("/api/admin", (req, res, next) => {
+  if (!isAdminClient(req)) return fail(res, "请从管理后台登录访问", 403);
+  next();
+});
+
 app.get("/api/admin/overview", async (req, res) => {
   try {
     const user = await getUser(req);
@@ -4104,10 +4130,85 @@ app.get("/api/admin/overview", async (req, res) => {
       posts: p.c,
       orders: o.c,
       merchants: m.c,
+      // 方便核对 Navicat 是否连错库
+      db_host: process.env.DB_HOST || "127.0.0.1",
+      db_port: Number(process.env.DB_PORT || 3306),
+      db_name: process.env.DB_NAME || "yijing_clothing",
     });
   } catch (e) {
     console.error(e);
     fail(res, "获取概览失败");
+  }
+});
+
+/** 超管：立刻清掉无身份管家/其他用户/旧帖（与 migrate 同逻辑，可手动触发） */
+app.post("/api/admin/cleanup-ghosts", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!Number(user.is_admin)) return fail(res, "仅超管可执行", 403);
+    if (String(req.body?.confirm || "") !== "CLEAR") return fail(res, "请传 confirm=CLEAR");
+
+    const keepPhone = "17334358674";
+    const [keepRows] = await pool.query("SELECT id FROM users WHERE account=? LIMIT 1", [
+      keepPhone,
+    ]);
+    if (!keepRows.length) return fail(res, "找不到超管账号");
+    const keepId = keepRows[0].id;
+
+    const run = async (sql, params = []) => {
+      try {
+        const [r] = await pool.query(sql, params);
+        return r.affectedRows || 0;
+      } catch (e) {
+        if (e.code === "ER_NO_SUCH_TABLE" || e.code === "ER_BAD_FIELD_ERROR") return 0;
+        throw e;
+      }
+    };
+
+    await run("DELETE FROM post_likes");
+    await run("DELETE FROM post_favorites");
+    await run("DELETE FROM post_comments");
+    await run("DELETE FROM posts");
+    await run("DELETE FROM notifications");
+    await run("DELETE FROM ai_chat_messages WHERE user_id<>?", [keepId]);
+    await run("DELETE FROM ai_chat_sessions WHERE user_id<>?", [keepId]);
+    await run("DELETE FROM merchant_reviews");
+    await run("DELETE FROM merchant_works");
+    await run("DELETE FROM merchants");
+    await run(
+      `DELETE m FROM messages m
+       INNER JOIN conversations cv ON cv.id=m.conversation_id
+       WHERE cv.user_a<>? OR cv.user_b<>?`,
+      [keepId, keepId]
+    );
+    await run("DELETE FROM conversations WHERE user_a<>? OR user_b<>?", [keepId, keepId]);
+    await run("DELETE FROM follows WHERE follower_id<>? OR following_id<>?", [keepId, keepId]);
+    await run("DELETE FROM clothes WHERE user_id<>?", [keepId]);
+    await run("DELETE FROM user_profiles WHERE user_id<>?", [keepId]);
+    await run("DELETE FROM user_addresses WHERE user_id<>?", [keepId]);
+    await run("DELETE FROM analysis_records WHERE user_id<>?", [keepId]);
+    await run("DELETE FROM orders WHERE user_id<>?", [keepId]);
+    const deletedUsers = await run("DELETE FROM users WHERE id<>?", [keepId]);
+
+    const [[u]] = await pool.query("SELECT COUNT(*) AS c FROM users");
+    const [[m]] = await pool.query("SELECT COUNT(*) AS c FROM merchants");
+    const [[p]] = await pool.query("SELECT COUNT(*) AS c FROM posts");
+    ok(
+      res,
+      {
+        deletedUsers,
+        users: u.c,
+        merchants: m.c,
+        posts: p.c,
+        db_host: process.env.DB_HOST || "127.0.0.1",
+        db_name: process.env.DB_NAME || "yijing_clothing",
+      },
+      "已清理无身份管家与多余用户"
+    );
+  } catch (e) {
+    console.error(e);
+    fail(res, e.message || "清理失败");
   }
 });
 
@@ -4398,55 +4499,6 @@ app.put("/api/admin/geo-settings", async (req, res) => {
   }
 });
 
-/** 看后台当前连的是哪套库（排查 Navicat 与网站数据不一致） */
-app.get("/api/admin/db-info", async (req, res) => {
-  try {
-    const user = await getUser(req);
-    if (!user) return fail(res, "请先登录", 401);
-    if (!(await requirePerm(user, "admin.overview"))) return fail(res, "无权限", 403);
-    const [[u]] = await pool.query("SELECT COUNT(*) AS c FROM users");
-    const [[m]] = await pool.query("SELECT COUNT(*) AS c FROM merchants");
-    const [[p]] = await pool.query("SELECT COUNT(*) AS c FROM posts");
-    ok(res, {
-      host: dbCfg.host,
-      port: dbCfg.port,
-      database: dbCfg.database,
-      user: dbCfg.user,
-      users: u.c,
-      merchants: m.c,
-      posts: p.c,
-    });
-  } catch (e) {
-    console.error(e);
-    fail(res, "获取数据库信息失败");
-  }
-});
-
-/** 删除无真实手机号身份的管家/用户及其发帖（茜茜、22、演示号等） */
-app.post("/api/admin/cleanup-invalid-identity", async (req, res) => {
-  try {
-    const user = await getUser(req);
-    if (!user) return fail(res, "请先登录", 401);
-    if (!(await requirePerm(user, "admin.users"))) return fail(res, "无权限", 403);
-    const summary = await cleanInvalidIdentity(pool);
-    const [[u]] = await pool.query("SELECT COUNT(*) AS c FROM users");
-    const [[m]] = await pool.query("SELECT COUNT(*) AS c FROM merchants WHERE status=1");
-    ok(
-      res,
-      {
-        ...summary,
-        usersLeft: u.c,
-        merchantsLeft: m.c,
-        db: { host: dbCfg.host, port: dbCfg.port, database: dbCfg.database },
-      },
-      "已清理无身份管家及相关内容"
-    );
-  } catch (e) {
-    console.error(e);
-    fail(res, "清理失败");
-  }
-});
-
 app.get("*", (req, res, next) => {
   if (req.path.startsWith("/api")) return next();
   const file = path.join(ROOT, req.path === "/" ? "index.html" : req.path);
@@ -4457,5 +4509,4 @@ app.get("*", (req, res, next) => {
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`衣境服务已启动: http://127.0.0.1:${PORT}`);
   console.log(`（已监听 0.0.0.0，可供公网/容器访问）`);
-  console.log(`数据库: ${dbCfg.host}:${dbCfg.port}/${dbCfg.database}`);
 });

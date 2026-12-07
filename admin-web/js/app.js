@@ -189,10 +189,16 @@
             <li><span>分享内容</span><strong>${o.posts ?? "-"}</strong></li>
             <li><span>订单总数</span><strong>${o.orders ?? "-"}</strong></li>
             <li><span>上架管家</span><strong>${o.merchants ?? "-"}</strong></li>
+            <li><span>后台实际数据库</span><strong>${escapeHtml(
+              `${o.db_host || "?"}:${o.db_port || 3306}/${o.db_name || "?"}`
+            )}</strong></li>
           </ul>
           <p class="muted" style="margin:12px 0 0;line-height:1.5">
-            权限模型：RBAC（用户 → 角色 → 权限）。超级管理员拥有全部后台权限。
+            Navicat 必须连上面这个库，连错就会看到「后台有用户、Navicat 没用户」。
           </p>
+          <button type="button" class="btn-ghost" data-act="cleanup-ghosts" style="margin-top:12px">
+            清理无身份管家与多余用户
+          </button>
         </div>
         <div class="dash-card" style="grid-column:1/-1">
           <h3>最近订单</h3>
@@ -608,6 +614,21 @@
         });
         toast("位置配置已保存");
         return;
+      } else if (act === "cleanup-ghosts") {
+        if (
+          !confirm(
+            "将只保留 17334358674 超管，删除其他用户、全部管家名片与帖子。确定继续？"
+          )
+        ) {
+          return;
+        }
+        const r = await api("/api/admin/cleanup-ghosts", {
+          method: "POST",
+          body: { confirm: "CLEAR" },
+        });
+        toast(
+          `已清理。用户 ${r.users}，管家 ${r.merchants}，帖子 ${r.posts}（库 ${r.db_host}/${r.db_name}）`
+        );
       }
       if (!String(act).startsWith("geo-")) {
         await loadOverview();
