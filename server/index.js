@@ -1,9 +1,36 @@
 const path = require("path");
 const fs = require("fs");
+
+/** 加载项目根或 server 目录下的 .env（不覆盖已有环境变量） */
+function loadEnvFile() {
+  const files = [path.join(__dirname, ".env"), path.join(__dirname, "..", ".env")];
+  for (const file of files) {
+    if (!fs.existsSync(file)) continue;
+    const text = fs.readFileSync(file, "utf8");
+    for (const line of text.split(/\r?\n/)) {
+      const t = line.trim();
+      if (!t || t.startsWith("#")) continue;
+      const i = t.indexOf("=");
+      if (i < 0) continue;
+      const key = t.slice(0, i).trim();
+      let val = t.slice(i + 1).trim();
+      if (
+        (val.startsWith('"') && val.endsWith('"')) ||
+        (val.startsWith("'") && val.endsWith("'"))
+      ) {
+        val = val.slice(1, -1);
+      }
+      if (key && process.env[key] === undefined) process.env[key] = val;
+    }
+  }
+}
+loadEnvFile();
+
 const express = require("express");
 const cors = require("cors");
 const multer = require("multer");
 const pool = require("./db");
+const { OCCASIONS: AI_OCCASIONS, generateOutfitPlan } = require("./ai-outfit");
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -2130,6 +2157,79 @@ app.get("/api/profile", async (req, res) => {
     ok(res, rows[0] || null);
   } catch (e) {
     fail(res, "获取形象档案失败");
+  }
+});
+
+/* ---------- AI 搭配（规则兜底 + 可选大模型） ---------- */
+app.get("/api/ai/occasions", (_req, res) => {
+  ok(res, AI_OCCASIONS);
+});
+
+app.post("/api/ai/outfit", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+
+    const occasion = String(req.body?.occasion || "").trim();
+    const season = String(req.body?.season || "不限").trim();
+    const note = String(req.body?.note || "").trim().slice(0, 200);
+    const clothesIds = Array.isArray(req.body?.clothes_ids)
+      ? req.body.clothes_ids.map(Number).filter(Boolean)
+      : [];
+
+    let clothesSql = `SELECT c.*, cat.name AS category_name
+       FROM clothes c
+       LEFT JOIN categories cat ON cat.id=c.category_id
+       WHERE c.user_id=?`;
+    const clothesParams = [user.id];
+    if (clothesIds.length) {
+      clothesSql += ` AND c.id IN (${clothesIds.map(() => "?").join(",")})`;
+      clothesParams.push(...clothesIds);
+    }
+    clothesSql += " ORDER BY c.id DESC LIMIT 80";
+    const [clothes] = await pool.query(clothesSql, clothesParams);
+
+    const [profiles] = await pool.query("SELECT * FROM user_profiles WHERE user_id=? LIMIT 1", [
+      user.id,
+    ]);
+    const profile = profiles[0] || null;
+
+    let styleHints = null;
+    if (profile) {
+      const [[body]] = await pool.query(
+        "SELECT recommend, avoid, extra FROM style_rules WHERE rule_type='body' AND rule_key=?",
+        [profile.body_shape]
+      );
+      const [[skin]] = await pool.query(
+        "SELECT recommend, avoid, extra FROM style_rules WHERE rule_type='skin' AND rule_key=?",
+        [profile.skin_tone]
+      );
+      styleHints = {
+        body: {
+          recommend: (body?.recommend || "").split(",").filter(Boolean),
+          avoid: (body?.avoid || "").split(",").filter(Boolean),
+          tip: body?.extra || "",
+        },
+        skin: {
+          colors: (skin?.recommend || "").split(",").filter(Boolean),
+          tip: skin?.extra || "",
+        },
+      };
+    }
+
+    const plan = await generateOutfitPlan({
+      clothes,
+      occasion: occasion || "通勤",
+      season,
+      note,
+      profile,
+      styleHints,
+    });
+
+    ok(res, plan, plan.mode === "ai" ? "AI 搭配完成" : "搭配方案已生成");
+  } catch (e) {
+    console.error(e);
+    fail(res, e.message || "搭配失败");
   }
 });
 

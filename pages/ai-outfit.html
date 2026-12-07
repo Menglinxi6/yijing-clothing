@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · AI 搭配</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+  <style>
+    .ai-lead {
+      margin: 0 0 14px;
+      color: var(--muted);
+      font-size: 0.88rem;
+      line-height: 1.55;
+    }
+    .ai-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .ai-chip {
+      font-size: 0.78rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #eef4f0;
+      color: #2f4a3c;
+    }
+    .outfit-card {
+      margin-top: 14px;
+      padding: 14px;
+      border-radius: 14px;
+      background: #fff;
+      box-shadow: 0 6px 18px rgba(47, 74, 60, 0.06);
+      border: 1px solid rgba(47, 74, 60, 0.06);
+    }
+    .outfit-card h3 {
+      margin: 0 0 6px;
+      font-size: 1.02rem;
+    }
+    .outfit-items {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin: 12px 0;
+    }
+    .outfit-item {
+      border-radius: 10px;
+      overflow: hidden;
+      background: #f6f3ee;
+      min-height: 96px;
+    }
+    .outfit-item img {
+      width: 100%;
+      height: 72px;
+      object-fit: cover;
+      display: block;
+      background: #e8e2d8;
+    }
+    .outfit-item .cap {
+      padding: 6px 7px 8px;
+      font-size: 0.72rem;
+      line-height: 1.35;
+      color: #3d3831;
+    }
+    .outfit-item .cap strong {
+      display: block;
+      font-size: 0.78rem;
+      margin-bottom: 2px;
+    }
+    .butler-banner {
+      margin-top: 16px;
+      padding: 14px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #f3f7f4, #e8f0ea);
+      border: 1px solid rgba(47, 74, 60, 0.1);
+    }
+    .butler-banner p {
+      margin: 0 0 10px;
+      font-size: 0.86rem;
+      line-height: 1.5;
+      color: #2f4a3c;
+    }
+    .mode-tag {
+      display: inline-block;
+      font-size: 0.72rem;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: #efe8dc;
+      color: #6a5740;
+      margin-left: 6px;
+      vertical-align: middle;
+    }
+    .mode-tag.is-ai {
+      background: #e3efe8;
+      color: #2f4a3c;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell" style="padding-bottom:28px">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/image-manage.html'">←</button>
+      <h1>AI 搭配</h1>
+      <span style="width:36px"></span>
+    </header>
+
+    <section class="section">
+      <div class="card">
+        <p class="ai-lead">
+          根据你的衣橱和形象档案生成穿搭思路。AI 负责「怎么搭」；合身、现场整理可再约附近管家。
+        </p>
+        <div class="ai-meta" id="meta-bar">
+          <span class="ai-chip" id="wardrobe-chip">衣橱加载中…</span>
+          <span class="ai-chip" id="profile-chip">形象档案…</span>
+        </div>
+
+        <div class="field">
+          <label>场合</label>
+          <select id="occasion"></select>
+        </div>
+        <div class="field">
+          <label>季节</label>
+          <select id="season">
+            <option value="不限">不限</option>
+            <option value="春天">春天</option>
+            <option value="夏天">夏天</option>
+            <option value="秋天">秋天</option>
+            <option value="冬天">冬天</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>补充说明（可选）</label>
+          <input id="note" maxlength="200" placeholder="例如：要显高、少露肤、公司偏正式" />
+        </div>
+        <button class="btn btn--blue" id="gen-btn" type="button">生成搭配方案</button>
+      </div>
+    </section>
+
+    <section class="section" id="result-section" hidden>
+      <div class="recommend">—— 搭配方案 ——</div>
+      <div id="result-box"></div>
+    </section>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    requireLogin();
+
+    const state = {
+      wardrobeCount: 0,
+      profile: null,
+      plan: null,
+    };
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1800);
+    }
+
+    function modeLabel(mode) {
+      if (mode === "ai") return '<span class="mode-tag is-ai">大模型</span>';
+      if (mode === "rule_fallback") return '<span class="mode-tag">规则兜底</span>';
+      if (mode === "empty") return '<span class="mode-tag">待建档</span>';
+      return '<span class="mode-tag">智能规则</span>';
+    }
+
+    function itemHtml(it) {
+      const img = it.image
+        ? `<img src="${it.image}" alt="" />`
+        : `<div style="height:72px;display:flex;align-items:center;justify-content:center;color:#9a9084;font-size:0.75rem">${it.category || "单品"}</div>`;
+      return `<div class="outfit-item">${img}<div class="cap"><strong>${it.name || "单品"}</strong>${[it.color, it.category].filter(Boolean).join(" · ")}</div></div>`;
+    }
+
+    function renderPlan(plan) {
+      const box = document.getElementById("result-box");
+      const section = document.getElementById("result-section");
+      section.hidden = false;
+      state.plan = plan;
+
+      if (!plan.outfits?.length) {
+        box.innerHTML = `
+          <div class="card">
+            <p class="muted" style="margin:0 0 12px">${plan.butler_hint || "暂无方案"}</p>
+            <button class="btn" onclick="location.href='/pages/image-manage.html'">去添加衣物</button>
+            <button class="btn btn--soft" style="margin-top:8px" onclick="location.href='/pages/share.html'">直接约附近管家</button>
+          </div>`;
+        return;
+      }
+
+      box.innerHTML = `
+        <p class="muted" style="margin:0 0 4px">场合 · ${plan.occasion}${plan.season && plan.season !== "不限" ? " · " + plan.season : ""}${modeLabel(plan.mode)}</p>
+        ${plan.outfits
+          .map(
+            (o) => `
+          <div class="outfit-card">
+            <h3>${o.title}</h3>
+            <p class="muted" style="margin:0">${o.summary || ""}</p>
+            <div class="outfit-items">${(o.items || []).map(itemHtml).join("")}</div>
+            <p style="margin:0;font-size:0.86rem;line-height:1.55"><strong>理由</strong>　${o.reason || ""}</p>
+            ${o.tip ? `<p class="muted" style="margin:8px 0 0;font-size:0.82rem">提示：${o.tip}</p>` : ""}
+          </div>`
+          )
+          .join("")}
+        <div class="butler-banner">
+          <p>${plan.butler_hint || "需要落地执行时，可预约附近管家上门整理与试穿。"}</p>
+          <div class="btn-row" style="gap:8px">
+            <button class="btn btn--green" type="button" onclick="location.href='/pages/share.html'">约附近管家</button>
+            <button class="btn btn--soft" type="button" onclick="location.href='/pages/butler-book.html?cat=${encodeURIComponent("衣橱管理")}">衣橱管理服务</button>
+          </div>
+        </div>
+      `;
+    }
+
+    async function loadMeta() {
+      try {
+        const data = await api("/api/clothes");
+        state.wardrobeCount = (data?.list || []).length;
+        document.getElementById("wardrobe-chip").textContent = `衣橱 ${state.wardrobeCount} 件`;
+      } catch (_) {
+        document.getElementById("wardrobe-chip").textContent = "衣橱未加载";
+      }
+      try {
+        const profile = await api("/api/profile");
+        state.profile = profile;
+        document.getElementById("profile-chip").textContent = profile
+          ? `档案 ${profile.body_shape || ""} · ${profile.skin_tone || ""}`
+          : "暂无形象档案";
+      } catch (_) {
+        document.getElementById("profile-chip").textContent = "档案未加载";
+      }
+    }
+
+    async function loadOccasions() {
+      const sel = document.getElementById("occasion");
+      let list = [];
+      try {
+        list = await api("/api/ai/occasions");
+      } catch (_) {
+        list = [
+          { key: "通勤" },
+          { key: "面试" },
+          { key: "约会" },
+          { key: "休闲" },
+          { key: "运动" },
+          { key: "聚会" },
+          { key: "正式场合" },
+          { key: "换季出门" },
+        ];
+      }
+      sel.innerHTML = list.map((o) => `<option value="${o.key}">${o.key}</option>`).join("");
+    }
+
+    document.getElementById("gen-btn").onclick = async () => {
+      const btn = document.getElementById("gen-btn");
+      btn.disabled = true;
+      btn.textContent = "生成中…";
+      try {
+        const plan = await api("/api/ai/outfit", {
+          method: "POST",
+          body: {
+            occasion: document.getElementById("occasion").value,
+            season: document.getElementById("season").value,
+            note: document.getElementById("note").value.trim(),
+          },
+        });
+        renderPlan(plan);
+        toast(plan.mode === "ai" ? "AI 搭配完成" : "方案已生成");
+      } catch (e) {
+        toast(e.message || "生成失败");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "生成搭配方案";
+      }
+    };
+
+    loadOccasions();
+    loadMeta();
+  </script>
+</body>
+</html>
