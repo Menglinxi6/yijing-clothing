@@ -29,6 +29,7 @@ app.use(
   })
 );
 app.use("/pages", express.static(path.join(ROOT, "pages")));
+app.use("/admin-web", express.static(path.join(ROOT, "admin-web")));
 app.use(express.static(ROOT));
 
 const storage = multer.diskStorage({
@@ -366,25 +367,58 @@ async function loadGeoSettings() {
 }
 
 /* ---------- 认证 ---------- */
+const PHONE_RE = /^1[3-9]\d{9}$/;
+
+function normalizePhone(input) {
+  const raw = String(input || "").trim().replace(/\s+/g, "");
+  return raw;
+}
+
+function isPhone(input) {
+  return PHONE_RE.test(normalizePhone(input));
+}
+
+/** 登录账号：优先 phone，兼容旧字段 account */
+function resolveLoginAccount(body = {}) {
+  const phone = normalizePhone(body.phone || body.account);
+  return phone;
+}
+
+async function buildAuthUserPayload(row) {
+  const permissions = await getUserPermissions(row.id);
+  const roles = await getUserRoles(row.id);
+  const hasAdminPerm = permissions.some((p) => String(p).startsWith("admin."));
+  return {
+    ...row,
+    permissions,
+    roles,
+    can_admin: hasAdminPerm || Number(row.is_admin) === 1,
+  };
+}
+
 app.post("/api/auth/register", async (req, res) => {
   try {
-    const { nickname, account, password } = req.body;
+    const { nickname, password } = req.body;
+    const account = resolveLoginAccount(req.body);
     if (!nickname || !account || !password) return fail(res, "请填写完整信息");
+    if (!isPhone(account)) return fail(res, "请输入正确的11位手机号");
     if (String(password).length < 6) return fail(res, "密码至少6位");
 
     const [exist] = await pool.query("SELECT id FROM users WHERE account=?", [account]);
-    if (exist.length) return fail(res, "该账号已注册");
+    if (exist.length) return fail(res, "该手机号已注册");
 
     const [result] = await pool.query(
       "INSERT INTO users (nickname, account, password) VALUES (?, ?, ?)",
-      [nickname.trim(), account.trim(), String(password)]
+      [nickname.trim(), account, String(password)]
     );
-    const user = {
+    const user = await buildAuthUserPayload({
       id: result.insertId,
       nickname: nickname.trim(),
-      account: account.trim(),
+      account,
       avatar: null,
-    };
+      is_merchant: 0,
+      is_admin: 0,
+    });
     ok(res, user, "注册成功");
   } catch (e) {
     console.error(e);
@@ -394,14 +428,37 @@ app.post("/api/auth/register", async (req, res) => {
 
 app.post("/api/auth/login", async (req, res) => {
   try {
-    const { account, password } = req.body;
-    if (!account || !password) return fail(res, "请输入账号和密码");
+    const { password } = req.body;
+    const account = resolveLoginAccount(req.body);
+    if (!account || !password) return fail(res, "请输入手机号和密码");
+    if (!isPhone(account)) return fail(res, "请输入正确的11位手机号");
     const [rows] = await pool.query(
       "SELECT id, nickname, account, avatar, is_merchant, is_admin FROM users WHERE account=? AND password=? AND status=1",
-      [account.trim(), String(password)]
+      [account, String(password)]
     );
-    if (!rows.length) return fail(res, "账号或密码错误");
-    ok(res, rows[0], "登录成功");
+    if (!rows.length) return fail(res, "手机号或密码错误");
+    ok(res, await buildAuthUserPayload(rows[0]), "登录成功");
+  } catch (e) {
+    console.error(e);
+    fail(res, "登录失败");
+  }
+});
+
+/** 管理端专用登录：仅超级管理员或有 admin.* 权限的账号 */
+app.post("/api/auth/admin-login", async (req, res) => {
+  try {
+    const { password } = req.body;
+    const account = resolveLoginAccount(req.body);
+    if (!account || !password) return fail(res, "请输入手机号和密码");
+    if (!isPhone(account)) return fail(res, "请输入正确的11位手机号");
+    const [rows] = await pool.query(
+      "SELECT id, nickname, account, avatar, is_merchant, is_admin FROM users WHERE account=? AND password=? AND status=1",
+      [account, String(password)]
+    );
+    if (!rows.length) return fail(res, "手机号或密码错误");
+    const user = await buildAuthUserPayload(rows[0]);
+    if (!user.can_admin) return fail(res, "无管理后台权限", 403);
+    ok(res, user, "登录成功");
   } catch (e) {
     console.error(e);
     fail(res, "登录失败");

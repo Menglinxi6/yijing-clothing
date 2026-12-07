@@ -10,7 +10,7 @@ USE `yijing_clothing`;
 CREATE TABLE IF NOT EXISTS `users` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `nickname` VARCHAR(50) NOT NULL DEFAULT '',
-  `account` VARCHAR(100) NOT NULL,
+  `account` VARCHAR(100) NOT NULL COMMENT '登录账号：11位手机号',
   `password` VARCHAR(255) NOT NULL,
   `avatar` VARCHAR(255) DEFAULT NULL,
   `status` TINYINT NOT NULL DEFAULT 1,

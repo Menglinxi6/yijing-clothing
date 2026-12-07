@@ -11,7 +11,7 @@ USE `yijing_clothing`;
 CREATE TABLE IF NOT EXISTS `users` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '用户ID',
   `nickname` VARCHAR(50) NOT NULL DEFAULT '' COMMENT '昵称',
-  `account` VARCHAR(100) NOT NULL COMMENT '账号：手机号或邮箱',
+  `account` VARCHAR(100) NOT NULL COMMENT '账号：11位手机号',
   `password` VARCHAR(255) NOT NULL COMMENT '密码（建议存哈希）',
   `avatar` VARCHAR(255) DEFAULT NULL COMMENT '头像地址',
   `status` TINYINT NOT NULL DEFAULT 1 COMMENT '状态：1正常 0禁用',
@@ -62,5 +62,5 @@ ON DUPLICATE KEY UPDATE `name` = VALUES(`name`);
 
 -- 演示账号（明文仅便于联调，正式环境请改哈希）
 INSERT INTO `users` (`nickname`, `account`, `password`)
-VALUES ('演示用户', 'demo@yijing.com', '123456')
+VALUES ('演示用户', '13800000000', '123456')
 ON DUPLICATE KEY UPDATE `nickname` = VALUES(`nickname`);

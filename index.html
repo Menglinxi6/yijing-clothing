@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
   <title>衣境 · 登录</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -10,121 +10,121 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="page">
-    <aside class="visual" aria-hidden="true">
-      <div class="visual__overlay"></div>
-      <div class="visual__content">
-        <p class="visual__tag">CLOTHING MANAGEMENT</p>
-        <h1 class="visual__brand">衣境</h1>
-        <p class="visual__desc">简洁管理每一件衣物<br />让穿搭更有序</p>
-      </div>
-    </aside>
-
-    <main class="panel">
-      <header class="panel__header">
-        <p class="panel__eyebrow">欢迎回来</p>
-        <h2 class="panel__title" id="form-title">登录账户</h2>
-        <p class="panel__subtitle" id="form-subtitle">进入你的服饰管理空间 · 自动部署已开启</p>
+  <div class="phone-shell">
+    <div class="phone">
+      <header class="hero">
+        <p class="hero__tag">CLOTHING · STYLE</p>
+        <h1 class="hero__brand">衣境</h1>
+        <p class="hero__desc">整理衣橱 · 分享穿搭 · 匹配管家</p>
       </header>
 
-      <div class="tabs" role="tablist" aria-label="账户操作">
-        <button
-          type="button"
-          class="tabs__btn is-active"
-          role="tab"
-          id="tab-login"
-          aria-selected="true"
-          aria-controls="auth-form"
-          data-mode="login"
-        >
-          登录
-        </button>
-        <button
-          type="button"
-          class="tabs__btn"
-          role="tab"
-          id="tab-register"
-          aria-selected="false"
-          aria-controls="auth-form"
-          data-mode="register"
-        >
-          注册
-        </button>
-        <span class="tabs__indicator" aria-hidden="true"></span>
-      </div>
+      <main class="panel">
+        <header class="panel__header">
+          <p class="panel__eyebrow">欢迎回来</p>
+          <h2 class="panel__title" id="form-title">手机号登录</h2>
+          <p class="panel__subtitle" id="form-subtitle">用手机号进入你的衣境空间</p>
+        </header>
 
-      <form class="form" id="auth-form" novalidate>
-        <div class="field field--name is-hidden" id="name-field">
-          <label for="name">昵称</label>
-          <input
-            type="text"
-            id="name"
-            name="name"
-            autocomplete="nickname"
-            placeholder="怎么称呼你"
-          />
+        <div class="tabs" role="tablist" aria-label="账户操作">
+          <button
+            type="button"
+            class="tabs__btn is-active"
+            role="tab"
+            id="tab-login"
+            aria-selected="true"
+            aria-controls="auth-form"
+            data-mode="login"
+          >
+            登录
+          </button>
+          <button
+            type="button"
+            class="tabs__btn"
+            role="tab"
+            id="tab-register"
+            aria-selected="false"
+            aria-controls="auth-form"
+            data-mode="register"
+          >
+            注册
+          </button>
+          <span class="tabs__indicator" aria-hidden="true"></span>
         </div>
 
-        <div class="field">
-          <label for="account">账号</label>
-          <input
-            type="text"
-            id="account"
-            name="account"
-            autocomplete="username"
-            placeholder="手机号或邮箱"
-            required
-          />
-        </div>
+        <form class="form" id="auth-form" novalidate>
+          <div class="field field--name is-hidden" id="name-field">
+            <label for="name">昵称</label>
+            <input
+              type="text"
+              id="name"
+              name="name"
+              autocomplete="nickname"
+              placeholder="怎么称呼你"
+            />
+          </div>
 
-        <div class="field">
-          <label for="password">密码</label>
-          <div class="field__password">
+          <div class="field">
+            <label for="phone">手机号</label>
+            <input
+              type="tel"
+              id="phone"
+              name="phone"
+              inputmode="numeric"
+              maxlength="11"
+              autocomplete="tel"
+              placeholder="请输入11位手机号"
+              required
+            />
+          </div>
+
+          <div class="field">
+            <label for="password">密码</label>
+            <div class="field__password">
+              <input
+                type="password"
+                id="password"
+                name="password"
+                autocomplete="current-password"
+                placeholder="请输入密码"
+                required
+                minlength="6"
+              />
+              <button type="button" class="field__toggle" id="toggle-password" aria-label="显示密码">
+                显示
+              </button>
+            </div>
+          </div>
+
+          <div class="field field--confirm is-hidden" id="confirm-field">
+            <label for="confirm">确认密码</label>
             <input
               type="password"
-              id="password"
-              name="password"
-              autocomplete="current-password"
-              placeholder="请输入密码"
-              required
+              id="confirm"
+              name="confirm"
+              autocomplete="new-password"
+              placeholder="再次输入密码"
               minlength="6"
             />
-            <button type="button" class="field__toggle" id="toggle-password" aria-label="显示密码">
-              显示
-            </button>
           </div>
-        </div>
 
-        <div class="field field--confirm is-hidden" id="confirm-field">
-          <label for="confirm">确认密码</label>
-          <input
-            type="password"
-            id="confirm"
-            name="confirm"
-            autocomplete="new-password"
-            placeholder="再次输入密码"
-            minlength="6"
-          />
-        </div>
+          <div class="form__row" id="login-extras">
+            <label class="checkbox">
+              <input type="checkbox" id="remember" name="remember" />
+              <span>记住我</span>
+            </label>
+          </div>
 
-        <div class="form__row" id="login-extras">
-          <label class="checkbox">
-            <input type="checkbox" id="remember" name="remember" />
-            <span>记住我</span>
-          </label>
-          <a class="link" href="#" id="forgot-link">忘记密码？</a>
-        </div>
+          <p class="form__error" id="form-error" role="alert" hidden></p>
 
-        <p class="form__error" id="form-error" role="alert" hidden></p>
+          <button type="submit" class="submit" id="submit-btn">登录</button>
+        </form>
 
-        <button type="submit" class="submit" id="submit-btn">登录</button>
-      </form>
-
-      <p class="panel__footer" id="form-footer">
-        还没有账户？
-        <button type="button" class="link link--btn" data-switch="register">立即注册</button>
-      </p>
-    </main>
+        <p class="panel__footer" id="form-footer">
+          还没有账户？
+          <button type="button" class="link link--btn" data-switch="register">立即注册</button>
+        </p>
+      </main>
+    </div>
   </div>
 
   <script src="app.js"></script>

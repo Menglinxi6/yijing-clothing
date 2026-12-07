@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>衣境 · 管理控制台</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/admin.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar__brand">
+        <strong>衣境</strong>
+        <span>管理控制台</span>
+      </div>
+      <nav class="sidebar__nav" id="nav"></nav>
+      <div class="sidebar__user">
+        <div>
+          <strong id="admin-name">管理员</strong>
+          <p class="muted" id="admin-phone"></p>
+        </div>
+        <button type="button" class="btn-ghost" id="logout">退出</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="main__top">
+        <div>
+          <h1 id="page-title">概览</h1>
+          <p class="muted" id="page-desc">连接衣境业务库的管理数据</p>
+        </div>
+        <a class="btn-ghost" href="/pages/admin-map.html" target="_blank" rel="noopener">打开 MassMarks 地图</a>
+      </header>
+
+      <section class="stats" id="stats">
+        <div class="stat"><strong id="s-users">-</strong><span>用户</span></div>
+        <div class="stat"><strong id="s-posts">-</strong><span>内容</span></div>
+        <div class="stat"><strong id="s-orders">-</strong><span>订单</span></div>
+        <div class="stat"><strong id="s-merchants">-</strong><span>管家</span></div>
+      </section>
+
+      <section class="panel" id="panel">
+        <div class="empty">加载中…</div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/regions.js?v=5"></script>
+  <script src="./js/config.js"></script>
+  <script src="./js/api.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>

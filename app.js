@@ -14,11 +14,11 @@
   const confirmInput = document.getElementById("confirm");
   const togglePassword = document.getElementById("toggle-password");
   const nameInput = document.getElementById("name");
-  const accountInput = document.getElementById("account");
+  const phoneInput = document.getElementById("phone");
 
+  const PHONE_RE = /^1[3-9]\d{9}$/;
   let mode = "login";
 
-  // 已登录直接进首页
   try {
     const cached = JSON.parse(localStorage.getItem("yijing_user") || "null");
     if (cached?.id) location.replace("/pages/home.html");
@@ -26,16 +26,16 @@
 
   const copy = {
     login: {
-      title: "登录账户",
-      subtitle: "进入你的服饰管理空间",
+      title: "手机号登录",
+      subtitle: "用手机号进入你的衣境空间",
       submit: "登录",
       footer:
         '还没有账户？ <button type="button" class="link link--btn" data-switch="register">立即注册</button>',
       passwordAutocomplete: "current-password",
     },
     register: {
-      title: "创建账户",
-      subtitle: "开始整理你的衣橱",
+      title: "手机号注册",
+      subtitle: "创建账户，开始整理衣橱",
       submit: "注册",
       footer:
         '已有账户？ <button type="button" class="link link--btn" data-switch="login">去登录</button>',
@@ -81,14 +81,14 @@
   }
 
   function validate() {
-    const account = accountInput.value.trim();
+    const phone = phoneInput.value.trim();
     const password = passwordInput.value;
     const name = nameInput.value.trim();
     const confirm = confirmInput.value;
 
-    if (!account) {
-      showError("请输入账号（手机号或邮箱）");
-      accountInput.focus();
+    if (!PHONE_RE.test(phone)) {
+      showError("请输入正确的11位手机号");
+      phoneInput.focus();
       return false;
     }
     if (password.length < 6) {
@@ -121,6 +121,10 @@
     setMode(switchBtn.dataset.switch);
   });
 
+  phoneInput.addEventListener("input", () => {
+    phoneInput.value = phoneInput.value.replace(/\D/g, "").slice(0, 11);
+  });
+
   togglePassword.addEventListener("click", () => {
     const show = passwordInput.type === "password";
     passwordInput.type = show ? "text" : "password";
@@ -140,12 +144,12 @@
       const payload =
         mode === "login"
           ? {
-              account: accountInput.value.trim(),
+              phone: phoneInput.value.trim(),
               password: passwordInput.value,
             }
           : {
               nickname: nameInput.value.trim(),
-              account: accountInput.value.trim(),
+              phone: phoneInput.value.trim(),
               password: passwordInput.value,
             };
 

@@ -52,10 +52,10 @@ async function main() {
     );
   }
 
-  const [userCount] = await conn.query("SELECT COUNT(*) AS c FROM users WHERE account='demo@yijing.com'");
+  const [userCount] = await conn.query("SELECT COUNT(*) AS c FROM users WHERE account='13800000000'");
   if (userCount[0].c === 0) {
     await conn.query(
-      `INSERT INTO users (nickname, account, password) VALUES ('演示用户', 'demo@yijing.com', '123456')`
+      `INSERT INTO users (nickname, account, password) VALUES ('演示用户', '13800000000', '123456')`
     );
   }
 
