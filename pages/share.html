@@ -18,42 +18,19 @@
     </header>
 
     <div class="section" style="padding-bottom:0">
-      <p class="muted" style="margin:0 0 10px" id="share-hint">认证管家发布的穿搭与服务内容</p>
+      <p class="muted" style="margin:0 0 10px" id="share-hint">按你的定位匹配附近管家内容（不是购物地址筛选）</p>
       <div class="geo-bar" id="geo-bar">
-        <div class="geo-bar__text" id="geo-text">定位后只显示服务范围内的管家</div>
+        <div class="geo-bar__text" id="geo-text">先定位，再按管家服务半径匹配附近内容</div>
         <div class="geo-bar__actions">
           <button type="button" id="geo-locate">自动定位</button>
           <button type="button" id="geo-pick">手动选点</button>
         </div>
       </div>
-      <div class="region-cascade" id="region-cascade">
-        <div class="region-cascade__item">
-          <label for="region-province">省</label>
-          <select id="region-province" aria-label="选择省">
-            <option value="不限">不限</option>
-          </select>
-        </div>
-        <div class="region-cascade__item">
-          <label for="region-city">市</label>
-          <select id="region-city" aria-label="选择市" disabled>
-            <option value="不限">先选省</option>
-          </select>
-        </div>
-        <div class="region-cascade__item">
-          <label for="region-district">区县</label>
-          <select id="region-district" aria-label="选择区县" disabled>
-            <option value="不限">先选市</option>
-          </select>
-        </div>
-        <div class="region-cascade__item">
-          <label for="post-type">类型</label>
-          <select id="post-type" aria-label="选择发布类型">
-            <option value="">全部</option>
-            <option value="收纳">收纳</option>
-            <option value="化妆">化妆</option>
-            <option value="形象管理">形象管理</option>
-          </select>
-        </div>
+      <div class="merchant-cats" id="type-cats" aria-label="服务类型">
+        <button type="button" class="merchant-cat is-active" data-type="">全部</button>
+        <button type="button" class="merchant-cat" data-type="收纳">收纳</button>
+        <button type="button" class="merchant-cat" data-type="化妆">化妆</button>
+        <button type="button" class="merchant-cat" data-type="形象管理">形象管理</button>
       </div>
     </div>
 
@@ -71,8 +48,13 @@
     let getRegion = () => ({ province: "不限", city: "不限", district: "不限" });
     let postTypeFilter = "";
 
-    document.getElementById("post-type").addEventListener("change", () => {
-      postTypeFilter = document.getElementById("post-type").value || "";
+    document.getElementById("type-cats").addEventListener("click", (e) => {
+      const btn = e.target.closest(".merchant-cat");
+      if (!btn) return;
+      postTypeFilter = btn.dataset.type || "";
+      document.querySelectorAll("#type-cats .merchant-cat").forEach((el) => {
+        el.classList.toggle("is-active", el === btn);
+      });
       scheduleLoadPosts();
     });
 
@@ -130,34 +112,22 @@
     function renderGeoBar() {
       const g = readUserGeo();
       const el = document.getElementById("geo-text");
-      const region = getRegion();
-      const picking =
-        (region.province && region.province !== "不限") ||
-        (region.city && region.city !== "不限");
       const block =
         typeof getBrowserGeoBlockInfo === "function" ? getBrowserGeoBlockInfo() : null;
       if (g) {
         const label = formatGeoLabel(g);
         const roughTip = roughSourceTip(g);
-        const modeTip = picking
-          ? "（下方省市区只筛帖，不改定位）"
-          : g.rough
-            ? ""
-            : "（按服务半径匹配）";
+        const modeTip = g.rough ? "" : "（按距离与服务半径匹配）";
         el.textContent = `我的定位：${label}${roughTip}${modeTip}`;
       } else if (block?.blocked && block.code === "insecure") {
-        el.textContent =
-          "精确定位不可用：请用 HTTPS 域名打开，或直接选下方省市区 / 手动选点";
+        el.textContent = "精确定位不可用：请用 HTTPS 打开，或手动选点";
       } else {
-        el.textContent = "尚未定位：可自动定位，或直接选下方省市区 / 手动选点";
+        el.textContent = "尚未定位：请自动定位或手动选点，再看附近管家";
       }
     }
 
-    /** 定位后把下方省/市同步成同一城市，避免两套口径 */
-    function syncRegionWithGeo(opts = {}) {
-      const g = readUserGeo();
-      if (!g?.city || typeof getRegion.setFromCity !== "function") return false;
-      return getRegion.setFromCity(g.city, opts);
+    function syncRegionWithGeo() {
+      return false;
     }
 
     async function refreshButlerUi() {
@@ -171,12 +141,12 @@
         if (!isButler) plus.removeAttribute("href");
         else plus.setAttribute("href", "/pages/publish.html");
         document.getElementById("share-hint").textContent = isButler
-          ? "你是认证管家，点右上角 + 可发布；客户按定位+服务半径看到你"
-          : "先定位看附近管家内容；普通用户不能在此发布";
+          ? "你是认证管家，点右上角 + 发布；客户按定位与服务半径看到你"
+          : "先定位，再按距离匹配附近管家；普通用户不能在此发布";
       } catch (_) {
         plus.hidden = true;
         document.getElementById("share-hint").textContent =
-          "先定位看附近管家内容；普通用户不能在此发布";
+          "先定位，再按距离匹配附近管家；普通用户不能在此发布";
       }
     }
 
@@ -282,31 +252,18 @@
         box.style.pointerEvents = "none";
       }
       try {
-        const region = getRegion();
-        const extra = { scope: "butler", ...regionToQuery(region) };
+        const extra = { scope: "butler" };
         if (postTypeFilter) extra.post_type = postTypeFilter;
         let posts = await api(`/api/posts${geoQuery(extra)}`);
         if (seq !== postsLoadSeq) return;
         // 管家页只展示带服务位置的作品（朋友圈分享不混进来）
         posts = (posts || []).filter((p) => p.city || p.address || p.merchant_city);
-        const hasRegion =
-          (region.province && region.province !== "不限") ||
-          (region.city && region.city !== "不限") ||
-          (region.district && region.district !== "不限");
-        if (hasRegion) {
-          posts = posts.filter((p) => postMatchRegion(p, region));
-        }
         if (!posts.length) {
           const hasGeo = !!readUserGeo();
-          const tip = [region.province, region.city, region.district]
-            .filter((x) => x && x !== "不限")
-            .join("");
           box.innerHTML = `<div class="empty">${
-            hasRegion
-              ? `「${tip}」暂无管家内容<br/>这里只看该地区发布的帖，不含其他城市`
-              : hasGeo
-                ? "附近暂无管家内容<br/>可换定位，或先选省市区筛选"
-                : "暂无管家发布内容<br/>请先定位，或选择省市区"
+            hasGeo
+              ? "附近暂无管家内容<br/>可换定位或切换服务类型"
+              : "请先定位，再按距离匹配附近管家"
           }</div>`;
           return;
         }
@@ -329,13 +286,7 @@
         btn.textContent = "定位中...";
       }
       try {
-        const region = getRegion();
-        const preferredCity =
-          region.city && region.city !== "不限" ? region.city : "";
-        const loc = await locateAddressByAmap({
-          force,
-          preferredCity,
-        });
+        const loc = await locateAddressByAmap({ force });
         const rough = Boolean(loc.rough || loc.source === "amap-ip" || loc.source === "city-select");
         saveUserGeo({
           lng: loc.lng,
@@ -345,15 +296,10 @@
           rough,
           source: loc.source || "",
         });
-        // 精确定位才强行改省市区；城市选择 / IP 粗定位不覆盖用户手选
-        let synced = false;
-        if (!rough) synced = syncRegionWithGeo({ silent: true });
         renderGeoBar();
         if (!silent) {
           if (loc.source === "city-select") {
-            toast(
-              `电脑端精确定位未成功，已按下方所选「${loc.city || preferredCity}」估算。答辩/演示请点「手动选点」搜真实地址`
-            );
+            toast(`粗定位到「${loc.city || "附近"}」。答辩请点「手动选点」更准`);
           } else if (loc.source === "amap-ip" || (rough && loc.source !== "city-select")) {
             const block =
               typeof getBrowserGeoBlockInfo === "function"
@@ -362,10 +308,10 @@
             toast(
               block?.code === "insecure"
                 ? block.message
-                : `精确定位失败，IP 粗定位到「${loc.city || "附近"}」（常会偏）。请允许位置权限，或点「手动选点」`
+                : `精确定位失败，IP 粗定位到「${loc.city || "附近"}」。请手动选点`
             );
-          } else if (synced) {
-            toast(`精确定位成功：${loc.city || "当前城市"}`);
+          } else if (loc.city) {
+            toast(`定位成功：${loc.city}，正在匹配附近管家`);
           } else {
             toast("精确定位成功，已按服务半径筛选");
           }
@@ -502,9 +448,6 @@
       plus.hidden = true;
       absorbPickedUserGeo();
       try {
-        if (typeof bindRegionCascade !== "function") {
-          throw new Error("地区数据未加载，请 Ctrl+F5 强刷");
-        }
         if (typeof fetchAndApplyGeoOptions === "function") {
           await fetchAndApplyGeoOptions(api);
         }
@@ -512,22 +455,8 @@
         if (geoCfg && Number(geoCfg.force_locate) === 1 && !readUserGeo()) {
           toast("请先定位后再浏览附近管家内容");
         }
-        getRegion = bindRegionCascade(
-          { province: "region-province", city: "region-city", district: "region-district" },
-          (region) => {
-            // 省市区只负责筛帖，不再改写「我的定位」；列表软刷新，不整页 reload
-            renderGeoBar();
-            scheduleLoadPosts();
-            const exist = readUserGeo();
-            if (!exist) syncGeoFromSelectedCity(region);
-          }
-        );
-        // 已有「精确」定位时，下方默认跟到同一城市
-        const exist = readUserGeo();
-        if (exist && !exist.rough) syncRegionWithGeo({ silent: true });
       } catch (e) {
         console.error(e);
-        toast(e.message || "地区选择初始化失败");
       }
       renderGeoBar();
 
