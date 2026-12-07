@@ -2235,9 +2235,37 @@ app.post("/api/ai/chat", async (req, res) => {
           .filter((h) => h.content)
       : [];
 
-    const { clothes, profile, styleHints } = await loadAiContext(user.id);
-    const data = await chatOutfit({ message, history, clothes, profile, styleHints });
-    ok(res, data, data.mode === "ai" ? "AI 已回复" : "已回复");
+    const lng = Number(req.body?.lng);
+    const lat = Number(req.body?.lat);
+    const hasGeo = Number.isFinite(lng) && Number.isFinite(lat);
+    const userGeo = hasGeo ? { lng, lat } : null;
+
+    const { clothes, profile } = await loadAiContext(user.id);
+
+    let [merchants] = await pool.query(
+      `SELECT id, user_id, name, title, category, info, city, address, lng, lat,
+              service_radius_km, image_url, sort, status
+       FROM merchants WHERE status=1
+       ORDER BY sort ASC, id ASC
+       LIMIT 80`
+    );
+    if (userGeo) {
+      merchants = filterByServiceRadius(merchants, userGeo, (m) => ({
+        lng: Number(m.lng),
+        lat: Number(m.lat),
+        radiusKm: Number(m.service_radius_km || 80),
+      }));
+    }
+
+    const data = await chatOutfit({
+      message,
+      history,
+      merchants,
+      hasGeo,
+      wardrobeCount: (clothes || []).length,
+      profile,
+    });
+    ok(res, data, data.mode === "ai" ? "AI 已匹配" : "已回复");
   } catch (e) {
     console.error(e);
     fail(res, e.message || "对话失败");
