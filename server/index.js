@@ -968,6 +968,39 @@ app.post("/api/profile/avatar", upload.single("avatar"), async (req, res) => {
 });
 
 const ORDER_COMMISSION = 5;
+/** 待付款超时（分钟）后自动改为已失效 */
+const UNPAID_EXPIRE_MINUTES = 30;
+
+/** 超时未付的订单标记为已失效（仍出现在「全部」） */
+async function expireUnpaidOrders(userId = null) {
+  const params = [];
+  let sql = `UPDATE orders SET status='已失效'
+    WHERE status IN ('待付款','待确认')
+      AND created_at < DATE_SUB(NOW(), INTERVAL ${UNPAID_EXPIRE_MINUTES} MINUTE)`;
+  if (userId != null) {
+    sql += " AND user_id=?";
+    params.push(userId);
+  }
+  try {
+    await pool.query(sql, params);
+  } catch (e) {
+    // created_at 异常时忽略，避免列表整体失败
+    if (e.code !== "ER_BAD_FIELD_ERROR") console.error("expireUnpaidOrders", e.message);
+  }
+}
+
+/** 单笔：若已超时未付则置为已失效并返回最新行 */
+async function ensureOrderNotExpired(order) {
+  if (!order || !["待付款", "待确认"].includes(order.status)) return order;
+  const created = order.created_at ? new Date(order.created_at).getTime() : 0;
+  if (!created) return order;
+  if (Date.now() - created < UNPAID_EXPIRE_MINUTES * 60 * 1000) return order;
+  await pool.query("UPDATE orders SET status=? WHERE id=? AND status IN ('待付款','待确认')", [
+    "已失效",
+    order.id,
+  ]);
+  return { ...order, status: "已失效" };
+}
 
 /** 给订单补上：平台抽取 / 实收（管家侧结算口径） */
 function withOrderMoney(row) {
@@ -1364,6 +1397,7 @@ app.get("/api/orders", async (req, res) => {
   try {
     const user = await getUser(req);
     if (!user) return fail(res, "请先登录", 401);
+    await expireUnpaidOrders(user.id);
     const tab = String(req.query.tab || "全部");
     let where = "o.user_id=?";
     const params = [user.id];
@@ -1376,6 +1410,7 @@ app.get("/api/orders", async (req, res) => {
     } else if (tab === "评价") {
       where += " AND o.status IN ('待评价','已评价')";
     }
+    // 「全部」含已失效；待付款不含已失效
     const [rows] = await pool.query(
       `SELECT o.*, m.name AS merchant_name, m.image_url,
               pf.amount AS commission_amount
@@ -1398,6 +1433,7 @@ app.get("/api/orders/clients", async (req, res) => {
     const user = await getUser(req);
     if (!user) return fail(res, "请先登录", 401);
     if (!Number(user.is_merchant)) return fail(res, "仅管家可查看客户订单", 403);
+    await expireUnpaidOrders();
 
     const [merchants] = await pool.query(
       "SELECT id, name FROM merchants WHERE user_id=? AND status=1 LIMIT 1",
@@ -1490,7 +1526,8 @@ app.get("/api/orders/:id", async (req, res) => {
       merchantId ? [orderId, user.id, merchantId] : [orderId, user.id]
     );
     if (!rows.length) return fail(res, "订单不存在");
-    const row = withOrderMoney(rows[0]);
+    const fresh = await ensureOrderNotExpired(rows[0]);
+    const row = withOrderMoney(fresh);
     row.viewer_role =
       Number(row.user_id) === Number(user.id)
         ? "buyer"
@@ -1549,11 +1586,12 @@ app.post("/api/orders/:id/status", async (req, res) => {
       user.id,
     ]);
     if (!rows.length) return fail(res, "订单不存在");
-    const order = rows[0];
+    const order = await ensureOrderNotExpired(rows[0]);
     let nextStatus = order.status;
     let message = "状态已更新";
 
     if (action === "pay") {
+      if (order.status === "已失效") return fail(res, "订单已超过30分钟未付款，已失效");
       if (!["待付款", "待确认"].includes(order.status)) return fail(res, "当前状态不可付款");
       const {
         address,
@@ -1645,7 +1683,11 @@ app.post("/api/orders/:id/status", async (req, res) => {
         console.error("commission fee", feeErr);
       }
     } else if (action === "refund") {
-      if (!["待付款", "待确认", "待收货"].includes(order.status)) {
+      // 未付款不能退款；仅已付款（待收货）可申请
+      if (["待付款", "待确认", "已失效"].includes(order.status)) {
+        return fail(res, "未付款订单不能申请退款");
+      }
+      if (order.status !== "待收货") {
         return fail(res, "当前状态不可申请退款");
       }
       nextStatus = "退款中";

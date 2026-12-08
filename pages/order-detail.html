@@ -261,9 +261,11 @@
       }
 
       if (status === "待付款") {
+        box.innerHTML = `<button class="btn" data-act="pay">去付款</button>`;
+      } else if (status === "已失效") {
         box.innerHTML = `
-          <button class="btn" data-act="pay">去付款</button>
-          <button class="btn btn--ghost" data-act="refund">申请退款</button>
+          <span class="muted" style="align-self:center">超过30分钟未付款，订单已失效</span>
+          <button class="btn btn--ghost" onclick="location.href='/pages/my-orders.html'">返回订单列表</button>
         `;
       } else if (status === "待收货") {
         box.innerHTML = `

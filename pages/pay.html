@@ -195,6 +195,11 @@
 
     async function loadOrder() {
       order = await api(`/api/orders/${orderId}`);
+      if (order.status === "已失效") {
+        toast("超过30分钟未付款，订单已失效");
+        setTimeout(() => (location.href = "/pages/my-orders.html?tab=全部"), 800);
+        return;
+      }
       if (!["待付款", "待确认"].includes(order.status)) {
         toast("该订单不是待付款状态");
         setTimeout(() => (location.href = "/pages/my-orders.html"), 800);

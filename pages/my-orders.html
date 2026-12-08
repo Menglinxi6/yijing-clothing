@@ -51,10 +51,10 @@
     function actionsHtml(o) {
       const status = normalizeStatus(o.status);
       if (status === "待付款") {
-        return `
-          <button class="order-action order-action--primary" data-act="pay">去付款</button>
-          <button class="order-action" data-act="refund">申请退款</button>
-        `;
+        return `<button class="order-action order-action--primary" data-act="pay">去付款</button>`;
+      }
+      if (status === "已失效") {
+        return `<span class="muted">超时未付，已失效</span>`;
       }
       if (status === "待收货") {
         return `
