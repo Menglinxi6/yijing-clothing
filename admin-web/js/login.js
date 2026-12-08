@@ -62,11 +62,11 @@
       startCooldown(60);
       if (data?.demo_code) {
         codeHint.hidden = false;
-        codeHint.textContent = `演示验证码：${data.demo_code}`;
+        codeHint.textContent = `演示验证码：${data.demo_code}（未配置阿里云短信）`;
         codeInput.value = String(data.demo_code);
       } else {
         codeHint.hidden = false;
-        codeHint.textContent = "验证码已发送";
+        codeHint.textContent = "验证码已发到手机";
       }
     } catch (err) {
       showError(err.message || "发送失败");

@@ -405,8 +405,9 @@ async function loadGeoSettings() {
 }
 
 /* ---------- 认证（手机号 + 验证码） ---------- */
+const { isSmsConfigured, sendLoginCode } = require("./sms-aliyun");
 const PHONE_RE = /^1[3-9]\d{9}$/;
-/** 内存验证码：phone|scene -> { code, expireAt }；毕设演示不接真实短信 */
+/** 内存验证码：phone|scene -> { code, expireAt }；配齐阿里云短信后真发到手机 */
 const SMS_CODES = new Map();
 const SMS_TTL_MS = 5 * 60 * 1000;
 const SMS_COOLDOWN_MS = 60 * 1000;
@@ -534,14 +535,28 @@ app.post("/api/auth/send-code", async (req, res) => {
     }
 
     const code = createSmsCode();
-    saveSmsCode(phone, scene, code);
-    console.log(`[SMS] ${scene} ${phone} => ${code}`);
+    const realSms = isSmsConfigured();
 
-    // 毕设演示：接口直接返回验证码，正式上线可改为对接短信通道且不回传
+    if (realSms) {
+      try {
+        await sendLoginCode(phone, code);
+      } catch (smsErr) {
+        console.error("[SMS] aliyun send fail", smsErr.code || "", smsErr.message, smsErr.requestId || "");
+        return fail(res, smsErr.message || "短信发送失败，请稍后重试");
+      }
+      saveSmsCode(phone, scene, code);
+      console.log(`[SMS] ${scene} ${phone} sent via Aliyun`);
+      ok(res, { expire_in: Math.floor(SMS_TTL_MS / 1000), via: "aliyun" }, "验证码已发送到手机");
+      return;
+    }
+
+    // 未配置短信：演示模式，接口回显验证码（仅本地/未配 Key 时）
+    saveSmsCode(phone, scene, code);
+    console.log(`[SMS] demo ${scene} ${phone} => ${code}`);
     ok(
       res,
-      { expire_in: Math.floor(SMS_TTL_MS / 1000), demo_code: code },
-      "验证码已发送"
+      { expire_in: Math.floor(SMS_TTL_MS / 1000), demo_code: code, via: "demo" },
+      "验证码已发送（演示模式）"
     );
   } catch (e) {
     console.error(e);
@@ -2097,107 +2112,6 @@ app.get("/api/geocode/place", async (req, res) => {
   }
 });
 
-
-/* ---------- 智能方案分析 ---------- */
-app.post("/api/analyze", async (req, res) => {
-  try {
-    const user = await getUser(req);
-    if (!user) return fail(res, "请先登录", 401);
-
-    const { height, weight, body_shape, face_shape, skin_tone } = req.body;
-    if (!height || !weight || !body_shape || !face_shape || !skin_tone) {
-      return fail(res, "请完整填写分析信息");
-    }
-
-    const [[body]] = await pool.query(
-      "SELECT recommend, avoid, extra FROM style_rules WHERE rule_type='body' AND rule_key=?",
-      [body_shape]
-    );
-    const [[face]] = await pool.query(
-      "SELECT recommend, avoid, extra FROM style_rules WHERE rule_type='face' AND rule_key=?",
-      [face_shape]
-    );
-    const [[skin]] = await pool.query(
-      "SELECT recommend, avoid, extra FROM style_rules WHERE rule_type='skin' AND rule_key=?",
-      [skin_tone]
-    );
-
-    const result = {
-      body: {
-        shape: body_shape,
-        recommend: (body?.recommend || "").split(",").filter(Boolean),
-        avoid: (body?.avoid || "").split(",").filter(Boolean),
-        tip: body?.extra || "",
-      },
-      face: {
-        shape: face_shape,
-        hairstyles: (face?.extra || face?.recommend || "").split(",").filter(Boolean),
-        avoid: (face?.avoid || "").split(",").filter(Boolean),
-      },
-      skin: {
-        tone: skin_tone,
-        colors: (skin?.recommend || "").split(",").filter(Boolean),
-        avoid: (skin?.avoid || "").split(",").filter(Boolean),
-        palette: skin?.extra || "",
-      },
-      bmi: Number((weight / ((height / 100) ** 2)).toFixed(1)),
-    };
-
-    await pool.query(
-      `INSERT INTO user_profiles (user_id, height, weight, body_shape, face_shape, skin_tone)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE height=VALUES(height), weight=VALUES(weight),
-       body_shape=VALUES(body_shape), face_shape=VALUES(face_shape), skin_tone=VALUES(skin_tone)`,
-      [user.id, height, weight, body_shape, face_shape, skin_tone]
-    );
-
-    await pool.query(
-      `INSERT INTO analysis_records (user_id, height, weight, body_shape, face_shape, skin_tone, result_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [user.id, height, weight, body_shape, face_shape, skin_tone, JSON.stringify(result)]
-    );
-
-    ok(res, result, "分析完成");
-  } catch (e) {
-    console.error(e);
-    fail(res, "分析失败");
-  }
-});
-
-app.get("/api/analyze/history", async (req, res) => {
-  try {
-    const user = await getUser(req);
-    if (!user) return fail(res, "请先登录", 401);
-    const [rows] = await pool.query(
-      `SELECT id, height, weight, body_shape, face_shape, skin_tone, result_json, created_at
-       FROM analysis_records
-       WHERE user_id=?
-       ORDER BY id DESC
-       LIMIT 30`,
-      [user.id]
-    );
-    const list = rows.map((row) => {
-      let result = null;
-      try {
-        result = typeof row.result_json === "string" ? JSON.parse(row.result_json) : row.result_json;
-      } catch (_) {}
-      return {
-        id: row.id,
-        height: row.height,
-        weight: row.weight,
-        body_shape: row.body_shape,
-        face_shape: row.face_shape,
-        skin_tone: row.skin_tone,
-        created_at: row.created_at,
-        result,
-      };
-    });
-    ok(res, list);
-  } catch (e) {
-    console.error(e);
-    fail(res, "获取历史记录失败");
-  }
-});
 
 app.get("/api/profile", async (req, res) => {
   try {

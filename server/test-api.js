@@ -41,23 +41,10 @@ function req(method, path, body, headers = {}) {
     account: "aning@test.com",
     password: "123456",
   });
-  const uid = login.data.id;
+  console.log("login", login.message, login.data && login.data.id);
 
-  const an = await req(
-    "POST",
-    "/api/analyze",
-    {
-      height: 168,
-      weight: 55,
-      body_shape: "梨形",
-      face_shape: "鹅蛋脸",
-      skin_tone: "白皙",
-    },
-    { "x-user-id": String(uid) }
-  );
-  console.log("recommend", an.data.body.recommend);
-  console.log("hair", an.data.face.hairstyles);
-  console.log("colors", an.data.skin.colors);
+  const me = await req("GET", "/api/me", null, { "x-user-id": String(login.data.id) });
+  console.log("me", me.data && me.data.nickname);
 
   const conn = await mysql.createConnection({
     host: "127.0.0.1",
@@ -66,11 +53,8 @@ function req(method, path, body, headers = {}) {
     database: "yijing_clothing",
     charset: "utf8mb4",
   });
-  await conn.query("UPDATE users SET nickname=? WHERE account=?", ["小美", "xiaomei@test.com"]);
   const [rows] = await conn.query("SELECT id, nickname, account FROM users ORDER BY id");
-  console.log("users", rows);
-  const [rules] = await conn.query("SELECT rule_type, rule_key FROM style_rules");
-  console.log("rules", rules.length);
+  console.log("users", rows.length);
   await conn.end();
 })().catch((e) => {
   console.error(e);

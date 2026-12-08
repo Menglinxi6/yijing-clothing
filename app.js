@@ -155,11 +155,11 @@
       startCooldown(60);
       if (data.data?.demo_code) {
         codeHint.hidden = false;
-        codeHint.textContent = `演示验证码：${data.data.demo_code}（正式环境走短信）`;
+        codeHint.textContent = `演示验证码：${data.data.demo_code}（未配置阿里云短信）`;
         codeInput.value = String(data.data.demo_code);
       } else {
         codeHint.hidden = false;
-        codeHint.textContent = "验证码已发送，5分钟内有效";
+        codeHint.textContent = "验证码已发到手机，5分钟内有效";
       }
     } catch (err) {
       showError(err.message || "发送失败");
