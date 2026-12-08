@@ -33,16 +33,13 @@
 
         <div class="field">
           <label>上门地址</label>
-          <p class="muted" style="margin:0 0 8px">可选用主页已保存的地址，或地图新选 / 手填</p>
           <div id="saved-addr-list" class="pay-addr-list"></div>
-          <textarea id="address" placeholder="请选择上方地址，或地图选点 / 手填详细地址"></textarea>
+          <input type="hidden" id="address" value="" />
           <div class="pay-locate-row">
-            <button type="button" class="btn" id="use-home-btn" style="width:auto;padding:8px 14px">用主页默认地址</button>
-            <button type="button" class="btn" id="pick-map-btn" style="width:auto;padding:8px 14px">地图选新地址</button>
-            <button type="button" class="btn btn--ghost" id="open-map-btn" style="width:auto;padding:8px 14px">打开高德</button>
+            <button type="button" class="btn" id="manage-addr-btn" style="width:auto;padding:8px 14px">选择 / 管理收货地址</button>
           </div>
           <p class="muted" style="margin:8px 0 0" id="locate-tip">
-            没有合适地址时，点「地图选新地址」搜索城市+小区后确认；也可直接在框里手填。
+            在收货地址里添加或选择（每人最多 5 个），选好后自动带回本页。
           </p>
         </div>
 
@@ -88,12 +85,10 @@
     const params = new URLSearchParams(location.search);
     const orderId = params.get("id");
     const DRAFT_KEY = "pay_" + (orderId || "0");
-    const fromPicker = params.get("picked") === "1";
     let order = null;
     let coords = { lng: null, lat: null };
     let savedAddresses = [];
     let selectedAddrId = null;
-    let homeLocation = "";
 
     function persistDraft() {
       savePageDraft(DRAFT_KEY, {
@@ -106,6 +101,7 @@
         time_end: document.getElementById("time_end").value,
         lng: coords.lng,
         lat: coords.lat,
+        selectedAddrId,
       });
     }
 
@@ -119,26 +115,11 @@
       if (draft.service_date) document.getElementById("service_date").value = String(draft.service_date);
       if (draft.time_start) document.getElementById("time_start").value = String(draft.time_start);
       if (draft.time_end) document.getElementById("time_end").value = String(draft.time_end);
+      if (draft.selectedAddrId != null) selectedAddrId = Number(draft.selectedAddrId);
       if (draft.lng != null && draft.lat != null) {
         coords = { lng: Number(draft.lng), lat: Number(draft.lat) };
       }
       return true;
-    }
-
-    // 从地图选点页返回
-    if (fromPicker) {
-      try {
-        const picked = JSON.parse(localStorage.getItem("yijing_picked_address") || "null");
-        if (picked && (!picked.orderId || String(picked.orderId) === String(orderId))) {
-          coords = { lng: picked.lng, lat: picked.lat };
-          savePageDraft(DRAFT_KEY, {
-            ...(readPageDraft(DRAFT_KEY) || {}),
-            address: picked.address || "",
-            lng: picked.lng,
-            lat: picked.lat,
-          });
-        }
-      } catch (_) {}
     }
 
     function toast(msg) {
@@ -154,75 +135,62 @@
       return d.toISOString().slice(0, 10);
     }
 
-    function applyAddress(item, { syncContact = true } = {}) {
+    function applyAddress(item) {
       if (!item) return;
       selectedAddrId = item.id != null ? Number(item.id) : null;
       document.getElementById("address").value = item.address || "";
-      if (syncContact) {
-        if (item.contact_name) document.getElementById("contact_name").value = item.contact_name;
-        if (item.phone) document.getElementById("contact_phone").value = item.phone;
-      }
+      if (item.contact_name) document.getElementById("contact_name").value = item.contact_name;
+      if (item.phone) document.getElementById("contact_phone").value = item.phone;
       if (item.lng != null && item.lat != null) {
         coords = { lng: Number(item.lng), lat: Number(item.lat) };
       } else {
         coords = { lng: null, lat: null };
       }
-      renderSavedAddresses();
+      renderSelectedAddress();
       persistDraft();
     }
 
-    function renderSavedAddresses() {
+    function renderSelectedAddress() {
       const box = document.getElementById("saved-addr-list");
       if (!box) return;
-      if (!savedAddresses.length && !homeLocation) {
-        box.innerHTML = `<div class="muted" style="margin-bottom:8px">暂无已保存地址，可去「我的 → 收货地址」添加，或下方地图新选。</div>`;
+      const addr = document.getElementById("address").value.trim();
+      if (!addr) {
+        box.innerHTML = `<div class="muted" style="margin-bottom:8px">还没有选择上门地址，请点下方按钮去收货地址选择或添加。</div>`;
         return;
       }
-      const cards = savedAddresses
-        .map((a) => {
-          const on = selectedAddrId != null && Number(a.id) === Number(selectedAddrId);
-          const badge = Number(a.is_default) === 1 ? `<span class="pay-addr-badge">默认</span>` : "";
-          const label = a.label || "地址";
-          return `<button type="button" class="pay-addr-card ${on ? "is-on" : ""}" data-id="${a.id}">
-            <strong>${label}${badge}</strong>
-            <span>${a.address || ""}</span>
-            <em>${[a.contact_name, a.phone].filter(Boolean).join(" · ")}</em>
-          </button>`;
-        })
-        .join("");
-      const homeOn =
-        !selectedAddrId &&
-        homeLocation &&
-        document.getElementById("address").value.trim() === String(homeLocation).trim();
-      const homeCard = homeLocation
-        ? `<button type="button" class="pay-addr-card ${homeOn ? "is-on" : ""}" data-home="1">
-            <strong>主页位置</strong>
-            <span>${homeLocation}</span>
-            <em>来自个人主页设置</em>
-          </button>`
-        : "";
-      box.innerHTML = homeCard + cards;
+      const row = savedAddresses.find((a) => Number(a.id) === Number(selectedAddrId));
+      const label = row?.label || "已选地址";
+      const badge = row && Number(row.is_default) === 1 ? `<span class="pay-addr-badge">默认</span>` : "";
+      box.innerHTML = `<div class="pay-addr-card is-on">
+        <strong>${label}${badge}</strong>
+        <span>${addr}</span>
+        <em>${[row?.contact_name, row?.phone].filter(Boolean).join(" · ") || "点击下方可更换"}</em>
+      </div>`;
+    }
+
+    function goManageAddresses() {
+      persistDraft();
+      const back = `/pages/pay.html?id=${encodeURIComponent(orderId || "")}`;
+      location.href = `/pages/my-location.html?from=pay&orderId=${encodeURIComponent(
+        orderId || ""
+      )}&returnTo=${encodeURIComponent(back)}`;
     }
 
     async function loadSavedAddresses() {
       try {
         const me = await api("/api/me");
-        homeLocation = String(me.location || "").trim();
         if (me.nickname && !document.getElementById("contact_name").value) {
           document.getElementById("contact_name").value = me.nickname;
         }
         if (me.account && !document.getElementById("contact_phone").value) {
           document.getElementById("contact_phone").value = me.account;
         }
-      } catch (_) {
-        homeLocation = "";
-      }
+      } catch (_) {}
       try {
         savedAddresses = (await api("/api/addresses")) || [];
       } catch (_) {
         savedAddresses = [];
       }
-      renderSavedAddresses();
     }
 
     async function loadOrder() {
@@ -245,14 +213,15 @@
 
       await loadSavedAddresses();
 
-      // 选点返回时优先恢复草稿，不要被默认地址盖掉
-      if (fromPicker && restoreDraft()) {
-        selectedAddrId = null;
-        renderSavedAddresses();
-        toast("已选择新地址，其它填写已保留");
-        history.replaceState({}, "", `/pages/pay.html?id=${encodeURIComponent(orderId || "")}`);
-        return;
-      }
+      // 从收货地址页选中返回
+      try {
+        const picked = JSON.parse(localStorage.getItem("yijing_pay_address") || "null");
+        if (picked && String(picked.orderId || "") === String(orderId || "")) {
+          applyAddress(picked);
+          localStorage.removeItem("yijing_pay_address");
+          toast("已选择上门地址");
+        }
+      } catch (_) {}
 
       document.getElementById("service_date").value = tomorrowStr();
       if (order.contact_name) document.getElementById("contact_name").value = order.contact_name;
@@ -264,90 +233,41 @@
       if (order.time_start) document.getElementById("time_start").value = order.time_start;
       if (order.time_end) document.getElementById("time_end").value = order.time_end;
 
-      if (order.address) {
-        document.getElementById("address").value = order.address;
-        if (order.lng && order.lat) coords = { lng: Number(order.lng), lat: Number(order.lat) };
-        selectedAddrId = null;
-      } else {
-        const def =
-          savedAddresses.find((a) => Number(a.is_default) === 1) || savedAddresses[0] || null;
-        if (def) {
-          applyAddress(def);
-        } else if (homeLocation) {
-          applyAddress({ id: null, address: homeLocation }, { syncContact: false });
-          selectedAddrId = null;
-          renderSavedAddresses();
+      restoreDraft();
+
+      if (!document.getElementById("address").value.trim()) {
+        if (order.address) {
+          applyAddress({
+            id: null,
+            address: order.address,
+            contact_name: order.contact_name,
+            phone: order.contact_phone,
+            lng: order.lng,
+            lat: order.lat,
+          });
+        } else {
+          const def =
+            savedAddresses.find((a) => Number(a.is_default) === 1) || savedAddresses[0] || null;
+          if (def) applyAddress(def);
         }
+      } else {
+        renderSelectedAddress();
       }
 
-      restoreDraft();
-      renderSavedAddresses();
+      // 没有任何地址：直接去收货地址页添加
+      if (!savedAddresses.length && !document.getElementById("address").value.trim()) {
+        toast("请先添加收货地址");
+        setTimeout(goManageAddresses, 400);
+        return;
+      }
     }
 
-    document.getElementById("saved-addr-list").addEventListener("click", (e) => {
-      const btn = e.target.closest(".pay-addr-card");
-      if (!btn) return;
-      if (btn.dataset.home === "1") {
-        applyAddress({ id: null, address: homeLocation }, { syncContact: false });
-        selectedAddrId = null;
-        renderSavedAddresses();
-        toast("已使用主页位置");
-        return;
-      }
-      const id = Number(btn.dataset.id);
-      const row = savedAddresses.find((a) => Number(a.id) === id);
-      if (row) {
-        applyAddress(row);
-        toast("已选择保存的地址");
-      }
-    });
-
-    document.getElementById("use-home-btn").onclick = () => {
-      const def =
-        savedAddresses.find((a) => Number(a.is_default) === 1) || savedAddresses[0] || null;
-      if (def) {
-        applyAddress(def);
-        toast("已使用默认收货地址");
-        return;
-      }
-      if (homeLocation) {
-        applyAddress({ id: null, address: homeLocation }, { syncContact: false });
-        selectedAddrId = null;
-        renderSavedAddresses();
-        toast("已使用主页位置");
-        return;
-      }
-      toast("还没有主页/默认地址，请先在「我的 → 收货地址」添加，或地图新选");
-    };
-
-    document.getElementById("pick-map-btn").onclick = () => {
-      persistDraft();
-      selectedAddrId = null;
-      openMapPicker({
-        mode: "address",
-        returnTo: `/pages/pay.html?id=${encodeURIComponent(orderId || "")}`,
-        orderId: orderId || "",
-      });
-    };
+    document.getElementById("manage-addr-btn").onclick = goManageAddresses;
 
     ["contact_name", "contact_phone", "remark", "service_date", "time_start", "time_end"].forEach((id) => {
       document.getElementById(id)?.addEventListener("input", persistDraft);
       document.getElementById(id)?.addEventListener("change", persistDraft);
     });
-    document.getElementById("address")?.addEventListener("input", () => {
-      selectedAddrId = null;
-      renderSavedAddresses();
-      persistDraft();
-    });
-    document.getElementById("address")?.addEventListener("change", persistDraft);
-
-    document.getElementById("open-map-btn").onclick = () => {
-      if (coords.lng && coords.lat) {
-        openAmapApp(coords.lng, coords.lat, document.getElementById("address").value || "上门地址");
-      } else {
-        window.open("https://uri.amap.com/marker?callnative=1", "_blank");
-      }
-    };
 
     document.getElementById("pay-btn").onclick = async () => {
       const contact_name = document.getElementById("contact_name").value.trim();
@@ -360,7 +280,7 @@
 
       if (!contact_name) return toast("请填写联系人");
       if (!contact_phone) return toast("请填写联系电话");
-      if (!address) return toast("请填写上门地址");
+      if (!address) return toast("请先选择上门地址");
       if (!service_date) return toast("请选择上门日期");
       if (!time_start || !time_end) return toast("请选择上门时段");
       if (time_start >= time_end) return toast("结束时间需晚于开始时间");

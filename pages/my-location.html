@@ -91,13 +91,15 @@
 <body>
   <div class="app-shell" style="padding-bottom:24px">
     <header class="topbar">
-      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/mine.html'">←</button>
-      <h1>收货地址</h1>
+      <button class="icon-btn icon-btn--ghost" id="back-btn" type="button">←</button>
+      <h1 id="page-title">收货地址</h1>
       <button class="history-btn" id="add-btn" type="button">添加</button>
     </header>
 
     <section class="section">
-      <p class="muted" style="margin:0 0 10px">可添加多个地址，并设置默认收货地址（付款时优先使用）</p>
+      <p class="muted" style="margin:0 0 10px" id="page-hint">
+        可添加多个地址（最多 5 个），并设置默认地址；付款时从这里选择。
+      </p>
       <div id="list"><div class="empty">加载中...</div></div>
     </section>
   </div>
@@ -109,9 +111,29 @@
   <script src="/js/amap.js"></script>
   <script>
     requireLogin();
+    const params = new URLSearchParams(location.search);
+    const fromPay = params.get("from") === "pay";
+    const orderId = params.get("orderId") || "";
+    const returnTo =
+      params.get("returnTo") ||
+      (fromPay && orderId
+        ? `/pages/pay.html?id=${encodeURIComponent(orderId)}`
+        : "/pages/mine.html");
+    const MAX_ADDR = 5;
+
     let addresses = [];
     let editingId = null;
     let formCoords = { lng: null, lat: null };
+
+    if (fromPay) {
+      document.getElementById("page-title").textContent = "选择上门地址";
+      document.getElementById("page-hint").textContent =
+        "点「使用」带回付款页；没有合适地址可添加（最多 5 个）。支持地图选点与自动定位。";
+    }
+
+    document.getElementById("back-btn").onclick = () => {
+      location.href = returnTo;
+    };
 
     function toast(msg) {
       const el = document.getElementById("toast");
@@ -152,6 +174,11 @@
             </div>
             <div class="addr-actions">
               ${
+                fromPay
+                  ? `<button type="button" class="order-action order-action--primary" data-act="use">使用</button>`
+                  : ""
+              }
+              ${
                 isDef
                   ? ""
                   : `<button type="button" class="order-action order-action--primary" data-act="default">设为默认</button>`
@@ -168,6 +195,9 @@
       try {
         addresses = await api("/api/addresses");
         renderList();
+        document.getElementById("add-btn").disabled = addresses.length >= MAX_ADDR;
+        document.getElementById("add-btn").textContent =
+          addresses.length >= MAX_ADDR ? `已满${MAX_ADDR}个` : "添加";
       } catch (e) {
         document.getElementById("list").innerHTML = `<div class="empty">${e.message}</div>`;
       }
@@ -180,6 +210,10 @@
     }
 
     function openForm(addr = null) {
+      if (!addr && addresses.length >= MAX_ADDR) {
+        toast(`每人最多 ${MAX_ADDR} 个地址`);
+        return;
+      }
       closeForm();
       editingId = addr?.id || null;
       formCoords = {
@@ -218,8 +252,10 @@
               addr?.address || ""
             )}</textarea>
             <div class="pay-locate-row" style="margin-top:8px">
-              <button type="button" class="btn" id="f-pick" style="width:auto;padding:8px 14px">地图选点</button>
+              <button type="button" class="btn" id="f-pick" style="width:auto;padding:8px 14px">地图手动选点</button>
+              <button type="button" class="btn btn--ghost" id="f-auto" style="width:auto;padding:8px 14px">自动定位识别</button>
             </div>
+            <p class="muted" style="margin:8px 0 0" id="f-locate-tip">可用地图选点，或一键自动识别当前位置。</p>
           </div>
           <label class="check-row">
             <input type="checkbox" id="f-default" ${
@@ -243,8 +279,8 @@
       mask.addEventListener("click", (e) => {
         if (e.target === mask) closeForm();
       });
+
       mask.querySelector("#f-pick").onclick = () => {
-        // 暂存表单，选点回来再打开
         const draft = {
           id: editingId,
           label: mask.querySelector("#f-label").value,
@@ -252,14 +288,45 @@
           phone: mask.querySelector("#f-phone").value.trim(),
           address: mask.querySelector("#f-address").value.trim(),
           is_default: mask.querySelector("#f-default").checked ? 1 : 0,
+          fromPay,
+          orderId,
+          returnTo,
         };
         localStorage.setItem("yijing_addr_draft", JSON.stringify(draft));
         openMapPicker({
           mode: "address",
-          returnTo: "/pages/my-location.html",
+          returnTo: `/pages/my-location.html${location.search || ""}`,
           orderId: "addr-edit",
         });
       };
+
+      mask.querySelector("#f-auto").onclick = async () => {
+        const tip = mask.querySelector("#f-locate-tip");
+        const btn = mask.querySelector("#f-auto");
+        btn.disabled = true;
+        tip.textContent = "正在自动定位…";
+        try {
+          const loc = await locateAddressByAmap({ force: true });
+          const addrText =
+            loc.address ||
+            [loc.province, loc.city, loc.district].filter(Boolean).join("") ||
+            "";
+          if (!addrText) throw new Error("未能识别到详细地址");
+          mask.querySelector("#f-address").value = addrText;
+          formCoords = {
+            lng: loc.lng != null ? Number(loc.lng) : null,
+            lat: loc.lat != null ? Number(loc.lat) : null,
+          };
+          tip.textContent = "已自动填入当前位置，可再改文字后保存。";
+          toast("定位成功");
+        } catch (e) {
+          tip.textContent = e.message || "自动定位失败，请改用地图选点";
+          toast(e.message || "定位失败");
+        } finally {
+          btn.disabled = false;
+        }
+      };
+
       mask.querySelector("#f-save").onclick = async () => {
         const body = {
           label: mask.querySelector("#f-label").value || "家",
@@ -289,6 +356,24 @@
       };
     }
 
+    function useAddressForPay(addr) {
+      if (!addr) return;
+      localStorage.setItem(
+        "yijing_pay_address",
+        JSON.stringify({
+          orderId,
+          id: addr.id,
+          label: addr.label,
+          address: addr.address,
+          contact_name: addr.contact_name,
+          phone: addr.phone,
+          lng: addr.lng,
+          lat: addr.lat,
+        })
+      );
+      location.href = returnTo;
+    }
+
     document.getElementById("add-btn").onclick = () => openForm();
 
     document.getElementById("list").addEventListener("click", async (e) => {
@@ -298,6 +383,7 @@
       const id = Number(card?.dataset.id);
       const addr = addresses.find((a) => Number(a.id) === id);
       const act = btn.dataset.act;
+      if (act === "use") return useAddressForPay(addr);
       if (act === "edit") return openForm(addr);
       if (act === "default") {
         try {
@@ -325,9 +411,8 @@
       }
     });
 
-    // 从地图选点返回
+    // 从地图选点返回 / 恢复草稿
     (async () => {
-      const params = new URLSearchParams(location.search);
       let draft = null;
       try {
         draft = JSON.parse(localStorage.getItem("yijing_addr_draft") || "null");
@@ -343,9 +428,14 @@
           }
         } catch (_) {}
         localStorage.removeItem("yijing_picked_address");
-        history.replaceState({}, "", "/pages/my-location.html");
+        const clean = new URLSearchParams(location.search);
+        clean.delete("picked");
+        history.replaceState({}, "", `/pages/my-location.html?${clean.toString()}`);
       }
       await loadList();
+      if (!addresses.length && fromPay) {
+        openForm();
+      }
       if (draft && (draft.address || draft.id || draft.contact_name || draft.phone)) {
         localStorage.removeItem("yijing_addr_draft");
         openForm({

@@ -815,6 +815,7 @@ app.post("/api/addresses", async (req, res) => {
       "SELECT COUNT(*) AS c FROM user_addresses WHERE user_id=?",
       [user.id]
     );
+    if (Number(cnt[0].c) >= 5) return fail(res, "每人最多保存 5 个地址");
     if (Number(cnt[0].c) === 0) is_default = 1;
     if (is_default) await clearOtherDefaults(user.id);
 
