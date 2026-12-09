@@ -247,10 +247,35 @@ const ALL_ADMIN_PERMS = [
   "admin.posts",
   "admin.orders",
   "admin.merchants",
+  "admin.banners",
   "admin.roles",
   "admin.geo",
   "admin.map",
 ];
+
+/** 确保轮播管理权限已写入 RBAC（老库也能用） */
+async function ensureBannerAdminPerm() {
+  try {
+    await pool.query(
+      "INSERT IGNORE INTO permissions (code, name) VALUES ('admin.banners', '首页轮播')"
+    );
+    const [perms] = await pool.query(
+      "SELECT id FROM permissions WHERE code='admin.banners' LIMIT 1"
+    );
+    const permId = perms[0]?.id;
+    if (!permId) return;
+    for (const code of ["super_admin", "operator"]) {
+      const [roles] = await pool.query("SELECT id FROM roles WHERE code=? LIMIT 1", [code]);
+      if (!roles[0]) continue;
+      await pool.query(
+        "INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)",
+        [roles[0].id, permId]
+      );
+    }
+  } catch (e) {
+    console.warn("[ensure-banner-perm]", e.message || e);
+  }
+}
 
 /** RBAC：用户权限码列表（is_admin=1 → 全部后台权限） */
 async function getUserPermissions(userId) {
@@ -4577,6 +4602,116 @@ app.post("/api/admin/merchants/:id/status", async (req, res) => {
   }
 });
 
+app.get("/api/admin/banners", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!(await requirePerm(user, "admin.banners"))) return fail(res, "无权限", 403);
+    const [rows] = await pool.query(
+      "SELECT id, title, subtitle, image_url, sort, status, created_at FROM banners ORDER BY sort ASC, id ASC"
+    );
+    ok(res, rows);
+  } catch (e) {
+    fail(res, "获取轮播失败");
+  }
+});
+
+app.post("/api/admin/banners", upload.single("image"), async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!(await requirePerm(user, "admin.banners"))) return fail(res, "无权限", 403);
+    const title = String(req.body?.title || "").trim();
+    const subtitle = String(req.body?.subtitle || "").trim();
+    const sort = Number(req.body?.sort);
+    const status = req.body?.status != null ? Number(req.body.status) : 1;
+    let image_url = String(req.body?.image_url || "").trim();
+    if (req.file) image_url = `/uploads/${req.file.filename}`;
+    if (!title) return fail(res, "请填写标题");
+    if (!image_url) return fail(res, "请上传图片或填写图片地址");
+    const [result] = await pool.query(
+      `INSERT INTO banners (title, subtitle, image_url, sort, status)
+       VALUES (?, ?, ?, ?, ?)`,
+      [
+        title,
+        subtitle || null,
+        image_url,
+        Number.isFinite(sort) ? sort : 0,
+        status === 0 ? 0 : 1,
+      ]
+    );
+    ok(res, { id: result.insertId }, "已添加轮播");
+  } catch (e) {
+    console.error(e);
+    fail(res, "添加轮播失败");
+  }
+});
+
+app.put("/api/admin/banners/:id", upload.single("image"), async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!(await requirePerm(user, "admin.banners"))) return fail(res, "无权限", 403);
+    const id = Number(req.params.id);
+    if (!id) return fail(res, "无效轮播");
+    const [rows] = await pool.query("SELECT * FROM banners WHERE id=? LIMIT 1", [id]);
+    if (!rows.length) return fail(res, "轮播不存在", 404);
+    const cur = rows[0];
+    const title = String(req.body?.title ?? cur.title).trim();
+    const subtitle =
+      req.body?.subtitle != null ? String(req.body.subtitle).trim() : cur.subtitle;
+    const sort =
+      req.body?.sort != null && req.body.sort !== ""
+        ? Number(req.body.sort)
+        : Number(cur.sort);
+    let image_url = cur.image_url;
+    if (req.file) image_url = `/uploads/${req.file.filename}`;
+    else if (req.body?.image_url != null && String(req.body.image_url).trim()) {
+      image_url = String(req.body.image_url).trim();
+    }
+    if (!title) return fail(res, "请填写标题");
+    if (!image_url) return fail(res, "请提供图片");
+    await pool.query(
+      `UPDATE banners SET title=?, subtitle=?, image_url=?, sort=? WHERE id=?`,
+      [title, subtitle || null, image_url, Number.isFinite(sort) ? sort : 0, id]
+    );
+    ok(res, { id }, "已更新轮播");
+  } catch (e) {
+    console.error(e);
+    fail(res, "更新轮播失败");
+  }
+});
+
+app.post("/api/admin/banners/:id/status", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!(await requirePerm(user, "admin.banners"))) return fail(res, "无权限", 403);
+    const id = Number(req.params.id);
+    const status = Number(req.body?.status);
+    if (![0, 1].includes(status)) return fail(res, "状态无效");
+    const [r] = await pool.query("UPDATE banners SET status=? WHERE id=?", [status, id]);
+    if (!r.affectedRows) return fail(res, "轮播不存在", 404);
+    ok(res, { id, status }, status ? "已上架" : "已下架");
+  } catch (e) {
+    fail(res, "更新状态失败");
+  }
+});
+
+app.delete("/api/admin/banners/:id", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!(await requirePerm(user, "admin.banners"))) return fail(res, "无权限", 403);
+    const id = Number(req.params.id);
+    const [r] = await pool.query("DELETE FROM banners WHERE id=?", [id]);
+    if (!r.affectedRows) return fail(res, "轮播不存在", 404);
+    ok(res, { id }, "已删除");
+  } catch (e) {
+    fail(res, "删除失败");
+  }
+});
+
 app.get("/api/admin/roles", async (req, res) => {
   try {
     const user = await getUser(req);
@@ -4716,7 +4851,7 @@ app.get("*", (req, res, next) => {
   res.sendFile(path.join(ROOT, "index.html"));
 });
 
-scrubMakeupTaxonomy().finally(() => {
+Promise.all([scrubMakeupTaxonomy(), ensureBannerAdminPerm()]).finally(() => {
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`衣境服务已启动: http://127.0.0.1:${PORT}`);
     console.log(`（已监听 0.0.0.0，可供公网/容器访问）`);

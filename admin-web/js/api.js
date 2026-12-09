@@ -67,6 +67,27 @@
     return data.data;
   }
 
+  /** multipart（轮播图片上传等），不要手动设 Content-Type */
+  async function apiForm(url, formData, method = "POST") {
+    const user = getAdmin();
+    const headers = {
+      "x-admin-client": "1",
+    };
+    if (user?.id) headers["x-user-id"] = String(user.id);
+    const res = await fetch(API_BASE + url, {
+      method,
+      headers,
+      body: formData,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.code !== 0) {
+      const err = new Error(data.message || `请求失败(${res.status})`);
+      err.status = res.status;
+      throw err;
+    }
+    return data.data;
+  }
+
   function toast(msg) {
     const el = document.getElementById("toast");
     if (!el) {
@@ -94,6 +115,7 @@
     clearAdmin,
     syncFrontUser,
     api,
+    apiForm,
     toast,
     formatTime,
   };

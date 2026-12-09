@@ -10,6 +10,7 @@ const PERMS = [
   ["admin.posts", "内容管理"],
   ["admin.orders", "订单管理"],
   ["admin.merchants", "管家管理"],
+  ["admin.banners", "首页轮播"],
   ["admin.roles", "角色权限"],
   ["admin.geo", "位置与可选项"],
   ["admin.map", "百万点地图"],
@@ -26,6 +27,7 @@ const ROLES = [
       "admin.posts",
       "admin.orders",
       "admin.merchants",
+      "admin.banners",
     ],
   ],
   ["geo_admin", "位置管理员", ["admin.overview", "admin.geo"]],
@@ -38,6 +40,7 @@ const ROLES = [
       "admin.posts",
       "admin.orders",
       "admin.merchants",
+      "admin.banners",
     ],
   ],
 ];

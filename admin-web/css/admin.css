@@ -411,6 +411,32 @@ table.data th {
   border-radius: 8px;
 }
 
+.banner-form {
+  display: grid;
+  gap: 0.65rem;
+  max-width: 560px;
+}
+.banner-form label {
+  display: grid;
+  gap: 0.28rem;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+.banner-form input[type="text"],
+.banner-form input[type="number"],
+.banner-form input:not([type]),
+.banner-form input[type="url"] {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.5rem 0.65rem;
+  color: var(--ink);
+  background: #fff;
+}
+.banner-form input[type="file"] {
+  font-size: 0.82rem;
+}
+
 .toast {
   position: fixed;
   left: 50%;

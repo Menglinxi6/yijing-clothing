@@ -1,12 +1,13 @@
 (() => {
-  const { getAdmin, setAdmin, clearAdmin, api, toast, formatTime } = window.AdminAPI;
+  const { getAdmin, setAdmin, clearAdmin, api, apiForm, toast, formatTime } = window.AdminAPI;
 
   let me = getAdmin();
   let perms = Array.isArray(me?.permissions) ? me.permissions : [];
   let tab = "dashboard";
-  let cache = { users: [], posts: [], orders: [], merchants: [], overview: null };
+  let cache = { users: [], posts: [], orders: [], merchants: [], banners: [], overview: null };
   let allRoles = [];
   let roleMatrix = {};
+  let bannerEditingId = null;
 
   const TAB_DEFS = [
     {
@@ -43,6 +44,13 @@
       perm: "admin.merchants",
       desc: "管家上架 / 下架",
       search: true,
+      status: true,
+    },
+    {
+      id: "banners",
+      label: "首页轮播",
+      perm: "admin.banners",
+      desc: "管理首页轮播图：上传、排序、上下架",
       status: true,
     },
     {
@@ -353,6 +361,85 @@
     </table></div>`;
   }
 
+  function renderBanners(rows) {
+    const editing = bannerEditingId
+      ? (rows || []).find((b) => Number(b.id) === Number(bannerEditingId))
+      : null;
+    const status = statusFilter.value;
+    const list = (rows || []).filter((b) => {
+      if (status !== "" && String(b.status) !== status) return false;
+      return true;
+    });
+    const formTitle = editing ? `编辑轮播 #${editing.id}` : "新增轮播";
+    const form = `
+      <div class="dash-card" style="margin-bottom:1rem">
+        <h3 style="margin:0 0 10px">${formTitle}</h3>
+        <div class="banner-form" id="banner-form">
+          <label>标题<input id="b-title" maxlength="100" value="${escapeHtml(
+            editing?.title || ""
+          )}" placeholder="例如：今日搭配推荐" /></label>
+          <label>副标题<input id="b-subtitle" maxlength="150" value="${escapeHtml(
+            editing?.subtitle || ""
+          )}" placeholder="可选" /></label>
+          <label>排序（越小越靠前）<input id="b-sort" type="number" value="${
+            editing?.sort ?? list.length + 1
+          }" /></label>
+          <label>图片地址（可不填，直接上传）<input id="b-url" value="${escapeHtml(
+            editing?.image_url || ""
+          )}" placeholder="/assets/banners/xxx.png 或 https://..." /></label>
+          <label>上传图片<input id="b-file" type="file" accept="image/*" /></label>
+          ${
+            editing?.image_url
+              ? `<div class="muted">当前图：<img src="${escapeHtml(
+                  editing.image_url
+                )}" alt="" style="height:48px;border-radius:6px;vertical-align:middle;margin-left:6px" /></div>`
+              : ""
+          }
+          <div class="actions" style="margin-top:10px;gap:8px;display:flex;flex-wrap:wrap">
+            <button type="button" class="btn-primary" data-act="save-banner">${
+              editing ? "保存修改" : "添加轮播"
+            }</button>
+            ${
+              editing
+                ? `<button type="button" class="btn-ghost" data-act="cancel-banner-edit">取消编辑</button>`
+                : ""
+            }
+          </div>
+        </div>
+      </div>`;
+    if (!list.length) {
+      return `${form}<div class="empty">暂无轮播，先在上方添加</div>`;
+    }
+    const body = list
+      .map(
+        (b) => `<tr>
+        <td>
+          <img src="${escapeHtml(b.image_url)}" alt="" style="width:96px;height:54px;object-fit:cover;border-radius:8px;background:#eee" />
+        </td>
+        <td>#${b.id}<br/><strong>${escapeHtml(b.title || "")}</strong><br/>
+          <span class="muted">${escapeHtml(b.subtitle || "—")}</span></td>
+        <td>${Number(b.sort) || 0}</td>
+        <td>${
+          Number(b.status)
+            ? `<span class="badge badge--ok">上架</span>`
+            : `<span class="badge badge--danger">下架</span>`
+        }</td>
+        <td class="actions">
+          <button class="btn-sm" data-act="edit-banner" data-id="${b.id}">编辑</button>
+          <button class="btn-sm" data-act="toggle-banner-status" data-id="${b.id}" data-status="${
+            Number(b.status) ? 0 : 1
+          }">${Number(b.status) ? "下架" : "上架"}</button>
+          <button class="btn-sm btn-danger" data-act="del-banner" data-id="${b.id}">删除</button>
+        </td>
+      </tr>`
+      )
+      .join("");
+    return `${form}<div class="table-wrap"><table class="data">
+      <thead><tr><th>预览</th><th>标题</th><th>排序</th><th>状态</th><th>操作</th></tr></thead>
+      <tbody>${body}</tbody>
+    </table></div>`;
+  }
+
   function renderRolesPanel(data) {
     allRoles = data.roles || [];
     roleMatrix = data.matrix || {};
@@ -480,6 +567,7 @@
     else if (tab === "posts") panel.innerHTML = renderPosts(cache.posts || []);
     else if (tab === "orders") panel.innerHTML = renderOrders(cache.orders || []);
     else if (tab === "merchants") panel.innerHTML = renderMerchants(cache.merchants || []);
+    else if (tab === "banners") panel.innerHTML = renderBanners(cache.banners || []);
   }
 
   async function loadTab() {
@@ -508,6 +596,9 @@
       } else if (tab === "merchants") {
         cache.merchants = (await api("/api/admin/merchants")) || [];
         panel.innerHTML = renderMerchants(cache.merchants);
+      } else if (tab === "banners") {
+        cache.banners = (await api("/api/admin/banners")) || [];
+        panel.innerHTML = renderBanners(cache.banners);
       } else if (tab === "roles") {
         panel.innerHTML = renderRolesPanel(await api("/api/admin/roles"));
       } else if (tab === "geo") {
@@ -576,6 +667,54 @@
           body: { status: Number(btn.dataset.status) },
         });
         toast("管家状态已更新");
+      } else if (act === "edit-banner") {
+        bannerEditingId = id;
+        panel.innerHTML = renderBanners(cache.banners || []);
+        return;
+      } else if (act === "cancel-banner-edit") {
+        bannerEditingId = null;
+        panel.innerHTML = renderBanners(cache.banners || []);
+        return;
+      } else if (act === "save-banner") {
+        const title = document.getElementById("b-title")?.value?.trim() || "";
+        const subtitle = document.getElementById("b-subtitle")?.value?.trim() || "";
+        const sort = document.getElementById("b-sort")?.value ?? "0";
+        const image_url = document.getElementById("b-url")?.value?.trim() || "";
+        const file = document.getElementById("b-file")?.files?.[0];
+        if (!title) {
+          toast("请填写标题");
+          return;
+        }
+        if (!file && !image_url && !bannerEditingId) {
+          toast("请上传图片或填写图片地址");
+          return;
+        }
+        const fd = new FormData();
+        fd.append("title", title);
+        fd.append("subtitle", subtitle);
+        fd.append("sort", String(sort));
+        if (image_url) fd.append("image_url", image_url);
+        if (file) fd.append("image", file);
+        if (bannerEditingId) {
+          await apiForm(`/api/admin/banners/${bannerEditingId}`, fd, "PUT");
+          toast("轮播已更新");
+          bannerEditingId = null;
+        } else {
+          fd.append("status", "1");
+          await apiForm("/api/admin/banners", fd, "POST");
+          toast("轮播已添加");
+        }
+      } else if (act === "toggle-banner-status") {
+        await api(`/api/admin/banners/${id}/status`, {
+          method: "POST",
+          body: { status: Number(btn.dataset.status) },
+        });
+        toast("轮播状态已更新");
+      } else if (act === "del-banner") {
+        if (!confirm("确认删除该轮播？")) return;
+        await api(`/api/admin/banners/${id}`, { method: "DELETE" });
+        if (Number(bannerEditingId) === id) bannerEditingId = null;
+        toast("已删除");
       } else if (act === "save-roles") {
         const row = btn.closest("[data-user-roles]");
         const role_codes = [...row.querySelectorAll("input[data-role-code]:checked")].map(
