@@ -212,8 +212,9 @@ async function getUser(req) {
   }
 }
 
-const WARDROBE_FREE_LIMIT = 10;
-const WARDROBE_UNLOCK_FEE = 5;
+const WARDROBE_FREE_LIMIT = 2;
+const WARDROBE_UNLOCK_FEE = 5.5;
+const WARDROBE_MAX_LIMIT = 25;
 
 async function getWardrobeQuota(userId) {
   const [[cnt]] = await pool.query("SELECT COUNT(*) AS c FROM clothes WHERE user_id=?", [userId]);
@@ -228,11 +229,15 @@ async function getWardrobeQuota(userId) {
     if (e.code !== "ER_BAD_FIELD_ERROR") throw e;
   }
   const count = Number(cnt.c || 0);
+  const isUnlocked = unlocked === 1;
+  const limit = isUnlocked ? WARDROBE_MAX_LIMIT : WARDROBE_FREE_LIMIT;
   return {
     count,
     freeLimit: WARDROBE_FREE_LIMIT,
-    unlocked: unlocked === 1,
-    canAdd: unlocked === 1 || count < WARDROBE_FREE_LIMIT,
+    maxLimit: WARDROBE_MAX_LIMIT,
+    limit,
+    unlocked: isUnlocked,
+    canAdd: count < limit,
     unlockFee: WARDROBE_UNLOCK_FEE,
   };
 }
@@ -4242,13 +4247,26 @@ app.post("/api/clothes/unlock", async (req, res) => {
     try {
       await pool.query(
         `INSERT INTO platform_fees (user_id, order_id, fee_type, amount, remark)
-         VALUES (?, NULL, 'wardrobe_unlock', ?, '衣橱永久解锁格子')`,
-        [user.id, WARDROBE_UNLOCK_FEE]
+         VALUES (?, NULL, 'wardrobe_unlock', ?, ?)`,
+        [
+          user.id,
+          WARDROBE_UNLOCK_FEE,
+          `衣橱永久解锁（免费${WARDROBE_FREE_LIMIT}件后，最多${WARDROBE_MAX_LIMIT}件）`,
+        ]
       );
     } catch (_) {
       /* platform_fees 可能尚未迁移，不影响解锁 */
     }
-    ok(res, { unlocked: true, unlockFee: WARDROBE_UNLOCK_FEE }, "衣橱格子已永久解锁");
+    ok(
+      res,
+      {
+        unlocked: true,
+        unlockFee: WARDROBE_UNLOCK_FEE,
+        maxLimit: WARDROBE_MAX_LIMIT,
+        quota: await getWardrobeQuota(user.id),
+      },
+      `衣橱已永久解锁，最多可存 ${WARDROBE_MAX_LIMIT} 件`
+    );
   } catch (e) {
     console.error(e);
     fail(res, "解锁失败");
@@ -4261,9 +4279,12 @@ app.post("/api/clothes", upload.single("image"), async (req, res) => {
     if (!user) return fail(res, "请先登录", 401);
     const quota = await getWardrobeQuota(user.id);
     if (!quota.canAdd) {
+      if (quota.unlocked) {
+        return fail(res, `衣橱已满（最多 ${WARDROBE_MAX_LIMIT} 件），请先删除旧衣物`);
+      }
       return fail(
         res,
-        `衣橱免费格子已满（${WARDROBE_FREE_LIMIT}件），支付 ¥${WARDROBE_UNLOCK_FEE} 可永久解锁`
+        `免费格子已满（${WARDROBE_FREE_LIMIT}件），支付 ¥${WARDROBE_UNLOCK_FEE} 可永久解锁，最多存 ${WARDROBE_MAX_LIMIT} 件`
       );
     }
     const { name, category_id, color, season, remark } = req.body;

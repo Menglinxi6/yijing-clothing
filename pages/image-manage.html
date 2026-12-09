@@ -49,7 +49,7 @@
       <div class="card">
         <h3 style="margin:0 0 12px;font-size:1rem" id="form-title">添加衣物到衣橱</h3>
         <div class="quota-bar" id="quota-bar">
-          <span>免费格子 <strong id="quota-text">-/10</strong></span>
+          <span>免费格子 <strong id="quota-text">-/2</strong></span>
         </div>
         <div class="field">
           <label>名称</label>
@@ -107,9 +107,17 @@
       if (from === "ai") return goBack("/pages/ai-outfit.html");
       goBack("/pages/mine.html");
     };
-    const FREE_LIMIT = 10;
-    const UNLOCK_FEE = 5;
-    let quota = { count: 0, freeLimit: FREE_LIMIT, unlocked: false, canAdd: true, unlockFee: UNLOCK_FEE };
+    const FREE_LIMIT = 2;
+    const MAX_LIMIT = 25;
+    const UNLOCK_FEE = 5.5;
+    let quota = {
+      count: 0,
+      freeLimit: FREE_LIMIT,
+      maxLimit: MAX_LIMIT,
+      unlocked: false,
+      canAdd: true,
+      unlockFee: UNLOCK_FEE,
+    };
     let editingId = null;
     let clothesCache = [];
     let categoriesCache = [];
@@ -136,23 +144,25 @@
 
     function renderQuota() {
       const bar = document.getElementById("quota-bar");
-      const text = document.getElementById("quota-text");
+      const freeLimit = Number(quota.freeLimit || FREE_LIMIT);
+      const maxLimit = Number(quota.maxLimit || MAX_LIMIT);
+      const fee = Number(quota.unlockFee || UNLOCK_FEE);
       if (quota.unlocked) {
-        text.innerHTML = `${quota.count} 件 · <em>已永久解锁</em>`;
-        bar.innerHTML = `<span>衣橱格子 <strong id="quota-text">${quota.count} 件 · <em>已永久解锁</em></strong></span>`;
+        const full = !quota.canAdd;
+        bar.innerHTML = `
+          <span>永久衣橱 <strong id="quota-text">${quota.count}/${maxLimit}</strong>${
+            full ? " · <em>已满</em>" : " · <em>已解锁</em>"
+          }</span>`;
         return;
       }
-      text.textContent = `${quota.count}/${quota.freeLimit || FREE_LIMIT}`;
       const full = !quota.canAdd;
       bar.innerHTML = `
-        <span>免费格子 <strong id="quota-text">${quota.count}/${quota.freeLimit || FREE_LIMIT}</strong>${
+        <span>免费格子 <strong id="quota-text">${quota.count}/${freeLimit}</strong>${
           full ? " · <em>已满</em>" : ""
         }</span>
         ${
           full
-            ? `<button type="button" class="btn" id="unlock-btn">¥${Number(
-                quota.unlockFee || UNLOCK_FEE
-              )} 永久解锁</button>`
+            ? `<button type="button" class="btn" id="unlock-btn">¥${fee} 解锁至${maxLimit}件</button>`
             : ""
         }
       `;
@@ -161,14 +171,16 @@
     }
 
     async function unlockWardrobe() {
+      const fee = Number(quota.unlockFee || UNLOCK_FEE);
+      const maxLimit = Number(quota.maxLimit || MAX_LIMIT);
       const paidOk = await showAlipayPay({
-        amount: Number(quota.unlockFee || UNLOCK_FEE),
-        reason: "衣橱永久解锁格子（超过免费 10 件，¥5）",
+        amount: fee,
+        reason: `衣橱永久解锁（免费${FREE_LIMIT}件后，¥${fee} 可存最多${maxLimit}件）`,
       });
       if (!paidOk) return;
       try {
         await api("/api/clothes/unlock", { method: "POST", body: { paid: true } });
-        toast("已支付，格子永久解锁");
+        toast(`已支付，永久解锁，最多 ${maxLimit} 件`);
         await loadClothes();
       } catch (e) {
         toast(e.message);
@@ -429,7 +441,11 @@
       if (!name) return toast("请填写名称");
 
       if (!editingId && !quota.canAdd && !quota.unlocked) {
-        toast(`免费 ${FREE_LIMIT} 件已满，请先解锁`);
+        toast(
+          quota.unlocked
+            ? `衣橱已满（最多 ${quota.maxLimit || MAX_LIMIT} 件）`
+            : `免费 ${quota.freeLimit || FREE_LIMIT} 件已满，请先解锁`
+        );
         await unlockWardrobe();
         return;
       }
