@@ -528,10 +528,8 @@
         }
         if (needLoc) clearPickedLocation();
         clearDraft();
-        const go = needLoc
-          ? "/pages/my-posts.html?scope=butler"
-          : "/pages/my-posts.html?scope=share";
-        setTimeout(() => (location.href = go), 600);
+        // 管家新发帖回「管家」页；朋友圈回「分享」；编辑旧帖回对应列表
+        setTimeout(() => goBack(publishBackUrl()), 600);
       } catch (e) {
         toast(e.message);
         btn.disabled = false;

@@ -42,7 +42,7 @@
     </header>
 
     <section class="section">
-      <div class="card" id="profile-card"><div class="muted">加载档案...</div></div>
+      <div class="card" id="profile-card"><div class="muted">加载中...</div></div>
     </section>
 
     <section class="section" style="margin-top:12px">
@@ -215,32 +215,15 @@
       });
     });
 
-    async function loadProfile() {
-      const profile = await api("/api/profile");
-      const card = document.getElementById("profile-card");
-      if (!profile) {
-        card.innerHTML = `
-          <h3 style="margin:0 0 8px;font-size:1rem">我的衣橱</h3>
-          <p class="muted" style="margin:0 0 10px;line-height:1.6">
-            在这里管理你已有的衣服：添加、分类、扫码搭配。<br/>
-            搭配不够或要上门时，再去 AI 匹配附近管家。
-          </p>
-          <div class="profile-actions">
-            <button class="btn btn--blue" onclick="location.href='/pages/ai-outfit.html'">不够就找管家</button>
-          </div>
-        `;
-        return;
-      }
-      card.innerHTML = `
+    function renderWardrobeIntro() {
+      document.getElementById("profile-card").innerHTML = `
         <h3 style="margin:0 0 8px;font-size:1rem">我的衣橱</h3>
-        <p class="muted" style="margin:0 0 8px;line-height:1.6">管自己的衣服 · 点单品「扫码搭配」可拼一套；不够再找管家。</p>
-        <p style="margin:0;line-height:1.8">
-          身高 <strong>${profile.height ?? "—"}cm</strong> · 体重 <strong>${profile.weight ?? "—"}kg</strong><br/>
-          身型 <strong>${profile.body_shape || "—"}</strong> · 脸型 <strong>${profile.face_shape || "—"}</strong><br/>
-          肤色 <strong>${profile.skin_tone || "—"}</strong>
+        <p class="muted" style="margin:0 0 10px;line-height:1.6">
+          在这里管理你已有的衣服：添加、分类、扫码搭配。<br/>
+          搭配不够或要上门时，再去 AI 匹配附近管家。
         </p>
         <div class="profile-actions">
-          <button class="btn btn--blue" onclick="location.href='/pages/ai-outfit.html'">不够就找管家</button>
+          <button class="btn btn--blue" onclick="location.href=withFrom('/pages/ai-outfit.html')">不够就找管家</button>
         </div>
       `;
     }
@@ -479,7 +462,8 @@
       }
     });
 
-    Promise.all([loadProfile(), loadCategories(), loadClothes()]).catch((e) => toast(e.message));
+    renderWardrobeIntro();
+    Promise.all([loadCategories(), loadClothes()]).catch((e) => toast(e.message));
   </script>
 </body>
 </html>

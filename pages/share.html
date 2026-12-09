@@ -138,7 +138,7 @@
         plus.hidden = !isButler;
         plus.setAttribute("aria-hidden", isButler ? "false" : "true");
         if (!isButler) plus.removeAttribute("href");
-        else plus.setAttribute("href", "/pages/publish.html");
+        else plus.setAttribute("href", withFrom("/pages/publish.html", "/pages/share.html"));
         document.getElementById("share-hint").textContent = isButler
           ? "你是认证管家，点右上角 + 发布；客户按定位与服务半径看到你"
           : "先定位，再按距离匹配附近管家；普通用户不能在此发布";
