@@ -10,7 +10,7 @@
 <body>
   <div class="app-shell">
     <header class="topbar">
-      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/mine.html'">←</button>
+      <button class="icon-btn icon-btn--ghost" onclick="goBack('/pages/mine.html')">←</button>
       <h1>客户订单</h1>
       <span style="width:36px"></span>
     </header>
@@ -27,7 +27,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js"></script>
+  <script src="/js/common.js?v=nav4"></script>
   <script>
     const me = requireLogin();
     if (me && !Number(me.is_merchant)) {
@@ -155,7 +155,7 @@
       const card = e.target.closest(".order-card");
       if (!btn) {
         if (card && (e.target.closest("[data-open-detail]") || e.target.closest(".order-card__main"))) {
-          location.href = `/pages/order-detail.html?id=${card.dataset.id}`;
+          location.href = withFrom(`/pages/order-detail.html?id=${card.dataset.id}`);
         }
         return;
       }

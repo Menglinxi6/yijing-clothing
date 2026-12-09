@@ -26,7 +26,6 @@
           <label>发布类型（必选）</label>
           <div class="type-chips" id="post-type-chips" role="group" aria-label="发布类型">
             <button type="button" class="type-chip" data-type="收纳">收纳</button>
-            <button type="button" class="type-chip" data-type="化妆">化妆</button>
             <button type="button" class="type-chip" data-type="形象管理">形象管理</button>
           </div>
           <p class="muted" style="margin:8px 0 0">客户可按类型筛选你的管家分享</p>
@@ -55,7 +54,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=nav3"></script>
+  <script src="/js/common.js?v=nav4"></script>
   <script>
     const user = requireLogin();
     const isButler = Number(user?.is_merchant) === 1;
@@ -497,7 +496,7 @@
         return toast("请填写文字，或上传图片/视频");
       }
       if (needLoc) {
-        if (!selectedPostType) return toast("请选择发布类型：收纳 / 化妆 / 形象管理");
+        if (!selectedPostType) return toast("请选择发布类型：收纳 / 形象管理");
         picked = picked || readPickedLocation(60 * 60 * 1000);
         if (!picked?.city || !picked?.address) {
           return toast("请先选择服务地区和具体位置");

@@ -17,7 +17,7 @@
     <div class="post-list" id="list" style="padding:12px 16px"><div class="empty">加载中...</div></div>
   </div>
   <div class="toast" id="toast"></div>
-  <script src="/js/common.js?v=nav3"></script>
+  <script src="/js/common.js?v=nav4"></script>
   <script>
     requireLogin();
     document.getElementById("back-btn").onclick = () => goBack("/pages/mine.html");
@@ -85,7 +85,7 @@
     document.getElementById("list").addEventListener("click", async (e) => {
       const head = e.target.closest(".post-card__head[data-uid]");
       if (head && head.dataset.uid) {
-        location.href = `/pages/user-home.html?id=${head.dataset.uid}`;
+        location.href = withFrom(`/pages/user-home.html?id=${head.dataset.uid}`);
         return;
       }
       try {

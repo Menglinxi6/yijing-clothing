@@ -12,21 +12,22 @@ const dbCfg = require("./db-config");
     if (e.code !== "ER_DUP_FIELDNAME") throw e;
   }
 
-  // 更新已有数据分类
+  // 更新已有数据分类（仅穿搭相关）
   await c.query("UPDATE merchants SET category='资深形象', title='资深形象管家' WHERE name='林婉清'");
   await c.query("UPDATE merchants SET category='衣橱管理', title='衣橱管理顾问' WHERE name='苏沐禾'");
-  await c.query("UPDATE merchants SET category='妆造管理', title='妆造造型师' WHERE name='周予安'");
+  await c.query("UPDATE merchants SET category='资深形象', title='形象造型师' WHERE name='周予安'");
+  await c.query("UPDATE merchants SET category='资深形象' WHERE category IN ('妆造管理','化妆')");
 
-  // 补充妆造 / 资深形象商家（若没有）
+  // 补充形象 / 衣橱商家（若没有）
   const extras = [
     {
       name: "顾清颜",
-      title: "资深妆造顾问",
-      category: "妆造管理",
-      info: "擅长通勤淡妆与场合妆造，上门妆发造型一站式服务",
+      title: "资深形象顾问",
+      category: "资深形象",
+      info: "擅长通勤穿搭与场合造型，上门搭配建议一站式服务",
       image_url: "/assets/merchants/butler1.jpg",
       sort: 4,
-      account: "merchant_makeup1@yijing.com",
+      account: "merchant_image2@yijing.com",
     },
     {
       name: "沈知夏",

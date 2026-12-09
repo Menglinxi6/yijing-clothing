@@ -12,14 +12,13 @@ const OCCASIONS = [
 
 const QUICK_PROMPTS = [
   "帮我找附近衣橱整理管家",
-  "需要上门妆造化妆",
+  "需要上门穿搭建议",
   "找形象管理顾问",
 ];
 
 const CATEGORY_ALIAS = [
   { cat: "衣橱管理", keys: /衣橱|收纳|整理|断舍离|衣柜|换季|叠放/ },
-  { cat: "妆造管理", keys: /妆造|化妆|妆容|彩妆|跟妆/ },
-  { cat: "资深形象", keys: /形象|造型|穿搭顾问|形象管理|气质/ },
+  { cat: "资深形象", keys: /形象|造型|穿搭顾问|形象管理|气质|搭配|穿搭/ },
 ];
 
 function detectCategory(text) {
@@ -66,8 +65,7 @@ function scoreButler(m, needText, preferCat) {
   const blob = `${m.name || ""}${m.title || ""}${m.category || ""}${m.info || ""}`;
   if (preferCat && m.category === preferCat) score += 8;
   if (/衣橱|收纳/.test(needText) && /衣橱|收纳|整理/.test(blob)) score += 4;
-  if (/妆|化妆/.test(needText) && /妆|化妆/.test(blob)) score += 4;
-  if (/形象|穿搭/.test(needText) && /形象|穿搭|造型/.test(blob)) score += 3;
+  if (/形象|穿搭|搭配/.test(needText) && /形象|穿搭|造型|搭配/.test(blob)) score += 3;
   if (m.distance_km != null) score += Math.max(0, 6 - Number(m.distance_km) / 5);
   else score += 1;
   if (m.user_id) score += 2; // 能私聊联系
@@ -130,10 +128,11 @@ async function callMatchLlm({ message, history, merchants, wardrobeCount, profil
   const system = `你是「衣境」里的对话顾问。用户说什么，你就按这句话自然回复，可以打招呼、闲聊、追问细节，不要背固定稿。
 规则：
 1. 先听懂这句话再答。问好就问好，闲聊就闲聊，不要每句都逼用户找管家。
-2. 只有用户明确想找人、上门、化妆、整理衣橱、形象顾问、推荐管家时，才从候选列表里选人。
+2. 只有用户明确想找人、上门、整理衣橱、穿搭顾问、形象顾问、推荐管家时，才从候选列表里选人。
 3. 选人只能用候选 id，禁止虚构。优先类型匹配、距离近、can_chat=true。闲聊时 merchant_ids 必须是 []。
 4. 若用户选了衣服，回复里要接得上这些衣服，不要装作没看见。
-5. 口语、简短，像真人。必须返回严格 JSON（不要 markdown）：
+5. 本产品只做衣服搭配与衣橱服务，不要主动推荐化妆/妆造。
+6. 口语、简短，像真人。必须返回严格 JSON（不要 markdown）：
 {"reply":"针对用户这句话的回复","merchant_ids":[],"reasons":{},"quick_replies":["可点的短句"]}
 merchant_ids 最多 3 个；quick_replies 最多 4 条。`;
 
@@ -201,19 +200,19 @@ merchant_ids 最多 3 个；quick_replies 最多 4 条。`;
 }
 
 function wantsButler(text) {
-  return /管家|推荐|上门|预约|化妆|妆造|整理|收纳|形象|找人|帮我找|匹配|穿这|穿着/.test(String(text || ""));
+  return /管家|推荐|上门|预约|整理|收纳|形象|穿搭|搭配|找人|帮我找|匹配|穿这|穿着/.test(String(text || ""));
 }
 
 function chatFallback(message) {
   const t = String(message || "").trim();
   if (/你好|您好|嗨|哈喽|在吗|早上好|晚上好|hello|hi/i.test(t)) {
-    return "你好，我在。想聊天可以直接说，想找附近管家也可以，比如化妆、整理衣橱。";
+    return "你好，我在。想聊天可以直接说，想找附近管家也可以，比如整理衣橱、穿搭建议。";
   }
   if (/谢谢|感谢/.test(t)) return "不客气。还要找人的话，直接说你要什么样的管家。";
   if (/你是谁|你叫什么|你能做|干什么/.test(t)) {
     return "我是衣境顾问。你说什么我按什么回，需要时再按你的话匹配附近管家主页。";
   }
-  return `我听到了：「${t.slice(0, 40)}」。你接着说就行；如果是想找管家，告诉我要化妆、整理还是形象方面的。`;
+  return `我听到了：「${t.slice(0, 40)}」。你接着说就行；如果是想找管家，告诉我要整理衣橱还是穿搭形象方面的。`;
 }
 
 function ruleMatchReply({ message, merchants, hasGeo, wardrobeCount }) {
@@ -226,7 +225,7 @@ function ruleMatchReply({ message, merchants, hasGeo, wardrobeCount }) {
       reply:
         "先定位或手动选点，我才能按服务半径给你匹配附近靠谱管家。衣橱里有多少件，点底部「我的衣橱」查看。",
       butlers: [],
-      quick_replies: ["帮我找附近衣橱整理管家", "需要上门妆造化妆", "找形象管理顾问"],
+      quick_replies: ["帮我找附近衣橱整理管家", "需要上门穿搭建议", "找形象管理顾问"],
     };
   }
 
@@ -237,7 +236,7 @@ function ruleMatchReply({ message, merchants, hasGeo, wardrobeCount }) {
         ? `附近暂时没有「${preferCat}」类管家。可以换个需求，或先到「我的衣橱」看已有衣服。`
         : "附近暂未匹配到管家。确认已定位后重试。",
       butlers: [],
-      quick_replies: ["找形象管理顾问", "需要上门妆造化妆", "帮我找附近衣橱整理管家"],
+      quick_replies: ["找形象管理顾问", "需要上门穿搭建议", "帮我找附近衣橱整理管家"],
     };
   }
 
@@ -250,7 +249,7 @@ function ruleMatchReply({ message, merchants, hasGeo, wardrobeCount }) {
         }`
       : `已按距离为你筛出靠谱管家：${names}。点开主页看看作品，合适就直接联系。`,
     butlers,
-    quick_replies: ["再换一批更近的", "需要上门妆造化妆", "找形象管理顾问"],
+    quick_replies: ["再换一批更近的", "需要上门穿搭建议", "找形象管理顾问"],
   };
 }
 
@@ -300,7 +299,7 @@ async function chatOutfit(input) {
       butlers,
       recommendations: [],
       quick_replies: Array.isArray(parsed.quick_replies)
-        ? parsed.quick_replies.map(String).filter((t) => !/发布/.test(t)).slice(0, 4)
+        ? parsed.quick_replies.map(String).filter((t) => !/发布|化妆|妆造/.test(t)).slice(0, 4)
         : [],
       ai_error: aiError,
     };

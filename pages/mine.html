@@ -36,13 +36,13 @@
     <section class="section" style="margin-top:4px">
       <div class="menu-group-title">订单与服务</div>
       <div class="card menu-card">
-        <a class="menu-item" href="/pages/my-orders.html">
+        <a class="menu-item" href="/pages/my-orders.html?from=%2Fpages%2Fmine.html">
           <div class="list-item__meta"><strong>我的订单</strong><span>我预约的上门服务</span></div>
         </a>
-        <a class="menu-item" href="/pages/customer-orders.html" id="client-orders" hidden>
+        <a class="menu-item" href="/pages/customer-orders.html?from=%2Fpages%2Fmine.html" id="client-orders" hidden>
           <div class="list-item__meta"><strong>客户订单</strong><span>客户预约我的服务单</span></div>
         </a>
-        <a class="menu-item" href="/pages/butler-service.html" id="service-loc-entry" hidden>
+        <a class="menu-item" href="/pages/butler-service.html?from=%2Fpages%2Fmine.html" id="service-loc-entry" hidden>
           <div class="list-item__meta">
             <strong>服务位置与半径</strong>
             <span id="service-loc-desc">设置中心点和服务半径</span>
@@ -64,13 +64,13 @@
             <span>查看与管理我的分享</span>
           </div>
         </a>
-        <a class="menu-item" href="/pages/my-likes.html">
+        <a class="menu-item" href="/pages/my-likes.html?from=%2Fpages%2Fmine.html">
           <div class="list-item__meta">
             <strong>我的喜欢</strong>
             <span>我点过赞的作品</span>
           </div>
         </a>
-        <a class="menu-item" href="/pages/my-favorites.html">
+        <a class="menu-item" href="/pages/my-favorites.html?from=%2Fpages%2Fmine.html">
           <div class="list-item__meta">
             <strong>我的收藏</strong>
             <span>我收藏过的作品</span>
@@ -80,16 +80,16 @@
 
       <div class="menu-group-title">工具</div>
       <div class="card menu-card">
-        <a class="menu-item" href="/pages/image-manage.html">
-          <div class="list-item__meta"><strong>我的衣柜</strong><span>衣橱管理 · 形象档案</span></div>
+        <a class="menu-item" href="/pages/image-manage.html?from=%2Fpages%2Fmine.html">
+          <div class="list-item__meta"><strong>我的衣柜</strong><span>管衣服 · 扫码搭配</span></div>
         </a>
-        <a class="menu-item" href="/pages/my-location.html">
+        <a class="menu-item" href="/pages/my-location.html?from=%2Fpages%2Fmine.html">
           <div class="list-item__meta"><strong>收货地址</strong><span>可添加多个，设置默认地址</span></div>
         </a>
-        <a class="menu-item" href="/pages/profile.html">
+        <a class="menu-item" href="/pages/profile.html?from=%2Fpages%2Fmine.html">
           <div class="list-item__meta"><strong>设置</strong><span>昵称、签名、头像与资料</span></div>
         </a>
-        <a class="menu-item" href="/pages/admin.html" id="admin-entry" hidden>
+        <a class="menu-item" href="/pages/admin.html?from=%2Fpages%2Fmine.html" id="admin-entry" hidden>
           <div class="list-item__meta"><strong>管理后台</strong><span>RBAC · 位置配置 · 百万点</span></div>
         </a>
       </div>
@@ -101,7 +101,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=react2"></script>
+  <script src="/js/common.js?v=nav4"></script>
   <script>
     const localUser = requireLogin();
     if (localUser) {
@@ -193,17 +193,17 @@
 
     document.getElementById("profile-entry").addEventListener("click", () => {
       const u = getUser();
-      if (u?.id) location.href = `/pages/user-home.html?id=${u.id}`;
-      else location.href = "/pages/profile.html";
+      if (u?.id) location.href = withFrom(`/pages/user-home.html?id=${u.id}`, "/pages/mine.html");
+      else location.href = withFrom("/pages/profile.html", "/pages/mine.html");
     });
     document.getElementById("stats-card").addEventListener("click", () => {
       const u = getUser();
-      if (u?.id) location.href = `/pages/user-home.html?id=${u.id}`;
+      if (u?.id) location.href = withFrom(`/pages/user-home.html?id=${u.id}`, "/pages/mine.html");
     });
 
     document.getElementById("upgrade-btn").addEventListener("click", (e) => {
       e.stopPropagation();
-      location.href = "/pages/upgrade-butler.html";
+      location.href = withFrom("/pages/upgrade-butler.html", "/pages/mine.html");
     });
 
     document.getElementById("logout").onclick = () => {

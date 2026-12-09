@@ -349,8 +349,39 @@ async function deletePostCascade(postId) {
   await pool.query("DELETE FROM posts WHERE id=?", [postId]);
 }
 
-/** 管家发布类型 */
-const BUTLER_POST_TYPES = ["收纳", "化妆", "形象管理"];
+/** 管家发布类型（仅穿搭相关） */
+const BUTLER_POST_TYPES = ["收纳", "形象管理"];
+const BUTLER_MERCHANT_CATEGORIES = ["资深形象", "衣橱管理"];
+
+/** 启动时清掉历史化妆/妆造分类，统一归到穿搭 */
+async function scrubMakeupTaxonomy() {
+  try {
+    await pool.query(
+      "UPDATE merchants SET category='资深形象' WHERE category IN ('妆造管理','化妆')"
+    );
+    await pool.query(
+      "UPDATE merchants SET title='形象造型师' WHERE name='周予安' AND title LIKE '%妆%'"
+    );
+    await pool.query(
+      "UPDATE merchants SET title='资深形象顾问', info='擅长通勤穿搭与场合造型，上门搭配建议一站式服务' WHERE name='顾清颜'"
+    );
+    await pool.query("UPDATE posts SET post_type='形象管理' WHERE post_type='化妆'");
+    await pool.query(
+      "UPDATE merchant_works SET title='通勤胶囊穿搭', description='职场五件套搭配示范' WHERE title='日常淡妆教程'"
+    );
+    await pool.query(
+      "UPDATE merchant_works SET title='场合造型对比', description='日间/晚宴两套穿搭方案' WHERE title='场合妆造对比'"
+    );
+    await pool.query(
+      "UPDATE merchant_works SET title='发型与穿搭联动', description='脸型匹配领型与整体造型建议' WHERE title='发型与妆容联动'"
+    );
+    await pool.query(
+      "UPDATE merchant_reviews SET content='搭配自然好拍，穿搭建议很实用，会回购。' WHERE content LIKE '%妆造%'"
+    );
+  } catch (e) {
+    console.warn("[scrub-makeup]", e.message || e);
+  }
+}
 
 function normalizePostType(raw, { required = false } = {}) {
   const t = String(raw || "").trim();
@@ -1036,7 +1067,7 @@ function mapOrdersMoney(rows) {
 }
 
 const BUTLER_WELCOME =
-  "您好～方便先告诉我：您喜欢/适合什么妆容类型？一般什么场合穿、有什么具体要求吗？也可以说下喜欢的风格，我这边可以拍照发给您参考看看～";
+  "您好～方便先告诉我：一般什么场合穿、有什么具体要求吗？也可以说下喜欢的风格，我这边可以拍照发给您参考看看～";
 
 async function ensureButlerWelcome(convId, butlerUserId, merchantName) {
   const [cnt] = await pool.query(
@@ -1073,8 +1104,7 @@ app.post("/api/merchant/upgrade", async (req, res) => {
     if (!Number.isFinite(radius) || radius <= 0) radius = 80;
     radius = Math.min(300, Math.max(5, Math.round(radius)));
     const agreed = Boolean(req.body?.agreed);
-    const allowed = ["妆造管理", "资深形象", "衣橱管理"];
-    if (!allowed.includes(category)) return fail(res, "请选择管家类型");
+    if (!BUTLER_MERCHANT_CATEGORIES.includes(category)) return fail(res, "请选择管家类型");
     if (!title) return fail(res, "请填写职称称呼");
     if (!info || info.length < 6) return fail(res, "请填写主要负责内容");
     if (!city || !address) return fail(res, "请选择你的服务地区和具体位置");
@@ -1334,7 +1364,7 @@ app.get("/api/merchants/:id/works", async (req, res) => {
 
 app.get("/api/merchant-categories", async (_req, res) => {
   try {
-    ok(res, ["全部", "妆造管理", "资深形象", "衣橱管理"]);
+    ok(res, ["全部", ...BUTLER_MERCHANT_CATEGORIES]);
   } catch (e) {
     fail(res, "获取分类失败");
   }
@@ -1378,7 +1408,7 @@ app.post("/api/merchants/:id/consult", async (req, res) => {
       convId = result.insertId;
     }
 
-    // 管家首句自动问候（妆容/场合/要求，并可拍照分享）
+    // 管家首句自动问候（场合/穿搭要求，并可拍照分享）
     await ensureButlerWelcome(convId, peerId, merchant.name);
 
     ok(res, {
@@ -2933,7 +2963,7 @@ app.post("/api/posts", upload.single("media"), async (req, res) => {
     const needType = Number(user.is_merchant) === 1 && !asMoments;
     const postType = normalizePostType(req.body.post_type, { required: needType });
     if (needType && postType == null) {
-      return fail(res, "请选择发布类型：收纳 / 化妆 / 形象管理");
+      return fail(res, "请选择发布类型：收纳 / 形象管理");
     }
 
     const [result] = await pool.query(
@@ -3037,11 +3067,11 @@ app.put("/api/posts/:id", upload.single("media"), async (req, res) => {
     if (req.body.post_type != null) {
       const next = normalizePostType(req.body.post_type, { required: needType });
       if (needType && next == null) {
-        return fail(res, "请选择发布类型：收纳 / 化妆 / 形象管理");
+        return fail(res, "请选择发布类型：收纳 / 形象管理");
       }
       postType = asMoments ? "" : next || "";
     } else if (needType && !normalizePostType(postType, { required: true })) {
-      return fail(res, "请选择发布类型：收纳 / 化妆 / 形象管理");
+      return fail(res, "请选择发布类型：收纳 / 形象管理");
     }
     if (asMoments) postType = "";
 
@@ -4583,7 +4613,9 @@ app.get("*", (req, res, next) => {
   res.sendFile(path.join(ROOT, "index.html"));
 });
 
-app.listen(PORT, "0.0.0.0", () => {
-  console.log(`衣境服务已启动: http://127.0.0.1:${PORT}`);
-  console.log(`（已监听 0.0.0.0，可供公网/容器访问）`);
+scrubMakeupTaxonomy().finally(() => {
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`衣境服务已启动: http://127.0.0.1:${PORT}`);
+    console.log(`（已监听 0.0.0.0，可供公网/容器访问）`);
+  });
 });

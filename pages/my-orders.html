@@ -10,7 +10,7 @@
 <body>
   <div class="app-shell">
     <header class="topbar">
-      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/mine.html'">←</button>
+      <button class="icon-btn icon-btn--ghost" onclick="goBack('/pages/mine.html')">←</button>
       <h1>我的订单</h1>
       <span style="width:36px"></span>
     </header>
@@ -27,7 +27,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js"></script>
+  <script src="/js/common.js?v=nav4"></script>
   <script>
     requireLogin();
     const urlTab = new URLSearchParams(location.search).get("tab");
@@ -132,7 +132,7 @@
       // 点卡片主体进详情；点底部按钮仍做原操作
       if (!btn) {
         if (e.target.closest("[data-open-detail]") || e.target.closest(".order-card__main")) {
-          location.href = `/pages/order-detail.html?id=${id}`;
+          location.href = withFrom(`/pages/order-detail.html?id=${id}`);
         }
         return;
       }

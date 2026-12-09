@@ -4,14 +4,14 @@ const API_BASE = "";
 const PAGE_PARENT = {
   "/pages/publish.html": "/pages/community.html",
   "/pages/post-detail.html": "/pages/community.html",
-  "/pages/user-home.html": "/pages/share.html",
-  "/pages/merchant-works.html": "/pages/butler-book.html",
-  "/pages/merchant-reviews.html": "/pages/butler-book.html",
+  "/pages/user-home.html": "/pages/mine.html",
+  "/pages/merchant-works.html": "/pages/share.html",
+  "/pages/merchant-reviews.html": "/pages/share.html",
   "/pages/order-detail.html": "/pages/my-orders.html",
   "/pages/chat-room.html": "/pages/chat.html",
   "/pages/map-picker.html": "/pages/home.html",
   "/pages/ai-outfit.html": "/pages/home.html",
-  "/pages/image-manage.html": "/pages/home.html",
+  "/pages/image-manage.html": "/pages/mine.html",
   "/pages/cloth-action.html": "/pages/image-manage.html",
   "/pages/butler-book.html": "/pages/share.html",
   "/pages/pay.html": "/pages/my-orders.html",
@@ -29,6 +29,26 @@ const PAGE_PARENT = {
   "/pages/my-favorites.html": "/pages/mine.html",
   "/pages/customer-chat.html": "/pages/chat.html",
 };
+
+/**
+ * 给跳转链接带上 from=来源页，返回时走 goBack 就能回到正确页面。
+ * from 只接受站内路径（以 / 开头），忽略 cloth/ai 这类语义标记。
+ */
+function withFrom(path, from) {
+  const src = from != null ? from : location.pathname + location.search;
+  try {
+    const u = new URL(String(path || ""), location.origin);
+    if (!u.searchParams.has("from")) {
+      const f = String(src || "").split("#")[0];
+      if (f.startsWith("/") && !f.includes("map-picker")) {
+        u.searchParams.set("from", f);
+      }
+    }
+    return u.pathname + u.search + u.hash;
+  } catch (_) {
+    return path;
+  }
+}
 
 function isSafeAppPath(path) {
   if (!path || typeof path !== "string") return false;
@@ -70,7 +90,8 @@ function goBack(fallback) {
   const params = new URLSearchParams(location.search);
   let target = null;
   const from = params.get("from");
-  if (from) {
+  // 只认站内路径；忽略 from=cloth / from=ai 等语义标记，避免被解析成错误地址
+  if (from && String(from).startsWith("/")) {
     const n = normalizeAppUrl(from, null);
     if (n && !isMapPickerUrl(n)) target = n;
   }

@@ -1,5 +1,5 @@
 /**
- * 管家发布类型：收纳 / 化妆 / 形象管理
+ * 管家发布类型：收纳 / 形象管理
  */
 const mysql = require("mysql2/promise");
 const dbCfg = require("./db-config");

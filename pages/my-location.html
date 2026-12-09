@@ -106,7 +106,7 @@
 
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=nav1"></script>
+  <script src="/js/common.js?v=nav4"></script>
   <script src="/js/amap-config.js"></script>
   <script src="/js/amap.js"></script>
   <script>
@@ -132,7 +132,8 @@
     }
 
     document.getElementById("back-btn").onclick = () => {
-      location.href = returnTo;
+      if (fromPay) location.href = returnTo;
+      else goBack("/pages/mine.html");
     };
 
     function toast(msg) {

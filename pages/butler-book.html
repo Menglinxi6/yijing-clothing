@@ -10,7 +10,7 @@
 <body>
   <div class="app-shell">
     <header class="topbar">
-      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/share.html'">←</button>
+      <button class="icon-btn icon-btn--ghost" onclick="goBack('/pages/share.html')">←</button>
       <h1>上门预约</h1>
       <span class="muted">先聊再约</span>
     </header>
@@ -26,7 +26,6 @@
       </div>
       <div class="merchant-cats" id="cats">
         <button class="merchant-cat is-active" data-cat="全部">全部</button>
-        <button class="merchant-cat" data-cat="妆造管理">妆造管理</button>
         <button class="merchant-cat" data-cat="资深形象">资深形象</button>
         <button class="merchant-cat" data-cat="衣橱管理">衣橱管理</button>
       </div>
@@ -40,7 +39,7 @@
 
   <script src="/js/amap-config.js" charset="utf-8"></script>
   <script src="/js/amap.js" charset="utf-8"></script>
-  <script src="/js/common.js?v=nav1" charset="utf-8"></script>
+  <script src="/js/common.js?v=nav4" charset="utf-8"></script>
   <script src="/js/regions.js?v=5" charset="utf-8"></script>
   <script>
     const user = requireLogin();
@@ -172,11 +171,11 @@
       const act = actEl.dataset.act;
 
       if (act === "reviews") {
-        location.href = `/pages/merchant-reviews.html?id=${id}`;
+        location.href = withFrom(`/pages/merchant-reviews.html?id=${id}`);
         return;
       }
       if (act === "works") {
-        location.href = `/pages/merchant-works.html?id=${id}`;
+        location.href = withFrom(`/pages/merchant-works.html?id=${id}`);
         return;
       }
       if (act !== "consult") return;
@@ -185,10 +184,11 @@
       actEl.textContent = "连接中...";
       try {
         const data = await api(`/api/merchants/${id}/consult`, { method: "POST" });
-        location.href =
+        location.href = withFrom(
           `/pages/chat-room.html?id=${data.conversation_id}` +
-          `&name=${encodeURIComponent(data.merchant_name || name)}` +
-          `&merchant=1`;
+            `&name=${encodeURIComponent(data.merchant_name || name)}` +
+            `&merchant=1`
+        );
       } catch (err) {
         toast(err.message);
         actEl.disabled = false;

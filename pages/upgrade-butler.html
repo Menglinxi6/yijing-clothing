@@ -64,7 +64,7 @@
 <body>
   <div class="app-shell" style="padding-bottom:24px">
     <header class="topbar">
-      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/mine.html'">←</button>
+      <button class="icon-btn icon-btn--ghost" onclick="goBack('/pages/mine.html')">←</button>
       <h1>升级为管家</h1>
       <span style="width:36px"></span>
     </header>
@@ -74,7 +74,7 @@
         <div class="notice-box">
           <h3>管家须知（请仔细阅读）</h3>
           <ol>
-            <li><strong>升级免费</strong>：成为平台认证管家<strong>不收取</strong>升级费，妆造管理 / 资深形象 / 衣橱管理均免费开通。</li>
+            <li><strong>升级免费</strong>：成为平台认证管家<strong>不收取</strong>升级费，资深形象 / 衣橱管理均免费开通。</li>
             <li><strong>按单抽成</strong>：每完成一笔订单（客户确认收货 / 服务成交后），平台固定抽取 <strong>¥5</strong>。例：客户付 ¥99，平台抽 ¥5，你实收 ¥94。</li>
             <li>抽成在订单详情中会标明「订单金额 / 平台抽取 / 实收」，便于对账。</li>
             <li>成为管家后可发布内容至「管家」页，接收客户预约与咨询，并查看客户订单与上门地址。</li>
@@ -88,15 +88,14 @@
         <div class="field">
           <label>负责类型</label>
           <div class="merchant-cats" id="category-grid" role="listbox" aria-label="负责类型">
-            <button type="button" class="merchant-cat is-active" data-value="妆造管理">妆造管理</button>
+            <button type="button" class="merchant-cat is-active" data-value="衣橱管理">衣橱管理</button>
             <button type="button" class="merchant-cat" data-value="资深形象">资深形象</button>
-            <button type="button" class="merchant-cat" data-value="衣橱管理">衣橱管理</button>
           </div>
         </div>
 
         <div class="field">
           <label>职称称呼</label>
-          <input id="title" placeholder="例如：衣橱收纳师 / 形象管家 / 妆造造型师" />
+          <input id="title" placeholder="例如：衣橱收纳师 / 形象管家 / 穿搭顾问" />
         </div>
 
         <div class="field">
@@ -139,11 +138,11 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=nav1"></script>
+  <script src="/js/common.js?v=nav4"></script>
   <script>
     const user = requireLogin();
     const DRAFT_LS_KEY = "yijing_upgrade_butler_v1";
-    let category = "妆造管理";
+    let category = "衣橱管理";
     let picked = readPickedLocation(60 * 60 * 1000);
 
     function toast(msg) {
@@ -194,7 +193,9 @@
         draft = readPageDraft("upgrade_butler");
       }
       if (!draft) return;
-      if (draft.category) category = String(draft.category);
+      if (draft.category && ["衣橱管理", "资深形象"].includes(String(draft.category))) {
+        category = String(draft.category);
+      }
       if (draft.title != null) document.getElementById("title").value = String(draft.title);
       if (draft.info != null) document.getElementById("info").value = String(draft.info);
       if (draft.radius != null) document.getElementById("radius").value = String(draft.radius);

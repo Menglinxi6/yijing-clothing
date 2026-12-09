@@ -375,7 +375,7 @@
     </div>
 
     <div class="ai-composer">
-      <input id="input" maxlength="500" placeholder="直接发文字；也可先点衣橱选衣服再一起发" autocomplete="off" />
+      <input id="input" maxlength="500" placeholder="说需求找上门管家；可选衣橱衣服一起发" autocomplete="off" />
       <button type="button" id="send-btn">发送</button>
     </div>
   </div>
@@ -387,7 +387,7 @@
 
   <script src="/js/amap-config.js" charset="utf-8"></script>
   <script src="/js/amap.js" charset="utf-8"></script>
-  <script src="/js/common.js"></script>
+  <script src="/js/common.js?v=nav4"></script>
   <script>
     requireLogin();
 
@@ -475,7 +475,10 @@
     }
 
     function showIntro() {
-      addBubble("直接发文字就行。也可以点「我的衣橱」选几件衣服，再和文字一起发送；不选衣橱也没关系。", "bot");
+      addBubble(
+        "我负责帮你找附近可上门的管家（衣橱收纳 / 穿搭搭配）。直接说需求就行；也可点「我的衣橱」选几件衣服一起发。自己拼搭配请去衣橱里点「扫码搭配」。",
+        "bot"
+      );
       const g = typeof readUserGeo === "function" ? readUserGeo() : null;
       if (g) addBubble(`当前定位：${g.city || ""}${g.address ? " · " + g.address : ""}`, "sys");
       else addBubble("尚未定位：点底部「定位」后，推荐会更准。", "sys");
@@ -555,7 +558,7 @@
       if (!state.clothes.length) {
         grid.innerHTML = `<div class="empty" style="grid-column:1/-1">衣橱还是空的。<button type="button" class="quick-chip" id="go-add-cloth">去添加衣服</button></div>`;
         const add = document.getElementById("go-add-cloth");
-        if (add) add.onclick = () => { location.href = "/pages/image-manage.html?from=ai"; };
+        if (add) add.onclick = () => { location.href = withFrom("/pages/image-manage.html"); };
         tip.textContent = "还没有衣服";
         send.disabled = true;
         return;
@@ -701,10 +704,10 @@
         if (e.target === sheet) closeSheet();
       };
       document.getElementById("go-profile").onclick = () => {
-        location.href = b.profile_url || `/pages/merchant-works.html?id=${b.merchant_id}`;
+        location.href = withFrom(b.profile_url || `/pages/merchant-works.html?id=${b.merchant_id}`);
       };
       document.getElementById("go-reviews").onclick = () => {
-        location.href = b.reviews_url || `/pages/merchant-reviews.html?id=${b.merchant_id}`;
+        location.href = withFrom(b.reviews_url || `/pages/merchant-reviews.html?id=${b.merchant_id}`);
       };
       document.getElementById("go-consult").onclick = async () => {
         const btn = document.getElementById("go-consult");
@@ -712,10 +715,11 @@
         btn.textContent = "连接中…";
         try {
           const data = await api(`/api/merchants/${b.merchant_id}/consult`, { method: "POST" });
-          location.href =
+          location.href = withFrom(
             `/pages/chat-room.html?id=${data.conversation_id}` +
-            `&name=${encodeURIComponent(data.merchant_name || b.name)}` +
-            `&merchant=1`;
+              `&name=${encodeURIComponent(data.merchant_name || b.name)}` +
+              `&merchant=1`
+          );
         } catch (e) {
           toast(e.message || "无法联系");
           btn.disabled = false;
@@ -826,9 +830,7 @@
     }
 
     document.getElementById("history-btn").onclick = () => openHistory();
-    document.getElementById("back-btn").onclick = () => {
-      location.href = "/pages/home.html";
-    };
+    document.getElementById("back-btn").onclick = () => goBack("/pages/home.html");
     document.getElementById("btn-wardrobe").onclick = toggleWardrobe;
     document.getElementById("wardrobe-send").onclick = closeWardrobePanel;
     document.getElementById("btn-locate").onclick = () => {
@@ -863,12 +865,22 @@
       return false;
     }
 
+    function isFromClothAction(q) {
+      const from = String(q.get("from") || "");
+      return Number(q.get("clothes_id") || 0) > 0 || from.includes("cloth-action") || q.get("from") === "cloth";
+    }
+
     async function absorbClothQuery() {
       const q = new URLSearchParams(location.search);
-      if (q.get("from") !== "cloth") return false;
+      if (!isFromClothAction(q)) return false;
       const clothesId = Number(q.get("clothes_id") || 0);
       const need = String(q.get("need") || "").trim();
-      history.replaceState({}, "", "/pages/ai-outfit.html");
+      const fromPath = q.get("from");
+      // 清掉临时参数，但保留站内 from，保证点返回能回扫码页
+      const keep = new URLSearchParams();
+      if (fromPath && fromPath.startsWith("/")) keep.set("from", fromPath);
+      const qs = keep.toString();
+      history.replaceState({}, "", `/pages/ai-outfit.html${qs ? `?${qs}` : ""}`);
       if (!clothesId && !need) return false;
 
       try {
@@ -906,7 +918,7 @@
 
     (async function init() {
       const justPicked = absorbPickedGeo();
-      const fromCloth = new URLSearchParams(location.search).get("from") === "cloth";
+      const fromCloth = isFromClothAction(new URLSearchParams(location.search));
       try {
         const list = await api("/api/ai/chats");
         // 从扫码页进来：开新会话，避免旧聊天盖住自动匹配
@@ -936,10 +948,10 @@
         setQuick(
           (prompts || []).filter((t) => !/发布衣橱|我的衣橱/.test(t)).length
             ? prompts.filter((t) => !/发布衣橱|我的衣橱/.test(t))
-            : ["帮我找附近衣橱整理管家", "需要上门妆造化妆", "找形象管理顾问"]
+            : ["帮我找附近衣橱整理管家", "需要上门穿搭建议", "找形象管理顾问"]
         );
       } catch (_) {
-        setQuick(["帮我找附近衣橱整理管家", "需要上门妆造化妆", "找形象管理顾问"]);
+        setQuick(["帮我找附近衣橱整理管家", "需要上门穿搭建议", "找形象管理顾问"]);
       }
       inputEl.focus();
     })();

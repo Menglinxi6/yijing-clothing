@@ -47,18 +47,13 @@ const dbCfg = require("./db-config");
       ["基础款组合表", "一件多搭清单整理"],
       ["衣柜动线改造", "出门拿取更高效"],
     ],
-    妆造管理: [
-      ["日常淡妆教程", "通勤妆容步骤拆解"],
-      ["场合妆造对比", "日间/晚宴两套方案"],
-      ["发型与妆容联动", "脸型匹配发型建议"],
-    ],
   };
 
   const reviewPool = [
     { user_name: "小美", rating: 5, content: "上门很准时，搭配建议很实用，衣橱一下子清爽很多。" },
     { user_name: "阿宁", rating: 5, content: "沟通耐心，按身型给方案，试穿效果超出预期。" },
     { user_name: "演示用户", rating: 4, content: "专业度不错，整理收纳思路清晰，值得再约。" },
-    { user_name: "晚晚", rating: 5, content: "妆造自然不假白，拍照也好看，会回购。" },
+    { user_name: "晚晚", rating: 5, content: "搭配自然好拍，穿搭建议很实用，会回购。" },
     { user_name: "阿哲", rating: 4, content: "服务态度好，细节到位，价格沟通也透明。" },
     { user_name: "米米", rating: 5, content: "帮我搭出通勤周穿搭表，每天出门不纠结了。" },
   ];

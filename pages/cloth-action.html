@@ -121,7 +121,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=nav3"></script>
+  <script src="/js/common.js?v=nav4"></script>
   <script>
     requireLogin();
     const params = new URLSearchParams(location.search);
@@ -207,12 +207,8 @@
       renderQr();
     }
 
-    document.getElementById("back-btn").onclick = () => {
-      location.href = "/pages/image-manage.html";
-    };
-    document.getElementById("btn-wardrobe").onclick = () => {
-      location.href = "/pages/image-manage.html";
-    };
+    document.getElementById("back-btn").onclick = () => goBack("/pages/image-manage.html");
+    document.getElementById("btn-wardrobe").onclick = () => goBack("/pages/image-manage.html");
     document.getElementById("btn-refresh").onclick = async () => {
       try {
         await loadPairings();
@@ -224,7 +220,10 @@
     document.getElementById("btn-butler").onclick = () => {
       if (!clothId) return;
       const need = "根据这件衣服需要上门整理或形象建议，帮我匹配附近管家";
-      location.href = `/pages/ai-outfit.html?from=cloth&clothes_id=${clothId}&need=${encodeURIComponent(need)}`;
+      location.href = withFrom(
+        `/pages/ai-outfit.html?clothes_id=${clothId}&need=${encodeURIComponent(need)}`,
+        `/pages/cloth-action.html?id=${clothId}`
+      );
     };
 
     if (!clothId) {

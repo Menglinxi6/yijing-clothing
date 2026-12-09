@@ -12,8 +12,8 @@
     <header class="topbar">
       <h1>管家</h1>
       <div class="topbar__right">
-        <a class="history-btn" href="/pages/butler-book.html">上门预约</a>
-        <a class="icon-btn" id="publish-plus" href="/pages/publish.html" title="发布" hidden>+</a>
+        <a class="history-btn" href="/pages/butler-book.html?from=%2Fpages%2Fshare.html">上门预约</a>
+        <a class="icon-btn" id="publish-plus" href="/pages/publish.html?from=%2Fpages%2Fshare.html" title="发布" hidden>+</a>
       </div>
     </header>
 
@@ -29,7 +29,6 @@
       <div class="merchant-cats" id="type-cats" aria-label="服务类型">
         <button type="button" class="merchant-cat is-active" data-type="">全部</button>
         <button type="button" class="merchant-cat" data-type="收纳">收纳</button>
-        <button type="button" class="merchant-cat" data-type="化妆">化妆</button>
         <button type="button" class="merchant-cat" data-type="形象管理">形象管理</button>
       </div>
     </div>
@@ -41,7 +40,7 @@
 
   <script src="/js/amap-config.js" charset="utf-8"></script>
   <script src="/js/amap.js?v=geo3" charset="utf-8"></script>
-  <script src="/js/common.js?v=nav3" charset="utf-8"></script>
+  <script src="/js/common.js?v=nav4" charset="utf-8"></script>
   <script src="/js/regions.js?v=5" charset="utf-8"></script>
   <script>
     const user = requireLogin();
@@ -304,7 +303,7 @@
             const block =
               typeof getBrowserGeoBlockInfo === "function"
                 ? getBrowserGeoBlockInfo()
-                : null;
+                   : null;
             toast(
               block?.code === "insecure"
                 ? block.message
@@ -383,7 +382,7 @@
       try {
         if (act === "profile") {
           const uid = Number(btn.dataset.uid || card.dataset.uid);
-          if (uid) location.href = `/pages/user-home.html?id=${uid}`;
+          if (uid) location.href = withFrom(`/pages/user-home.html?id=${uid}`);
           return;
         } else if (act === "like") {
           await togglePostLike(btn, id);

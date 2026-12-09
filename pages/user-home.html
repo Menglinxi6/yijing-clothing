@@ -156,18 +156,14 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=nav3"></script>
+  <script src="/js/common.js?v=nav4"></script>
   <script>
     const me = requireLogin();
     const uid = Number(new URLSearchParams(location.search).get("id"));
     let profile = null;
     let tab = "butler";
 
-    // 从聊天进主页时，返回仍回聊天室
-    const fromParam = new URLSearchParams(location.search).get("from") || "";
-    document.getElementById("back-btn").onclick = () => {
-      goBack(fromParam && fromParam.startsWith("/") ? fromParam : "/pages/share.html");
-    };
+    document.getElementById("back-btn").onclick = () => goBack("/pages/mine.html");
 
     function toast(msg) {
       const el = document.getElementById("toast");
@@ -210,7 +206,7 @@
         </div>
         ${
           p.is_self
-            ? `<div class="uh-actions"><button type="button" class="uh-btn-follow" onclick="location.href='/pages/profile.html'">编辑资料</button></div>`
+            ? `<div class="uh-actions"><button type="button" class="uh-btn-follow" onclick="location.href=withFrom('/pages/profile.html')">编辑资料</button></div>`
             : `<div class="uh-actions">
                 <button type="button" class="uh-btn-follow ${p.followed ? "is-on" : ""}" id="follow-btn">${
                   p.followed ? "已关注" : "+ 关注"
@@ -372,7 +368,7 @@
       if (author && author.dataset.uid) {
         const aid = Number(author.dataset.uid);
         if (aid && aid !== uid) {
-          location.href = `/pages/user-home.html?id=${aid}`;
+          location.href = withFrom(`/pages/user-home.html?id=${aid}`);
           return;
         }
       }

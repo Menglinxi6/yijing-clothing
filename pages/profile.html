@@ -10,7 +10,7 @@
 <body>
   <div class="app-shell" style="padding-bottom:24px">
     <header class="topbar">
-      <button class="icon-btn icon-btn--ghost" onclick="location.href='/pages/mine.html'">←</button>
+      <button class="icon-btn icon-btn--ghost" onclick="goBack('/pages/mine.html')">←</button>
       <h1>个人信息</h1>
       <span style="width:36px"></span>
     </header>
@@ -57,7 +57,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js"></script>
+  <script src="/js/common.js?v=nav4"></script>
   <script>
     requireLogin();
     let occupation = "";
@@ -149,7 +149,7 @@
         });
         setUser({ ...getUser(), ...data });
         toast("已保存");
-        setTimeout(() => (location.href = "/pages/mine.html"), 500);
+        setTimeout(() => goBack("/pages/mine.html"), 500);
       } catch (e) {
         toast(e.message);
       }

@@ -24,17 +24,17 @@
       </div>
 
       <div class="feature-grid">
-        <button class="feature-card" onclick="location.href='/pages/image-manage.html'">
-          <strong>形象管理</strong>
-          <span>衣橱档案 · 个人形象</span>
+        <button class="feature-card" onclick="location.href=withFrom('/pages/image-manage.html')">
+          <strong>我的衣橱</strong>
+          <span>管自己的衣服 · 扫码搭配</span>
         </button>
-        <button class="feature-card" onclick="location.href='/pages/ai-outfit.html'">
+        <button class="feature-card" onclick="location.href=withFrom('/pages/ai-outfit.html')">
           <strong>AI 匹配管家</strong>
-          <span>按需求推荐 · 一键联系</span>
+          <span>找附近上门 · 收纳/穿搭</span>
         </button>
         <button class="feature-card" onclick="location.href='/pages/share.html'">
           <strong>附近管家</strong>
-          <span>定位匹配 · 上门预约</span>
+          <span>看作品评价 · 直接联系</span>
         </button>
       </div>
 
@@ -51,7 +51,7 @@
 
   <script src="/js/amap-config.js"></script>
   <script src="/js/amap.js"></script>
-  <script src="/js/common.js?v=nav3"></script>
+  <script src="/js/common.js?v=nav4"></script>
   <script>
     const user = requireLogin();
     if (user) {
