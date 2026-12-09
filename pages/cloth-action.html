@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 单品扫码</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+  <style>
+    .cloth-hero {
+      display: flex;
+      gap: 14px;
+      align-items: center;
+    }
+    .cloth-hero img,
+    .cloth-hero .ph {
+      width: 96px;
+      height: 96px;
+      border-radius: 14px;
+      object-fit: cover;
+      background: #eee;
+      flex-shrink: 0;
+    }
+    .cloth-hero .ph {
+      display: grid;
+      place-items: center;
+      color: #999;
+      font-size: 0.8rem;
+    }
+    .outfit-card {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 14px;
+      background: #faf8f4;
+      border: 1px solid #ece7df;
+    }
+    .outfit-card h4 {
+      margin: 0 0 6px;
+      font-size: 0.95rem;
+    }
+    .outfit-pieces {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .outfit-pieces figure {
+      margin: 0;
+      width: 72px;
+      text-align: center;
+    }
+    .outfit-pieces img,
+    .outfit-pieces .ph {
+      width: 72px;
+      height: 72px;
+      border-radius: 10px;
+      object-fit: cover;
+      background: #eee;
+      display: grid;
+      place-items: center;
+      font-size: 0.7rem;
+      color: #999;
+    }
+    .outfit-pieces figcaption {
+      margin-top: 4px;
+      font-size: 0.72rem;
+      color: #5a5248;
+      line-height: 1.3;
+    }
+    .qr-box {
+      text-align: center;
+      margin-top: 12px;
+    }
+    .qr-box img {
+      width: 160px;
+      height: 160px;
+      border-radius: 12px;
+      background: #fff;
+      border: 1px solid #ece7df;
+    }
+    .action-row {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 16px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell" style="padding-bottom:24px">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" type="button" id="back-btn">←</button>
+      <h1>单品搭配</h1>
+      <span style="width:36px"></span>
+    </header>
+
+    <section class="section">
+      <div class="card" id="cloth-card"><div class="muted">加载中…</div></div>
+    </section>
+
+    <section class="section" style="margin-top:12px">
+      <div class="card">
+        <h3 style="margin:0 0 8px;font-size:1rem">衣橱搭配建议</h3>
+        <p class="muted" style="margin:0 0 8px">根据你衣橱里已有单品，给出可落地的组合；不够再找附近管家。</p>
+        <div id="outfits"><div class="muted">生成中…</div></div>
+        <div class="action-row">
+          <button type="button" class="btn" id="btn-butler">搭配不够 / 需要上门 · 找附近管家</button>
+          <button type="button" class="btn btn--ghost" id="btn-refresh">换一批搭配</button>
+          <button type="button" class="btn btn--ghost" id="btn-wardrobe">返回我的衣橱</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" style="margin-top:12px">
+      <div class="card">
+        <h3 style="margin:0 0 8px;font-size:1rem">扫码入口</h3>
+        <p class="muted" style="margin:0">用手机扫下面二维码，可再次打开本页（演示「拿起这件衣服」）。</p>
+        <div class="qr-box" id="qr-box"></div>
+      </div>
+    </section>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js?v=nav3"></script>
+  <script>
+    requireLogin();
+    const params = new URLSearchParams(location.search);
+    const clothId = Number(params.get("id") || 0);
+    let cloth = null;
+    let outfits = [];
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1600);
+    }
+
+    function escapeHtml(s) {
+      return String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function pieceHtml(p) {
+      const img = p.image
+        ? `<img src="${p.image}" alt="" />`
+        : `<div class="ph">${escapeHtml(p.category_name || "衣")}</div>`;
+      return `<figure>${img}<figcaption>${escapeHtml(p.name || "")}</figcaption></figure>`;
+    }
+
+    function renderCloth() {
+      const box = document.getElementById("cloth-card");
+      if (!cloth) {
+        box.innerHTML = `<div class="empty">找不到这件衣服</div>`;
+        return;
+      }
+      const img = cloth.image
+        ? `<img src="${cloth.image}" alt="" />`
+        : `<div class="ph">暂无图</div>`;
+      box.innerHTML = `
+        <div class="cloth-hero">
+          ${img}
+          <div>
+            <strong style="font-size:1.05rem">${escapeHtml(cloth.name)}</strong>
+            <div class="muted" style="margin-top:6px;line-height:1.5">
+              ${escapeHtml(cloth.category_name || "未分类")} · ${escapeHtml(cloth.color || "—")} · ${escapeHtml(cloth.season || "—")}
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function renderOutfits() {
+      const box = document.getElementById("outfits");
+      if (!outfits.length) {
+        box.innerHTML = `<div class="empty">衣橱里暂时凑不出互补单品。<br/>可先去衣橱多加几件，或直接找附近管家。</div>`;
+        return;
+      }
+      box.innerHTML = outfits
+        .map(
+          (o) => `
+        <div class="outfit-card">
+          <h4>${escapeHtml(o.title)}</h4>
+          <p class="muted" style="margin:0;font-size:0.84rem">${escapeHtml(o.reason || "")}</p>
+          <div class="outfit-pieces">${(o.items || []).map(pieceHtml).join("")}</div>
+        </div>`
+        )
+        .join("");
+    }
+
+    function renderQr() {
+      const url = `${location.origin}/pages/cloth-action.html?id=${clothId}`;
+      const src = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(url)}`;
+      document.getElementById("qr-box").innerHTML = `
+        <img src="${src}" alt="二维码" />
+        <p class="muted" style="margin:8px 0 0;font-size:0.78rem;word-break:break-all">${escapeHtml(url)}</p>`;
+    }
+
+    async function loadPairings() {
+      const data = await api(`/api/clothes/${clothId}/pairings`);
+      cloth = data.cloth;
+      outfits = data.outfits || [];
+      renderCloth();
+      renderOutfits();
+      renderQr();
+    }
+
+    document.getElementById("back-btn").onclick = () => {
+      location.href = "/pages/image-manage.html";
+    };
+    document.getElementById("btn-wardrobe").onclick = () => {
+      location.href = "/pages/image-manage.html";
+    };
+    document.getElementById("btn-refresh").onclick = async () => {
+      try {
+        await loadPairings();
+        toast(outfits.length ? "已刷新搭配" : "仍缺少互补单品");
+      } catch (e) {
+        toast(e.message);
+      }
+    };
+    document.getElementById("btn-butler").onclick = () => {
+      if (!clothId) return;
+      const need = "根据这件衣服需要上门整理或形象建议，帮我匹配附近管家";
+      location.href = `/pages/ai-outfit.html?from=cloth&clothes_id=${clothId}&need=${encodeURIComponent(need)}`;
+    };
+
+    if (!clothId) {
+      document.getElementById("cloth-card").innerHTML = `<div class="empty">缺少衣服 ID</div>`;
+      document.getElementById("outfits").innerHTML = "";
+    } else {
+      loadPairings().catch((e) => {
+        document.getElementById("cloth-card").innerHTML = `<div class="empty">${e.message}</div>`;
+        document.getElementById("outfits").innerHTML = "";
+        toast(e.message);
+      });
+    }
+  </script>
+</body>
+</html>

@@ -3952,6 +3952,126 @@ app.get("/api/clothes", async (req, res) => {
   }
 });
 
+app.get("/api/clothes/:id", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const id = Number(req.params.id);
+    if (!id) return fail(res, "无效衣物");
+    const [rows] = await pool.query(
+      `SELECT c.*, cat.name AS category_name
+       FROM clothes c
+       LEFT JOIN categories cat ON cat.id=c.category_id
+       WHERE c.id=? AND c.user_id=?
+       LIMIT 1`,
+      [id, user.id]
+    );
+    if (!rows.length) return fail(res, "衣物不存在", 404);
+    ok(res, rows[0]);
+  } catch (e) {
+    fail(res, "获取衣物失败");
+  }
+});
+
+/** 扫码/单品页：基于衣橱的简单搭配（同季节/互补品类优先） */
+app.get("/api/clothes/:id/pairings", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const id = Number(req.params.id);
+    if (!id) return fail(res, "无效衣物");
+
+    const [mine] = await pool.query(
+      `SELECT c.*, cat.name AS category_name
+       FROM clothes c
+       LEFT JOIN categories cat ON cat.id=c.category_id
+       WHERE c.id=? AND c.user_id=? LIMIT 1`,
+      [id, user.id]
+    );
+    if (!mine.length) return fail(res, "衣物不存在", 404);
+    const base = mine[0];
+
+    const [all] = await pool.query(
+      `SELECT c.*, cat.name AS category_name
+       FROM clothes c
+       LEFT JOIN categories cat ON cat.id=c.category_id
+       WHERE c.user_id=? AND c.id<>?
+       ORDER BY c.id DESC`,
+      [user.id, id]
+    );
+
+    const catOf = (c) => String(c.category_name || "");
+    const isTop = (c) => /上衣|衬衫|T恤|卫衣/.test(catOf(c));
+    const isBottom = (c) => /裤|裙/.test(catOf(c));
+    const isOuter = (c) => /外套|大衣/.test(catOf(c));
+    const isShoe = (c) => /鞋/.test(catOf(c));
+    const seasonOk = (c) =>
+      !base.season ||
+      !c.season ||
+      base.season === "四季" ||
+      c.season === "四季" ||
+      base.season === c.season;
+
+    function scorePartner(c) {
+      let s = 0;
+      if (seasonOk(c)) s += 3;
+      if (base.color && c.color && String(base.color) === String(c.color)) s += 1;
+      if (isTop(base) && isBottom(c)) s += 5;
+      if (isBottom(base) && isTop(c)) s += 5;
+      if ((isTop(base) || isBottom(base)) && isOuter(c)) s += 3;
+      if (isOuter(base) && (isTop(c) || isBottom(c))) s += 4;
+      if ((isTop(base) || isBottom(base) || isOuter(base)) && isShoe(c)) s += 2;
+      return s;
+    }
+
+    const ranked = [...all]
+      .map((c) => ({ c, score: scorePartner(c) }))
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score);
+
+    const outfits = [];
+    const used = new Set();
+    for (const { c } of ranked) {
+      if (outfits.length >= 3) break;
+      if (used.has(c.id)) continue;
+      const pieces = [base, c];
+      used.add(c.id);
+      // 尽量再补一件鞋或外套
+      const extra = ranked.find(
+        (x) =>
+          !used.has(x.c.id) &&
+          x.c.id !== c.id &&
+          ((isShoe(x.c) && !pieces.some(isShoe)) ||
+            (isOuter(x.c) && !pieces.some(isOuter) && !isOuter(base)))
+      );
+      if (extra) {
+        pieces.push(extra.c);
+        used.add(extra.c.id);
+      }
+      outfits.push({
+        title: `搭配方案 ${outfits.length + 1}`,
+        reason:
+          seasonOk(c) && base.season
+            ? `与「${base.name}」季节相近，品类互补`
+            : `与「${base.name}」品类互补，可作一组出门方案`,
+        items: pieces.map((p) => ({
+          id: p.id,
+          name: p.name,
+          color: p.color,
+          season: p.season,
+          image: p.image,
+          category_name: p.category_name,
+        })),
+      });
+    }
+
+    ok(res, { cloth: base, outfits });
+  } catch (e) {
+    console.error(e);
+    fail(res, "生成搭配失败");
+  }
+});
+
 app.post("/api/clothes/unlock", async (req, res) => {
   try {
     const user = await getUser(req);

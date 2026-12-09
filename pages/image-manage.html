@@ -304,6 +304,7 @@
             <span>${escapeHtml(c.category_name || "未分类")} · ${escapeHtml(c.color || "—")} · ${escapeHtml(c.season || "—")}</span>
           </div>
           <div class="clothes-actions">
+            <button type="button" class="act-edit" data-act="scan">扫码搭配</button>
             <button type="button" class="act-edit" data-act="edit">修改</button>
             <button type="button" class="act-del" data-act="del">删除</button>
           </div>
@@ -391,6 +392,10 @@
       const item = clothesCache.find((x) => Number(x.id) === id);
       if (!item) return;
 
+      if (btn.dataset.act === "scan") {
+        location.href = `/pages/cloth-action.html?id=${id}`;
+        return;
+      }
       if (btn.dataset.act === "edit") {
         startEdit(item);
         return;

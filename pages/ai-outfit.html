@@ -863,11 +863,58 @@
       return false;
     }
 
+    async function absorbClothQuery() {
+      const q = new URLSearchParams(location.search);
+      if (q.get("from") !== "cloth") return false;
+      const clothesId = Number(q.get("clothes_id") || 0);
+      const need = String(q.get("need") || "").trim();
+      history.replaceState({}, "", "/pages/ai-outfit.html");
+      if (!clothesId && !need) return false;
+
+      try {
+        if (!state.clothes.length) {
+          const data = await api("/api/clothes");
+          state.clothes = data?.list || [];
+        }
+      } catch (_) {}
+
+      let picked = [];
+      if (clothesId) {
+        const hit = state.clothes.find((c) => Number(c.id) === clothesId);
+        if (hit) {
+          state.selected = new Set([hit.id]);
+          state.picked = [hit];
+          picked = [hit];
+          updateWardrobeBtn();
+        }
+      }
+
+      const tip = picked.length
+        ? `已带入衣橱单品「${picked[0].name || "衣服"}」，正在按你的需求匹配附近管家…`
+        : "正在按扫码页的需求匹配附近管家…";
+      addBubble(tip, "sys");
+      saveMsg("system", tip);
+
+      const msg =
+        need ||
+        (picked.length
+          ? `我根据这件「${picked[0].name}」需要上门整理或形象建议，帮我匹配附近靠谱管家`
+          : "帮我找附近衣橱整理管家");
+      await runMatch(msg, msg, false, picked);
+      return true;
+    }
+
     (async function init() {
       const justPicked = absorbPickedGeo();
+      const fromCloth = new URLSearchParams(location.search).get("from") === "cloth";
       try {
         const list = await api("/api/ai/chats");
-        if (list?.length) await openSession(list[0].id);
+        // 从扫码页进来：开新会话，避免旧聊天盖住自动匹配
+        if (fromCloth) {
+          showIntro();
+          state.sessionId = null;
+          state.history = [];
+        } else if (list?.length) await openSession(list[0].id);
         else showIntro();
       } catch (_) {
         showIntro();
@@ -878,6 +925,11 @@
         addBubble(tip, "sys");
         saveMsg("system", tip);
         toast("位置已更新");
+      }
+      try {
+        await absorbClothQuery();
+      } catch (e) {
+        toast(e.message || "自动匹配失败");
       }
       try {
         const prompts = await api("/api/ai/quick-prompts");
