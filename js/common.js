@@ -12,7 +12,6 @@ const PAGE_PARENT = {
   "/pages/map-picker.html": "/pages/home.html",
   "/pages/ai-outfit.html": "/pages/home.html",
   "/pages/image-manage.html": "/pages/mine.html",
-  "/pages/cloth-action.html": "/pages/image-manage.html",
   "/pages/butler-book.html": "/pages/share.html",
   "/pages/pay.html": "/pages/my-orders.html",
   "/pages/review.html": "/pages/my-orders.html",
