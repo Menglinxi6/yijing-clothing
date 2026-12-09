@@ -27,6 +27,25 @@
       color: #999;
       font-size: 0.8rem;
     }
+    .need-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 10px 0 12px;
+    }
+    .need-chips .chip {
+      border: 1px solid #e4ddd3;
+      background: #fff;
+      color: #4a433a;
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 0.86rem;
+    }
+    .need-chips .chip.is-active {
+      background: #2f4a3c;
+      border-color: #2f4a3c;
+      color: #fff;
+    }
     .outfit-card {
       margin-top: 12px;
       padding: 12px;
@@ -100,9 +119,27 @@
 
     <section class="section" style="margin-top:12px">
       <div class="card">
+        <h3 style="margin:0 0 8px;font-size:1rem">先说需求，再搭配</h3>
+        <p class="muted" style="margin:0">扫码只是锁定这件衣服；还要选场合或写一句需求，才从衣橱里拼一套。</p>
+        <div class="need-chips" id="occasion-chips" role="group" aria-label="场合">
+          <button type="button" class="chip" data-occasion="通勤">通勤</button>
+          <button type="button" class="chip" data-occasion="面试">面试</button>
+          <button type="button" class="chip" data-occasion="约会">约会</button>
+          <button type="button" class="chip" data-occasion="休闲">休闲</button>
+        </div>
+        <div class="field">
+          <label>补充需求（可选）</label>
+          <input id="need-input" maxlength="80" placeholder="例如：偏正式一点、不要太厚" />
+        </div>
+        <button type="button" class="btn" id="btn-pair">按需求生成搭配</button>
+      </div>
+    </section>
+
+    <section class="section" style="margin-top:12px" id="result-section" hidden>
+      <div class="card">
         <h3 style="margin:0 0 8px;font-size:1rem">衣橱搭配建议</h3>
-        <p class="muted" style="margin:0 0 8px">根据你衣橱里已有单品，给出可落地的组合；不够再找附近管家。</p>
-        <div id="outfits"><div class="muted">生成中…</div></div>
+        <p class="muted" style="margin:0 0 8px" id="result-tip">根据你的需求，从衣橱里拼的组合。</p>
+        <div id="outfits"></div>
         <div class="action-row">
           <button type="button" class="btn" id="btn-butler">搭配不够 / 需要上门 · 找附近管家</button>
           <button type="button" class="btn btn--ghost" id="btn-refresh">换一批搭配</button>
@@ -128,6 +165,8 @@
     const clothId = Number(params.get("id") || 0);
     let cloth = null;
     let outfits = [];
+    let occasion = "";
+    let needText = "";
 
     function toast(msg) {
       const el = document.getElementById("toast");
@@ -168,14 +207,20 @@
             <div class="muted" style="margin-top:6px;line-height:1.5">
               ${escapeHtml(cloth.category_name || "未分类")} · ${escapeHtml(cloth.color || "—")} · ${escapeHtml(cloth.season || "—")}
             </div>
+            <div class="muted" style="margin-top:8px;font-size:0.82rem">已锁定这件衣服，请先选场合或写需求</div>
           </div>
         </div>`;
     }
 
     function renderOutfits() {
       const box = document.getElementById("outfits");
+      const tip = document.getElementById("result-tip");
+      const demand = [occasion, needText].filter(Boolean).join(" · ");
+      tip.textContent = demand
+        ? `按「${demand}」，围绕「${cloth?.name || "这件衣服"}」从衣橱拼的组合。`
+        : "根据你的需求，从衣橱里拼的组合。";
       if (!outfits.length) {
-        box.innerHTML = `<div class="empty">衣橱里暂时凑不出互补单品。<br/>可先去衣橱多加几件，或直接找附近管家。</div>`;
+        box.innerHTML = `<div class="empty">按这个需求，衣橱里暂时凑不出互补单品。<br/>可换个需求，或去衣橱多加几件，或找附近管家。</div>`;
         return;
       }
       box.innerHTML = outfits
@@ -198,41 +243,82 @@
         <p class="muted" style="margin:8px 0 0;font-size:0.78rem;word-break:break-all">${escapeHtml(url)}</p>`;
     }
 
-    async function loadPairings() {
-      const data = await api(`/api/clothes/${clothId}/pairings`);
-      cloth = data.cloth;
-      outfits = data.outfits || [];
+    function currentNeedPayload() {
+      occasion = document.querySelector("#occasion-chips .chip.is-active")?.dataset.occasion || "";
+      needText = String(document.getElementById("need-input").value || "").trim();
+      return { occasion, need: needText };
+    }
+
+    async function loadClothOnly() {
+      cloth = await api(`/api/clothes/${clothId}`);
       renderCloth();
-      renderOutfits();
       renderQr();
     }
 
+    async function loadPairings() {
+      const { occasion: oc, need } = currentNeedPayload();
+      if (!oc && !need) {
+        toast("请先选场合，或写一句搭配需求");
+        return false;
+      }
+      const q = new URLSearchParams();
+      if (oc) q.set("occasion", oc);
+      if (need) q.set("need", need);
+      const data = await api(`/api/clothes/${clothId}/pairings?${q.toString()}`);
+      cloth = data.cloth;
+      outfits = data.outfits || [];
+      renderCloth();
+      document.getElementById("result-section").hidden = false;
+      renderOutfits();
+      return true;
+    }
+
+    document.getElementById("occasion-chips").addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-occasion]");
+      if (!chip) return;
+      document.querySelectorAll("#occasion-chips .chip").forEach((el) => {
+        el.classList.toggle("is-active", el === chip);
+      });
+    });
+
     document.getElementById("back-btn").onclick = () => goBack("/pages/image-manage.html");
     document.getElementById("btn-wardrobe").onclick = () => goBack("/pages/image-manage.html");
+    document.getElementById("btn-pair").onclick = async () => {
+      try {
+        const okPair = await loadPairings();
+        if (okPair) toast(outfits.length ? "已按需求生成搭配" : "暂无合适组合");
+      } catch (e) {
+        toast(e.message);
+      }
+    };
     document.getElementById("btn-refresh").onclick = async () => {
       try {
-        await loadPairings();
-        toast(outfits.length ? "已刷新搭配" : "仍缺少互补单品");
+        const okPair = await loadPairings();
+        if (okPair) toast(outfits.length ? "已换一批" : "仍缺少互补单品");
       } catch (e) {
         toast(e.message);
       }
     };
     document.getElementById("btn-butler").onclick = () => {
       if (!clothId) return;
-      const need = "根据这件衣服需要上门整理或形象建议，帮我匹配附近管家";
+      const { occasion: oc, need } = currentNeedPayload();
+      const bits = [
+        cloth?.name ? `围绕「${cloth.name}」` : "围绕这件衣服",
+        oc ? `场合：${oc}` : "",
+        need || "需要上门整理或穿搭建议",
+      ].filter(Boolean);
+      const msg = bits.join("，") + "，帮我匹配附近管家";
       location.href = withFrom(
-        `/pages/ai-outfit.html?clothes_id=${clothId}&need=${encodeURIComponent(need)}`,
+        `/pages/ai-outfit.html?clothes_id=${clothId}&need=${encodeURIComponent(msg)}`,
         `/pages/cloth-action.html?id=${clothId}`
       );
     };
 
     if (!clothId) {
       document.getElementById("cloth-card").innerHTML = `<div class="empty">缺少衣服 ID</div>`;
-      document.getElementById("outfits").innerHTML = "";
     } else {
-      loadPairings().catch((e) => {
+      loadClothOnly().catch((e) => {
         document.getElementById("cloth-card").innerHTML = `<div class="empty">${e.message}</div>`;
-        document.getElementById("outfits").innerHTML = "";
         toast(e.message);
       });
     }
