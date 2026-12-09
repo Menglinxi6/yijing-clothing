@@ -476,7 +476,7 @@
 
     function showIntro() {
       addBubble(
-        "我负责帮你找附近可上门的管家（衣橱收纳 / 穿搭搭配）。直接说需求就行；也可点「我的衣橱」选几件衣服一起发。自己拼搭配请去衣橱里点「扫码搭配」。",
+        "我负责帮你找附近可上门的管家（衣橱收纳 / 穿搭搭配）。直接说需求就行；也可点「我的衣橱」选几件衣服一起发。自己拼搭配请去衣橱里点「按需求搭配」。",
         "bot"
       );
       const g = typeof readUserGeo === "function" ? readUserGeo() : null;
@@ -876,7 +876,7 @@
       const clothesId = Number(q.get("clothes_id") || 0);
       const need = String(q.get("need") || "").trim();
       const fromPath = q.get("from");
-      // 清掉临时参数，但保留站内 from，保证点返回能回扫码页
+      // 清掉临时参数，但保留站内 from，保证点返回能回搭配页
       const keep = new URLSearchParams();
       if (fromPath && fromPath.startsWith("/")) keep.set("from", fromPath);
       const qs = keep.toString();
@@ -903,7 +903,7 @@
 
       const tip = picked.length
         ? `已带入衣橱单品「${picked[0].name || "衣服"}」，正在按你的需求匹配附近管家…`
-        : "正在按扫码页的需求匹配附近管家…";
+        : "正在按搭配页的需求匹配附近管家…";
       addBubble(tip, "sys");
       saveMsg("system", tip);
 
@@ -921,7 +921,7 @@
       const fromCloth = isFromClothAction(new URLSearchParams(location.search));
       try {
         const list = await api("/api/ai/chats");
-        // 从扫码页进来：开新会话，避免旧聊天盖住自动匹配
+        // 从搭配页进来：开新会话，避免旧聊天盖住自动匹配
         if (fromCloth) {
           showIntro();
           state.sessionId = null;

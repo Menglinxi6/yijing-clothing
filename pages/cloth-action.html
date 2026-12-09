@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>衣境 · 单品扫码</title>
+  <title>衣境 · 按需求搭配</title>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/css/app.css" />
   <style>
@@ -86,17 +86,6 @@
       color: #5a5248;
       line-height: 1.3;
     }
-    .qr-box {
-      text-align: center;
-      margin-top: 12px;
-    }
-    .qr-box img {
-      width: 160px;
-      height: 160px;
-      border-radius: 12px;
-      background: #fff;
-      border: 1px solid #ece7df;
-    }
     .action-row {
       display: flex;
       flex-direction: column;
@@ -109,7 +98,7 @@
   <div class="app-shell" style="padding-bottom:24px">
     <header class="topbar">
       <button class="icon-btn icon-btn--ghost" type="button" id="back-btn">←</button>
-      <h1>单品搭配</h1>
+      <h1>按需求搭配</h1>
       <span style="width:36px"></span>
     </header>
 
@@ -120,7 +109,7 @@
     <section class="section" style="margin-top:12px">
       <div class="card">
         <h3 style="margin:0 0 8px;font-size:1rem">先说需求，再搭配</h3>
-        <p class="muted" style="margin:0">扫码只是锁定这件衣服；还要选场合或写一句需求，才从衣橱里拼一套。</p>
+        <p class="muted" style="margin:0">已选中这件衣服。选场合或写一句需求，再从衣橱里拼一套。</p>
         <div class="need-chips" id="occasion-chips" role="group" aria-label="场合">
           <button type="button" class="chip" data-occasion="通勤">通勤</button>
           <button type="button" class="chip" data-occasion="面试">面试</button>
@@ -148,13 +137,6 @@
       </div>
     </section>
 
-    <section class="section" style="margin-top:12px">
-      <div class="card">
-        <h3 style="margin:0 0 8px;font-size:1rem">扫码入口</h3>
-        <p class="muted" style="margin:0">用手机扫下面二维码，可再次打开本页（演示「拿起这件衣服」）。</p>
-        <div class="qr-box" id="qr-box"></div>
-      </div>
-    </section>
   </div>
   <div class="toast" id="toast"></div>
 
@@ -207,7 +189,7 @@
             <div class="muted" style="margin-top:6px;line-height:1.5">
               ${escapeHtml(cloth.category_name || "未分类")} · ${escapeHtml(cloth.color || "—")} · ${escapeHtml(cloth.season || "—")}
             </div>
-            <div class="muted" style="margin-top:8px;font-size:0.82rem">已锁定这件衣服，请先选场合或写需求</div>
+            <div class="muted" style="margin-top:8px;font-size:0.82rem">已选中这件衣服，请先选场合或写需求</div>
           </div>
         </div>`;
     }
@@ -235,14 +217,6 @@
         .join("");
     }
 
-    function renderQr() {
-      const url = `${location.origin}/pages/cloth-action.html?id=${clothId}`;
-      const src = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(url)}`;
-      document.getElementById("qr-box").innerHTML = `
-        <img src="${src}" alt="二维码" />
-        <p class="muted" style="margin:8px 0 0;font-size:0.78rem;word-break:break-all">${escapeHtml(url)}</p>`;
-    }
-
     function currentNeedPayload() {
       occasion = document.querySelector("#occasion-chips .chip.is-active")?.dataset.occasion || "";
       needText = String(document.getElementById("need-input").value || "").trim();
@@ -252,7 +226,6 @@
     async function loadClothOnly() {
       cloth = await api(`/api/clothes/${clothId}`);
       renderCloth();
-      renderQr();
     }
 
     async function loadPairings() {

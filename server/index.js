@@ -4003,7 +4003,7 @@ app.get("/api/clothes/:id", async (req, res) => {
   }
 });
 
-/** 扫码/单品页：先有场合/需求，再按衣橱拼互补搭配 */
+/** 单品搭配：先有场合/需求；按「上装+下装」槽位拼，禁止裙裤同套、同槽重复 */
 app.get("/api/clothes/:id/pairings", async (req, res) => {
   try {
     const user = await getUser(req);
@@ -4034,15 +4034,21 @@ app.get("/api/clothes/:id/pairings", async (req, res) => {
     );
 
     const demand = `${occasion} ${need}`;
-    const formal = /面试|正式|职场|通勤|商务/.test(demand);
-    const soft = /约会|聚会|温柔|约会/.test(demand);
+    const formal = /面试|正式|职场|通勤|商务|西服/.test(demand);
+    const soft = /约会|聚会|温柔/.test(demand);
     const casual = /休闲|周末|日常|运动/.test(demand);
 
-    const catOf = (c) => String(c.category_name || "");
-    const isTop = (c) => /上衣|衬衫|T恤|卫衣/.test(catOf(c));
-    const isBottom = (c) => /裤|裙/.test(catOf(c));
-    const isOuter = (c) => /外套|大衣/.test(catOf(c));
-    const isShoe = (c) => /鞋/.test(catOf(c));
+    const textOf = (c) => `${c.category_name || ""} ${c.name || ""}`;
+    /** top / bottom / outer / shoe / other；裤子与裙子同属 bottom，互斥 */
+    function slotOf(c) {
+      const t = textOf(c);
+      if (/鞋/.test(t)) return "shoe";
+      if (/配饰|包包|包/.test(t) && !/上衣|裤|裙|外套|大衣/.test(t)) return "other";
+      if (/外套|大衣|西装|西服|夹克/.test(t)) return "outer";
+      if (/裤|裙|半身裙|牛仔裤/.test(t)) return "bottom";
+      if (/上衣|衬衫|T恤|卫衣|开衫|针织|毛衣|背心/.test(t)) return "top";
+      return "other";
+    }
     const seasonOk = (c) =>
       !base.season ||
       !c.season ||
@@ -4050,65 +4056,149 @@ app.get("/api/clothes/:id/pairings", async (req, res) => {
       c.season === "四季" ||
       base.season === c.season;
 
-    function scorePartner(c) {
-      let s = 0;
-      if (seasonOk(c)) s += 3;
-      if (base.color && c.color && String(base.color) === String(c.color)) s += 1;
-      if (isTop(base) && isBottom(c)) s += 5;
-      if (isBottom(base) && isTop(c)) s += 5;
-      if ((isTop(base) || isBottom(base)) && isOuter(c)) s += 3;
-      if (isOuter(base) && (isTop(c) || isBottom(c))) s += 4;
-      if ((isTop(base) || isBottom(base) || isOuter(base)) && isShoe(c)) s += 2;
-      const blob = `${c.name || ""}${c.color || ""}${catOf(c)}`;
-      if (formal && /衬衫|西|裤|大衣|黑|灰|白|蓝/.test(blob)) s += 2;
-      if (soft && /裙|米色|粉|白|开衫/.test(blob)) s += 2;
-      if (casual && /卫衣|T恤|牛仔|运动鞋|休闲/.test(blob)) s += 2;
+    function scoreInSlot(c, slot) {
+      if (slotOf(c) !== slot) return -1;
+      let s = 10;
+      if (seasonOk(c)) s += 4;
+      const blob = textOf(c) + String(c.color || "");
+      if (slot === "bottom") {
+        if (formal && /裤|西裤|西装裤|黑|灰|深蓝/.test(blob)) s += 5;
+        if (formal && /裙|半身裙|粉|亮/.test(blob)) s -= 4;
+        if (soft && /裙|半身裙|米色|粉|白/.test(blob)) s += 5;
+        if (soft && /运动裤|牛仔裤/.test(blob)) s -= 2;
+        if (casual && /牛仔|休闲裤|运动/.test(blob)) s += 3;
+      }
+      if (slot === "top") {
+        if (formal && /衬衫|白|黑|灰|蓝/.test(blob)) s += 4;
+        if (soft && /白|粉|米色|针织|开衫/.test(blob)) s += 3;
+        if (casual && /T恤|卫衣/.test(blob)) s += 3;
+      }
+      if (slot === "outer") {
+        if (formal && /西|大衣|黑|灰|深蓝/.test(blob)) s += 4;
+        if (soft && /开衫|薄外套|米色/.test(blob)) s += 2;
+        // 约会场景整套商务西服通常不合适
+        if (soft && /西服|西装|领带/.test(blob)) s -= 6;
+      }
+      if (slot === "shoe") {
+        if (formal && /皮鞋|黑|深/.test(blob)) s += 3;
+        if (casual && /运动|帆布/.test(blob)) s += 3;
+      }
       return s;
     }
 
-    const ranked = [...all]
-      .map((c) => ({ c, score: scorePartner(c) }))
-      .filter((x) => x.score > 0)
-      .sort((a, b) => b.score - a.score);
+    const baseSlot = slotOf(base);
+    const required = [];
+    if (baseSlot === "top") required.push("bottom");
+    else if (baseSlot === "bottom") required.push("top");
+    else if (baseSlot === "outer" || baseSlot === "shoe" || baseSlot === "other") {
+      required.push("top", "bottom");
+    } else {
+      required.push("top", "bottom");
+    }
+    const optional = ["outer", "shoe"].filter((s) => s !== baseSlot);
+
+    function rankedFor(slot) {
+      return all
+        .map((c) => ({ c, score: scoreInSlot(c, slot) }))
+        .filter((x) => x.score >= 0)
+        .sort((a, b) => b.score - a.score || Number(b.c.id) - Number(a.c.id));
+    }
+
+    const pools = {
+      top: rankedFor("top"),
+      bottom: rankedFor("bottom"),
+      outer: rankedFor("outer"),
+      shoe: rankedFor("shoe"),
+    };
+
+    function pick(slot, exclude, offset = 0) {
+      const list = pools[slot] || [];
+      const hits = list.filter((x) => !exclude.has(x.c.id));
+      return hits[offset] || null;
+    }
+
+    function toItem(p) {
+      return {
+        id: p.id,
+        name: p.name,
+        color: p.color,
+        season: p.season,
+        image: p.image,
+        category_name: p.category_name,
+        slot: slotOf(p),
+      };
+    }
 
     const label = occasion || need.slice(0, 12) || "出门";
     const outfits = [];
-    const used = new Set();
-    for (const { c } of ranked) {
-      if (outfits.length >= 3) break;
-      if (used.has(c.id)) continue;
-      const pieces = [base, c];
-      used.add(c.id);
-      const extra = ranked.find(
-        (x) =>
-          !used.has(x.c.id) &&
-          x.c.id !== c.id &&
-          ((isShoe(x.c) && !pieces.some(isShoe)) ||
-            (isOuter(x.c) && !pieces.some(isOuter) && !isOuter(base)))
-      );
-      if (extra) {
-        pieces.push(extra.c);
-        used.add(extra.c.id);
+    const usedCore = new Set(); // 核心件尽量不重复，让多套方案有区别
+
+    for (let i = 0; i < 6 && outfits.length < 3; i++) {
+      const exclude = new Set([base.id, ...usedCore]);
+      const pieces = [base];
+      let okOutfit = true;
+      const pickedSlots = new Set([baseSlot].filter((s) => s !== "other"));
+
+      for (const slot of required) {
+        if (pickedSlots.has(slot)) continue;
+        const hit = pick(slot, exclude, i);
+        if (!hit) {
+          okOutfit = false;
+          break;
+        }
+        pieces.push(hit.c);
+        exclude.add(hit.c.id);
+        pickedSlots.add(slot);
       }
+      if (!okOutfit) continue;
+
+      // 可选：外套 / 鞋（有则补，没有也行）
+      for (const slot of optional) {
+        if (pickedSlots.has(slot)) continue;
+        const hit = pick(slot, exclude, Math.min(i, 1));
+        if (!hit || hit.score < 8) continue;
+        // 约会不要硬塞商务西服
+        if (slot === "outer" && soft && /西服|西装|领带/.test(textOf(hit.c))) continue;
+        pieces.push(hit.c);
+        exclude.add(hit.c.id);
+        pickedSlots.add(slot);
+      }
+
+      // 校验：一套里最多一件 top、一件 bottom；禁止只有同槽乱拼
+      const slots = pieces.map(slotOf);
+      const tops = slots.filter((s) => s === "top").length;
+      const bottoms = slots.filter((s) => s === "bottom").length;
+      if (tops > 1 || bottoms > 1) continue;
+      if (required.includes("top") && tops < 1 && baseSlot !== "top") continue;
+      if (required.includes("bottom") && bottoms < 1 && baseSlot !== "bottom") continue;
+
+      // 展示顺序：上 → 下 → 外 → 鞋 → 主件兜底
+      const order = { top: 1, bottom: 2, outer: 3, shoe: 4, other: 5 };
+      pieces.sort((a, b) => (order[slotOf(a)] || 9) - (order[slotOf(b)] || 9));
+
+      const coreIds = pieces.filter((p) => ["top", "bottom"].includes(slotOf(p))).map((p) => p.id);
+      const sig = coreIds.sort().join("-");
+      if (outfits.some((o) => o._sig === sig)) continue;
+      coreIds.forEach((cid) => {
+        if (cid !== base.id) usedCore.add(cid);
+      });
+
+      const names = pieces
+        .filter((p) => p.id !== base.id)
+        .map((p) => p.name)
+        .join(" + ");
       outfits.push({
+        _sig: sig,
         title: `「${label}」方案 ${outfits.length + 1}`,
-        reason: need
-          ? `围绕「${base.name}」，按「${need}」从衣橱里拼的互补组合`
-          : `围绕「${base.name}」，按「${occasion}」场合从衣橱里拼的互补组合`,
+        reason: `围绕「${base.name}」补齐上装/下装：${names || "待补充"}`,
         occasion: occasion || "",
         need: need || "",
-        items: pieces.map((p) => ({
-          id: p.id,
-          name: p.name,
-          color: p.color,
-          season: p.season,
-          image: p.image,
-          category_name: p.category_name,
-        })),
+        items: pieces.map(toItem),
       });
     }
 
-    ok(res, { cloth: base, outfits, occasion, need });
+    outfits.forEach((o) => delete o._sig);
+    ok(res, { cloth: { ...base, slot: baseSlot }, outfits, occasion, need });
   } catch (e) {
     console.error(e);
     fail(res, "生成搭配失败");

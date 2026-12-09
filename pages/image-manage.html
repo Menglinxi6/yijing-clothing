@@ -219,7 +219,7 @@
       document.getElementById("profile-card").innerHTML = `
         <h3 style="margin:0 0 8px;font-size:1rem">我的衣橱</h3>
         <p class="muted" style="margin:0 0 10px;line-height:1.6">
-          在这里管理你已有的衣服：添加、分类、扫码搭配。<br/>
+          在这里管理你已有的衣服：添加、分类、按需求搭配。<br/>
           搭配不够或要上门时，再去 AI 匹配附近管家。
         </p>
         <div class="profile-actions">
@@ -293,7 +293,7 @@
             <span>${escapeHtml(c.category_name || "未分类")} · ${escapeHtml(c.color || "—")} · ${escapeHtml(c.season || "—")}</span>
           </div>
           <div class="clothes-actions">
-            <button type="button" class="act-edit" data-act="scan">扫码搭配</button>
+            <button type="button" class="act-edit" data-act="scan">按需求搭配</button>
             <button type="button" class="act-edit" data-act="edit">修改</button>
             <button type="button" class="act-del" data-act="del">删除</button>
           </div>
