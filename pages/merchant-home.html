@@ -232,7 +232,10 @@
       renderList();
     }
 
-    load().catch((e) => toast(e.message));
+    load().catch((e) => {
+      document.getElementById("head").innerHTML = `<div class="card"><div class="empty">加载失败：${esc(e.message || "管家不存在")}</div></div>`;
+      toast(e.message || "加载失败");
+    });
   </script>
 </body>
 </html>
