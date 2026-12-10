@@ -719,6 +719,7 @@
           <div class="go">查看</div>
         `;
         btn.onclick = () => {
+          if (!b.merchant_id) return toast("该管家暂无可用主页");
           location.href = withFrom(`/pages/merchant-home.html?id=${b.merchant_id}`);
         };
         stack.appendChild(btn);
