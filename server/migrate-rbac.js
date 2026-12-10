@@ -13,7 +13,6 @@ const PERMS = [
   ["admin.banners", "首页轮播"],
   ["admin.roles", "角色权限"],
   ["admin.geo", "位置与可选项"],
-  ["admin.map", "百万点地图"],
 ];
 
 const ROLES = [

@@ -32,7 +32,6 @@
         </div>
         <div class="main__actions">
           <button type="button" class="btn-ghost" id="link-app">打开前台</button>
-          <button type="button" class="btn-ghost" id="link-map">MassMarks 地图</button>
           <button type="button" class="btn-ghost" id="refresh-btn">刷新</button>
         </div>
       </header>
@@ -74,11 +73,6 @@
       }
       document.getElementById("link-app")?.addEventListener("click", () => {
         openWithFrontSession("/");
-      });
-      document.getElementById("link-map")?.addEventListener("click", () => {
-        const admin = window.AdminAPI?.getAdmin?.();
-        const uid = admin?.id || "";
-        openWithFrontSession(`/pages/admin-map.html?uid=${encodeURIComponent(uid)}`);
       });
     })();
   </script>

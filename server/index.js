@@ -256,7 +256,6 @@ const ALL_ADMIN_PERMS = [
   "admin.banners",
   "admin.roles",
   "admin.geo",
-  "admin.map",
 ];
 
 async function ensureAlipayOrdersTable() {

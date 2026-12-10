@@ -23,7 +23,6 @@ const PAGE_PARENT = {
   "/pages/butler-service.html": "/pages/mine.html",
   "/pages/customer-orders.html": "/pages/mine.html",
   "/pages/admin.html": "/pages/mine.html",
-  "/pages/admin-map.html": "/pages/admin.html",
   "/pages/my-likes.html": "/pages/mine.html",
   "/pages/my-favorites.html": "/pages/mine.html",
   "/pages/customer-chat.html": "/pages/chat.html",
