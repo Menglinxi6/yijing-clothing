@@ -1490,34 +1490,54 @@ app.get("/api/merchants/:id/home", async (req, res) => {
       }
     }
 
-    const [works] = await pool.query(
-      `SELECT id, title, description, image_url FROM merchant_works
-       WHERE merchant_id=? ORDER BY sort ASC, id ASC LIMIT 12`,
-      [merchantId]
-    );
+    let works = [];
+    try {
+      const [rows] = await pool.query(
+        `SELECT id, title, description, image_url FROM merchant_works
+         WHERE merchant_id=? ORDER BY sort ASC, id ASC LIMIT 12`,
+        [merchantId]
+      );
+      works = rows;
+    } catch (e) {
+      if (e.code !== "ER_NO_SUCH_TABLE" && e.code !== "ER_BAD_FIELD_ERROR") throw e;
+    }
 
-    const [[cnt]] = await pool.query(
-      `SELECT
-         (SELECT COUNT(*) FROM orders o WHERE o.merchant_id=? AND o.status='已评价') +
-         (SELECT COUNT(*) FROM merchant_reviews r WHERE r.merchant_id=?) AS review_count`,
-      [merchantId, merchantId]
-    );
+    let review_count = 0;
+    try {
+      const [[cnt]] = await pool.query(
+        `SELECT
+           (SELECT COUNT(*) FROM orders o WHERE o.merchant_id=? AND o.status='已评价') +
+           (SELECT COUNT(*) FROM merchant_reviews r WHERE r.merchant_id=?) AS review_count`,
+        [merchantId, merchantId]
+      );
+      review_count = Number(cnt?.review_count) || 0;
+    } catch (e) {
+      if (e.code !== "ER_NO_SUCH_TABLE" && e.code !== "ER_BAD_FIELD_ERROR") throw e;
+    }
 
     const me = await getUser(req);
     let followed = false;
     let fans_count = 0;
     if (m.user_id) {
-      const [[fc]] = await pool.query(
-        "SELECT COUNT(*) AS c FROM follows WHERE following_id=?",
-        [m.user_id]
-      );
-      fans_count = Number(fc?.c) || 0;
-      if (me) {
-        const [fr] = await pool.query(
-          "SELECT id FROM follows WHERE follower_id=? AND following_id=? LIMIT 1",
-          [me.id, m.user_id]
+      try {
+        const [[fc]] = await pool.query(
+          "SELECT COUNT(*) AS c FROM follows WHERE following_id=?",
+          [m.user_id]
         );
-        followed = fr.length > 0;
+        fans_count = Number(fc?.c) || 0;
+      } catch (e) {
+        if (e.code !== "ER_NO_SUCH_TABLE" && e.code !== "ER_BAD_FIELD_ERROR") throw e;
+      }
+      if (me) {
+        try {
+          const [fr] = await pool.query(
+            "SELECT id FROM follows WHERE follower_id=? AND following_id=? LIMIT 1",
+            [me.id, m.user_id]
+          );
+          followed = fr.length > 0;
+        } catch (e) {
+          if (e.code !== "ER_NO_SUCH_TABLE" && e.code !== "ER_BAD_FIELD_ERROR") throw e;
+        }
       }
     }
 
@@ -1525,7 +1545,7 @@ app.get("/api/merchants/:id/home", async (req, res) => {
       merchant: m,
       posts,
       works,
-      review_count: Number(cnt?.review_count) || 0,
+      review_count,
       fans_count,
       followed,
     });

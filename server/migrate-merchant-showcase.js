@@ -1,4 +1,8 @@
-﻿const mysql = require("mysql2/promise");
+﻿/**
+ * 只创建作品/评价表，不灌任何假数据。
+ * 作品与评价由真实管家/真实用户产生。
+ */
+const mysql = require("mysql2/promise");
 const dbCfg = require("./db-config");
 
 (async () => {
@@ -32,77 +36,7 @@ const dbCfg = require("./db-config");
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
 
-  const [merchants] = await c.query(
-    "SELECT id, name, category, image_url FROM merchants WHERE status=1"
-  );
-
-  const workTemplates = {
-    资深形象: [
-      ["通勤胶囊衣橱", "职场五件套搭配示范"],
-      ["色彩季型重塑", "根据肤色调整主色与辅色"],
-      ["面试形象方案", "干练不失亲和力的造型"],
-    ],
-    衣橱管理: [
-      ["换季断舍离", "按穿着频率重新分区收纳"],
-      ["基础款组合表", "一件多搭清单整理"],
-      ["衣柜动线改造", "出门拿取更高效"],
-    ],
-  };
-
-  const reviewPool = [
-    { user_name: "小美", rating: 5, content: "上门很准时，搭配建议很实用，衣橱一下子清爽很多。" },
-    { user_name: "阿宁", rating: 5, content: "沟通耐心，按身型给方案，试穿效果超出预期。" },
-    { user_name: "演示用户", rating: 4, content: "专业度不错，整理收纳思路清晰，值得再约。" },
-    { user_name: "晚晚", rating: 5, content: "搭配自然好拍，穿搭建议很实用，会回购。" },
-    { user_name: "阿哲", rating: 4, content: "服务态度好，细节到位，价格沟通也透明。" },
-    { user_name: "米米", rating: 5, content: "帮我搭出通勤周穿搭表，每天出门不纠结了。" },
-  ];
-
-  for (const m of merchants) {
-    const [wcnt] = await c.query(
-      "SELECT COUNT(*) AS c FROM merchant_works WHERE merchant_id=?",
-      [m.id]
-    );
-    if (!wcnt[0].c) {
-      const templates = workTemplates[m.category] || workTemplates["衣橱管理"];
-      for (let i = 0; i < templates.length; i++) {
-        const [title, description] = templates[i];
-        await c.query(
-          `INSERT INTO merchant_works (merchant_id, title, description, image_url, sort)
-           VALUES (?, ?, ?, ?, ?)`,
-          [m.id, title, description, m.image_url, i + 1]
-        );
-      }
-      console.log("works seeded", m.name);
-    }
-
-    const [rcnt] = await c.query(
-      "SELECT COUNT(*) AS c FROM merchant_reviews WHERE merchant_id=?",
-      [m.id]
-    );
-    if (!rcnt[0].c) {
-      const picks = reviewPool
-        .slice()
-        .sort(() => Math.random() - 0.5)
-        .slice(0, 3 + (m.id % 2));
-      for (const r of picks) {
-        await c.query(
-          `INSERT INTO merchant_reviews (merchant_id, user_name, rating, content, images)
-           VALUES (?, ?, ?, ?, ?)`,
-          [
-            m.id,
-            r.user_name,
-            r.rating,
-            r.content,
-            JSON.stringify([m.image_url]),
-          ]
-        );
-      }
-      console.log("reviews seeded", m.name);
-    }
-  }
-
-  console.log("merchant showcase migrate done");
+  console.log("merchant showcase tables ready (no fake data)");
   await c.end();
 })().catch((e) => {
   console.error(e);
