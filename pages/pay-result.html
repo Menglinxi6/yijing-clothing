@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 支付结果</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <div class="app-shell" style="padding-bottom:24px">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" type="button" id="back-btn">←</button>
+      <h1>支付结果</h1>
+      <span style="width:36px"></span>
+    </header>
+    <section class="section">
+      <div class="card" id="box">
+        <p class="muted" style="margin:0">正在确认支付宝支付结果…</p>
+      </div>
+    </section>
+  </div>
+  <script src="/js/common.js?v=nav4"></script>
+  <script>
+    requireLogin();
+    const params = new URLSearchParams(location.search);
+    const outTradeNo =
+      params.get("out_trade_no") ||
+      sessionStorage.getItem("yijing_pending_pay") ||
+      "";
+
+    document.getElementById("back-btn").onclick = () => {
+      location.href = "/pages/image-manage.html";
+    };
+
+    const box = document.getElementById("box");
+
+    async function checkOnce() {
+      if (!outTradeNo) {
+        box.innerHTML = `<p>未找到支付单号。</p>
+          <button class="btn" onclick="location.href='/pages/image-manage.html'">回衣橱</button>`;
+        return true;
+      }
+      try {
+        const data = await api(`/api/pay/alipay/query?out_trade_no=${encodeURIComponent(outTradeNo)}`);
+        if (data.status === "paid") {
+          sessionStorage.removeItem("yijing_pending_pay");
+          box.innerHTML = `
+            <h3 style="margin:0 0 8px">支付成功</h3>
+            <p class="muted">衣橱已永久解锁，最多可存 ${data.quota?.maxLimit || 25} 件。</p>
+            <p class="muted" style="font-size:0.8rem">单号 ${data.out_trade_no}</p>
+            <button class="btn" style="margin-top:12px" onclick="location.href='/pages/image-manage.html'">回我的衣橱</button>`;
+          return true;
+        }
+        box.innerHTML = `
+          <h3 style="margin:0 0 8px">等待支付确认</h3>
+          <p class="muted">支付宝可能稍有延迟，正在自动刷新…</p>
+          <p class="muted" style="font-size:0.8rem">单号 ${outTradeNo}</p>
+          <button class="btn btn--ghost" style="margin-top:12px" onclick="location.href='/pages/image-manage.html'">先回衣橱</button>`;
+        return false;
+      } catch (e) {
+        box.innerHTML = `<p>${e.message || "查询失败"}</p>
+          <button class="btn" onclick="location.href='/pages/image-manage.html'">回衣橱</button>`;
+        return true;
+      }
+    }
+
+    (async () => {
+      for (let i = 0; i < 12; i++) {
+        const done = await checkOnce();
+        if (done) return;
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+      box.innerHTML += `<p class="muted" style="margin-top:12px">若已付款仍未到账，稍后再进衣橱刷新；沙箱异步通知需公网可访问。</p>`;
+    })();
+  </script>
+</body>
+</html>

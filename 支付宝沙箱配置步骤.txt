@@ -1,0 +1,93 @@
+衣境 · 衣橱解锁支付宝沙箱（¥5.5）配置步骤
+========================================
+
+【我（开发）已经做好的】
+1. 衣橱规则：免费 2 件；付 5.5 元永久解锁；最多 25 件
+2. 服务端支付宝模块 server/alipay.js（签名、验签、生成沙箱跳转表单）
+3. 支付订单表 alipay_orders
+4. 接口：
+   - GET  /api/alipay/status          是否已配置沙箱
+   - POST /api/clothes/unlock/pay     创建支付并返回跳转支付宝的 HTML
+   - GET  /api/clothes/unlock/status  支付回来后查询是否解锁成功
+   - POST /api/alipay/notify          支付宝异步通知（验签后解锁）
+5. 衣橱页：点解锁 → 有配置则跳转支付宝沙箱；没配置则仍用演示「我已支付」
+
+
+【需要你操作的 —— 支付宝开放平台】
+第 1 步：注册 / 登录
+  打开：https://open.alipay.com
+  用支付宝账号登录开发者中心
+
+第 2 步：进入沙箱
+  控制台 → 开发者中心 → 「研发服务 / 沙箱」
+  （没有的话搜索「沙箱账号」）
+
+第 3 步：拿到三样东西
+  A. 沙箱应用 APPID
+  B. 应用私钥（RSA2）—— 用密钥工具生成，把「应用私钥」保存好
+  C. 支付宝公钥 —— 把你的「应用公钥」上传到沙箱后，页面会给你「支付宝公钥」
+
+  密钥工具下载（官方）：
+  https://opendocs.alipay.com/common/02kipk
+  选择：RSA2(SHA256)、PKCS8（Java 适用也可用 Node）
+
+第 4 步：记下沙箱买家账号
+  沙箱页面里有「买家账号 / 登录密码 / 支付密码」
+  手机扫码付的时候要用这个买家账号登录沙箱版支付宝
+  （正式支付宝 App 扫沙箱码通常不行，要用沙箱说明里的方式）
+
+第 5 步：把密钥配到服务器环境变量
+  本地：项目根目录 .env
+  线上：服务器 /root/yijing.env（和现有 DB 配置放一起）
+
+  追加例如：
+
+  PUBLIC_BASE_URL=https://yijing.bond
+  ALIPAY_SANDBOX=true
+  ALIPAY_APP_ID=你的沙箱APPID
+  ALIPAY_PRIVATE_KEY=你的应用私钥整段或去头去尾一行
+  ALIPAY_PUBLIC_KEY=支付宝公钥整段或去头去尾一行
+  ALIPAY_NOTIFY_URL=https://yijing.bond/api/alipay/notify
+  ALIPAY_RETURN_URL=https://yijing.bond/pages/image-manage.html
+  ALIPAY_GATEWAY=https://openapi-sandbox.dl.alipaydev.com/gateway.do
+
+  注意：
+  - 私钥 / 公钥可以带 -----BEGIN----- 多行，或只贴中间内容
+  - NOTIFY 必须是公网 https（用 yijing.bond），支付宝才能回调解锁
+  - 配完后重启 Node 服务
+
+第 6 步：验证
+  1. 打开衣橱，把衣服加到 2 件满
+  2. 点「¥5.5 解锁至25件」
+  3. 应跳到支付宝沙箱收银台
+  4. 用沙箱买家账号付 5.5
+  5. 付完回到衣橱页，应显示永久衣橱 x/25
+
+
+【整条业务流程图】
+用户衣橱满 2 件
+  → 点解锁
+  → 前端调 /api/clothes/unlock/pay
+  → 服务端写入 alipay_orders(pending) + 生成跳转表单
+  → 浏览器跳转支付宝沙箱收银台
+  → 用户用沙箱买家付款 5.5 元
+  → 支付宝 POST 通知 /api/alipay/notify（验签、核金额）
+  → 服务端 users.wardrobe_unlocked=1，订单变 paid
+  → 用户 return_url 回到衣橱页
+  → 前端轮询 /api/clothes/unlock/status 确认已解锁
+  → 之后最多可存 25 件
+
+
+【常见问题】
+Q：点解锁还是弹出「我已支付」？
+A：说明服务器还没读到 ALIPAY_* 配置，检查 .env / yijing.env 并重启。
+
+Q：跳转支付宝报签名错误？
+A：公私钥配反了，或不是 RSA2；重新用工具生成并上传应用公钥，再复制「支付宝公钥」。
+
+Q：付完了衣橱没解锁？
+A：异步通知没到。确认 ALIPAY_NOTIFY_URL 是 https://yijing.bond/api/alipay/notify 且服务在线。
+
+Q：正式收款怎么切？
+A：换正式 APPID/密钥，ALIPAY_SANDBOX=false，网关改 https://openapi.alipay.com/gateway.do
+  （正式环境需签约「手机网站支付」产品）

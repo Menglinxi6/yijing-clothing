@@ -23,6 +23,7 @@ const scripts = [
   "migrate-chat-media.js",
   "migrate-addresses.js",
   "migrate-wardrobe-unlock.js",
+  "migrate-alipay-orders.js",
   "migrate-clothes-categories.js",
   "migrate-post-location.js",
   "migrate-service-radius.js",

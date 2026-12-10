@@ -173,18 +173,64 @@
     async function unlockWardrobe() {
       const fee = Number(quota.unlockFee || UNLOCK_FEE);
       const maxLimit = Number(quota.maxLimit || MAX_LIMIT);
-      const paidOk = await showAlipayPay({
-        amount: fee,
-        reason: `衣橱永久解锁（免费${FREE_LIMIT}件后，¥${fee} 可存最多${maxLimit}件）`,
-      });
-      if (!paidOk) return;
       try {
+        // 优先走支付宝沙箱；未配置时退回演示「我已支付」
+        let payCfg = { configured: false };
+        try {
+          payCfg = (await api("/api/alipay/status")) || {};
+        } catch (_) {}
+
+        if (payCfg.configured) {
+          const data = await api("/api/clothes/unlock/pay", { method: "POST", body: {} });
+          if (data?.unlocked) {
+            toast(`已解锁，最多 ${maxLimit} 件`);
+            await loadClothes();
+            return;
+          }
+          if (!data?.pay_html) throw new Error("未拿到支付表单");
+          // 整页跳到支付宝沙箱收银台
+          document.open();
+          document.write(data.pay_html);
+          document.close();
+          return;
+        }
+
+        const paidOk = await showAlipayPay({
+          amount: fee,
+          reason: `衣橱永久解锁（演示：免费${FREE_LIMIT}件后，¥${fee} 可存最多${maxLimit}件）`,
+        });
+        if (!paidOk) return;
         await api("/api/clothes/unlock", { method: "POST", body: { paid: true } });
-        toast(`已支付，永久解锁，最多 ${maxLimit} 件`);
+        toast(`已支付（演示），永久解锁，最多 ${maxLimit} 件`);
         await loadClothes();
       } catch (e) {
         toast(e.message);
       }
+    }
+
+    async function absorbUnlockReturn() {
+      const q = new URLSearchParams(location.search);
+      const outTradeNo = q.get("out_trade_no");
+      if (!outTradeNo && q.get("pay") !== "wardrobe") return;
+      toast("正在确认支付结果…");
+      let okPay = false;
+      for (let i = 0; i < 8; i++) {
+        try {
+          const st = await api(
+            `/api/clothes/unlock/status${
+              outTradeNo ? `?out_trade_no=${encodeURIComponent(outTradeNo)}` : ""
+            }`
+          );
+          if (st?.unlocked || st?.order?.status === "paid") {
+            okPay = true;
+            break;
+          }
+        } catch (_) {}
+        await new Promise((r) => setTimeout(r, 800));
+      }
+      history.replaceState({}, "", "/pages/image-manage.html");
+      toast(okPay ? `支付成功，已解锁（最多 ${MAX_LIMIT} 件）` : "未确认到支付，若已付款请稍候刷新");
+      await loadClothes();
     }
 
     function openPicker() {
@@ -482,7 +528,9 @@
     });
 
     renderWardrobeIntro();
-    Promise.all([loadCategories(), loadClothes()]).catch((e) => toast(e.message));
+    Promise.all([loadCategories(), loadClothes()])
+      .then(() => absorbUnlockReturn())
+      .catch((e) => toast(e.message));
   </script>
 </body>
 </html>

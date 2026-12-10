@@ -332,11 +332,17 @@
       font-size: 0.82rem;
       padding: 4px 8px;
     }
+    .history-row {
+      display: flex;
+      align-items: stretch;
+      gap: 8px;
+      border-bottom: 1px solid #efe8df;
+    }
     .history-item {
-      width: 100%;
+      flex: 1;
+      min-width: 0;
       text-align: left;
       border: 0;
-      border-bottom: 1px solid #efe8df;
       background: #fff;
       padding: 12px 4px;
       cursor: pointer;
@@ -345,10 +351,28 @@
       display: block;
       font-size: 0.92rem;
       margin-bottom: 4px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .history-item span {
+      display: block;
       color: #6d655c;
       font-size: 0.78rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .history-del {
+      flex-shrink: 0;
+      align-self: center;
+      border: 0;
+      background: #f6ebe8;
+      color: #a14b3a;
+      font-size: 0.78rem;
+      padding: 8px 12px;
+      border-radius: 999px;
+      cursor: pointer;
     }
   </style>
 </head>
@@ -506,10 +530,13 @@
       try {
         const list = await api("/api/ai/chats");
         const rows = (list || []).map((s) => `
-          <button type="button" class="history-item" data-id="${s.id}">
-            <strong>${s.title || "新的匹配"}</strong>
-            <span>${s.preview || "暂无内容"} · ${formatTime(s.updated_at)}</span>
-          </button>`).join("");
+          <div class="history-row" data-id="${s.id}">
+            <button type="button" class="history-item" data-id="${s.id}">
+              <strong>${s.title || "新的匹配"}</strong>
+              <span>${s.preview || "暂无内容"} · ${formatTime(s.updated_at)}</span>
+            </button>
+            <button type="button" class="history-del" data-id="${s.id}" aria-label="删除">删除</button>
+          </div>`).join("");
         panel.innerHTML = `
           <div class="sheet__head">
             <h3 style="margin:0">历史聊天</h3>
@@ -526,6 +553,28 @@
         };
         panel.querySelectorAll(".history-item").forEach((btn) => {
           btn.onclick = () => openSession(Number(btn.dataset.id)).catch((e) => toast(e.message || "打开失败"));
+        });
+        panel.querySelectorAll(".history-del").forEach((btn) => {
+          btn.onclick = async (e) => {
+            e.stopPropagation();
+            const id = Number(btn.dataset.id);
+            if (!id) return;
+            if (!confirm("确定删除这条对话记录？")) return;
+            btn.disabled = true;
+            try {
+              await api(`/api/ai/chats/${id}`, { method: "DELETE" });
+              if (Number(state.sessionId) === id) {
+                state.sessionId = null;
+                clearThread();
+                showIntro();
+              }
+              toast("已删除");
+              openHistory();
+            } catch (err) {
+              btn.disabled = false;
+              toast(err.message || "删除失败");
+            }
+          };
         });
       } catch (e) {
         panel.innerHTML = `<div class="empty">${e.message || "加载失败"}</div>`;

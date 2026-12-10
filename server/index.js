@@ -36,6 +36,7 @@ const {
   generateOutfitPlan,
   chatOutfit,
 } = require("./ai-outfit");
+const alipay = require("./alipay");
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -257,6 +258,29 @@ const ALL_ADMIN_PERMS = [
   "admin.geo",
   "admin.map",
 ];
+
+async function ensureAlipayOrdersTable() {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS alipay_orders (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        out_trade_no VARCHAR(64) NOT NULL UNIQUE,
+        user_id INT NOT NULL,
+        fee_type VARCHAR(40) NOT NULL DEFAULT 'wardrobe_unlock',
+        amount DECIMAL(10,2) NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'pending',
+        trade_no VARCHAR(64) NULL,
+        raw_notify MEDIUMTEXT NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        paid_at DATETIME NULL,
+        KEY idx_alipay_user (user_id),
+        KEY idx_alipay_status (status)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    `);
+  } catch (e) {
+    console.warn("[ensure-alipay-orders]", e.message || e);
+  }
+}
 
 /** 确保轮播管理权限已写入 RBAC（老库也能用） */
 async function ensureBannerAdminPerm() {
@@ -2387,6 +2411,31 @@ app.get("/api/ai/chats/:id", async (req, res) => {
   }
 });
 
+/** 删除本账号的一场 AI 对话（先消息后会话） */
+app.delete("/api/ai/chats/:id", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    await ensureAiChatTables();
+    const id = Number(req.params.id);
+    if (!id) return fail(res, "对话无效");
+    const [sessions] = await pool.query(
+      "SELECT id FROM ai_chat_sessions WHERE id=? AND user_id=?",
+      [id, user.id]
+    );
+    if (!sessions.length) return fail(res, "对话不存在");
+    await pool.query("DELETE FROM ai_chat_messages WHERE session_id=? AND user_id=?", [
+      id,
+      user.id,
+    ]);
+    await pool.query("DELETE FROM ai_chat_sessions WHERE id=? AND user_id=?", [id, user.id]);
+    ok(res, { id }, "已删除");
+  } catch (e) {
+    console.error(e);
+    fail(res, "删除对话失败");
+  }
+});
+
 app.post("/api/ai/chats/:id/messages", async (req, res) => {
   try {
     const user = await getUser(req);
@@ -4235,6 +4284,118 @@ app.get("/api/clothes/:id/pairings", async (req, res) => {
   }
 });
 
+async function markWardrobeUnlocked(userId, outTradeNo, tradeNo, rawNotify) {
+  await pool.query("UPDATE users SET wardrobe_unlocked=1 WHERE id=?", [userId]);
+  try {
+    await pool.query(
+      `UPDATE alipay_orders
+       SET status='paid', trade_no=?, raw_notify=?, paid_at=NOW()
+       WHERE out_trade_no=? AND status<>'paid'`,
+      [tradeNo || null, rawNotify ? JSON.stringify(rawNotify) : null, outTradeNo]
+    );
+  } catch (_) {}
+  try {
+    await pool.query(
+      `INSERT INTO platform_fees (user_id, order_id, fee_type, amount, remark)
+       VALUES (?, NULL, 'wardrobe_unlock', ?, ?)`,
+      [
+        userId,
+        WARDROBE_UNLOCK_FEE,
+        `衣橱永久解锁（支付宝${outTradeNo || ""}，最多${WARDROBE_MAX_LIMIT}件）`,
+      ]
+    );
+  } catch (_) {}
+}
+
+/** 前端探测：是否已配置支付宝沙箱 */
+app.get("/api/alipay/status", (_req, res) => {
+  ok(res, {
+    configured: alipay.isAlipayConfigured(),
+    sandbox: alipay.isSandbox(),
+    unlockFee: WARDROBE_UNLOCK_FEE,
+    maxLimit: WARDROBE_MAX_LIMIT,
+    freeLimit: WARDROBE_FREE_LIMIT,
+  });
+});
+
+/** 衣橱解锁：创建支付宝沙箱支付单，返回自动跳转表单 HTML */
+app.post("/api/clothes/unlock/pay", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (Number(user.wardrobe_unlocked) === 1) {
+      return ok(res, { unlocked: true }, "已解锁");
+    }
+    if (!alipay.isAlipayConfigured()) {
+      return fail(
+        res,
+        "服务器尚未配置支付宝沙箱（ALIPAY_APP_ID / PRIVATE_KEY / PUBLIC_KEY）",
+        503
+      );
+    }
+
+    const outTradeNo = alipay.makeOutTradeNo("W");
+    await pool.query(
+      `INSERT INTO alipay_orders (out_trade_no, user_id, fee_type, amount, status)
+       VALUES (?, ?, 'wardrobe_unlock', ?, 'pending')`,
+      [outTradeNo, user.id, WARDROBE_UNLOCK_FEE]
+    );
+
+    const html = alipay.buildWapPayHtml({
+      outTradeNo,
+      amount: WARDROBE_UNLOCK_FEE,
+      subject: `衣境衣橱永久解锁(最多${WARDROBE_MAX_LIMIT}件)`,
+      returnPath: "/pages/image-manage.html",
+    });
+
+    ok(res, {
+      out_trade_no: outTradeNo,
+      amount: WARDROBE_UNLOCK_FEE,
+      pay_html: html,
+      sandbox: alipay.isSandbox(),
+    });
+  } catch (e) {
+    console.error(e);
+    fail(res, e.message || "创建支付失败");
+  }
+});
+
+/** 查询解锁支付结果（从支付宝 return_url 回来后轮询） */
+app.get("/api/clothes/unlock/status", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const outTradeNo = String(req.query.out_trade_no || "").trim();
+    const quota = await getWardrobeQuota(user.id);
+    if (!outTradeNo) {
+      return ok(res, { unlocked: quota.unlocked, quota });
+    }
+    const [rows] = await pool.query(
+      "SELECT * FROM alipay_orders WHERE out_trade_no=? AND user_id=? LIMIT 1",
+      [outTradeNo, user.id]
+    );
+    const order = rows[0] || null;
+    ok(res, {
+      unlocked: quota.unlocked,
+      quota,
+      order: order
+        ? {
+            out_trade_no: order.out_trade_no,
+            status: order.status,
+            amount: order.amount,
+            trade_no: order.trade_no,
+          }
+        : null,
+    });
+  } catch (e) {
+    fail(res, "查询失败");
+  }
+});
+
+/**
+ * 演示兜底：未配置支付宝时，仍可用「我已支付」点通（答辩本地演示）
+ * 配置了沙箱后必须走 /unlock/pay，禁止直接 paid:true
+ */
 app.post("/api/clothes/unlock", async (req, res) => {
   try {
     const user = await getUser(req);
@@ -4242,21 +4403,11 @@ app.post("/api/clothes/unlock", async (req, res) => {
     if (Number(user.wardrobe_unlocked) === 1) {
       return ok(res, { unlocked: true }, "已解锁");
     }
-    if (!req.body?.paid) return fail(res, "请先完成支付");
-    await pool.query("UPDATE users SET wardrobe_unlocked=1 WHERE id=?", [user.id]);
-    try {
-      await pool.query(
-        `INSERT INTO platform_fees (user_id, order_id, fee_type, amount, remark)
-         VALUES (?, NULL, 'wardrobe_unlock', ?, ?)`,
-        [
-          user.id,
-          WARDROBE_UNLOCK_FEE,
-          `衣橱永久解锁（免费${WARDROBE_FREE_LIMIT}件后，最多${WARDROBE_MAX_LIMIT}件）`,
-        ]
-      );
-    } catch (_) {
-      /* platform_fees 可能尚未迁移，不影响解锁 */
+    if (alipay.isAlipayConfigured()) {
+      return fail(res, "请使用支付宝沙箱支付解锁", 400);
     }
+    if (!req.body?.paid) return fail(res, "请先完成支付");
+    await markWardrobeUnlocked(user.id, `DEMO${Date.now()}`, null, { demo: true });
     ok(
       res,
       {
@@ -4264,12 +4415,63 @@ app.post("/api/clothes/unlock", async (req, res) => {
         unlockFee: WARDROBE_UNLOCK_FEE,
         maxLimit: WARDROBE_MAX_LIMIT,
         quota: await getWardrobeQuota(user.id),
+        demo: true,
       },
-      `衣橱已永久解锁，最多可存 ${WARDROBE_MAX_LIMIT} 件`
+      `衣橱已永久解锁（演示），最多可存 ${WARDROBE_MAX_LIMIT} 件`
     );
   } catch (e) {
     console.error(e);
     fail(res, "解锁失败");
+  }
+});
+
+/** 支付宝异步通知（必须公网可访问，如 https://yijing.bond/api/alipay/notify） */
+app.post("/api/alipay/notify", async (req, res) => {
+  try {
+    const body = req.body || {};
+    if (!alipay.verifyParams(body)) {
+      console.warn("[alipay notify] sign verify fail");
+      return res.send("fail");
+    }
+    const tradeStatus = String(body.trade_status || "");
+    const outTradeNo = String(body.out_trade_no || "");
+    const tradeNo = String(body.trade_no || "");
+    if (!outTradeNo) return res.send("fail");
+
+    if (tradeStatus !== "TRADE_SUCCESS" && tradeStatus !== "TRADE_FINISHED") {
+      return res.send("success");
+    }
+
+    const [rows] = await pool.query(
+      "SELECT * FROM alipay_orders WHERE out_trade_no=? LIMIT 1",
+      [outTradeNo]
+    );
+    if (!rows.length) {
+      console.warn("[alipay notify] order missing", outTradeNo);
+      return res.send("fail");
+    }
+    const order = rows[0];
+    if (order.status === "paid") return res.send("success");
+
+    const paidAmount = Number(body.total_amount);
+    if (Math.abs(Number(order.amount) - paidAmount) > 0.009) {
+      console.warn("[alipay notify] amount mismatch", order.amount, paidAmount);
+      return res.send("fail");
+    }
+
+    if (order.fee_type === "wardrobe_unlock") {
+      await markWardrobeUnlocked(order.user_id, outTradeNo, tradeNo, body);
+    } else {
+      await pool.query(
+        `UPDATE alipay_orders SET status='paid', trade_no=?, raw_notify=?, paid_at=NOW()
+         WHERE out_trade_no=?`,
+        [tradeNo, JSON.stringify(body), outTradeNo]
+      );
+    }
+    res.send("success");
+  } catch (e) {
+    console.error("[alipay notify]", e);
+    res.send("fail");
   }
 });
 
@@ -4872,7 +5074,11 @@ app.get("*", (req, res, next) => {
   res.sendFile(path.join(ROOT, "index.html"));
 });
 
-Promise.all([scrubMakeupTaxonomy(), ensureBannerAdminPerm()]).finally(() => {
+Promise.all([
+  scrubMakeupTaxonomy(),
+  ensureBannerAdminPerm(),
+  ensureAlipayOrdersTable(),
+]).finally(() => {
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`衣境服务已启动: http://127.0.0.1:${PORT}`);
     console.log(`（已监听 0.0.0.0，可供公网/容器访问）`);
