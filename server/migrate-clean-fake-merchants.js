@@ -54,17 +54,17 @@ const PHONE_RE = /^1[3-9]\d{9}$/;
        HAVING COUNT(*) > 1`
     );
     for (const d of dups) {
-      await c.query(
-        `DELETE FROM merchant_works WHERE merchant_id IN
-         (SELECT id FROM merchants WHERE user_id=? AND id<>?)`,
+      const [old] = await c.query(
+        "SELECT id FROM merchants WHERE user_id=? AND id<>?",
         [d.user_id, d.keep_id]
       );
-      await c.query(
-        `DELETE FROM merchant_reviews WHERE merchant_id IN
-         (SELECT id FROM merchants WHERE user_id=? AND id<>?)`,
-        [d.user_id, d.keep_id]
-      );
-      await c.query("DELETE FROM merchants WHERE user_id=? AND id<>?", [d.user_id, d.keep_id]);
+      const oldIds = old.map((r) => r.id);
+      if (oldIds.length) {
+        const ph = oldIds.map(() => "?").join(",");
+        await c.query(`DELETE FROM merchant_works WHERE merchant_id IN (${ph})`, oldIds);
+        await c.query(`DELETE FROM merchant_reviews WHERE merchant_id IN (${ph})`, oldIds);
+        await c.query(`DELETE FROM merchants WHERE id IN (${ph})`, oldIds);
+      }
       console.log("dedup merchant user", d.user_id, "keep", d.keep_id);
     }
 
