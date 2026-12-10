@@ -1779,13 +1779,39 @@ img, video { max-width: 100%; display: block; }
   color: var(--accent-deep);
   font-weight: 600;
 }
+.order-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 0.78rem;
+}
+.order-card__money {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 0.82rem;
+  color: var(--ink-soft, #6d655c);
+}
+.order-card__money-got {
+  color: var(--accent-deep, #c45c26);
+  font-weight: 600;
+}
+.order-card__money-got em {
+  font-style: normal;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
 .order-card__actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
+  margin-top: 10px;
 }
 .order-action {
   border: 1px solid var(--line);
