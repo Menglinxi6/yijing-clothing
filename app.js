@@ -155,7 +155,7 @@
       startCooldown(60);
       if (data.data?.demo_code) {
         codeHint.hidden = false;
-        codeHint.textContent = `演示验证码：${data.data.demo_code}（未配置阿里云短信）`;
+        codeHint.textContent = `演示验证码：${data.data.demo_code}（演示模式，未配置短信通道）`;
         codeInput.value = String(data.data.demo_code);
       } else {
         codeHint.hidden = false;

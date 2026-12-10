@@ -40,6 +40,7 @@ jobs:
             # shellcheck disable=SC1091
             source /root/yijing.env
             set +a
+            export SPUG_SMS_URL="${{ secrets.SPUG_SMS_URL }}"
             cd /root/yijing-clothing/server
             npm install --omit=dev
 
