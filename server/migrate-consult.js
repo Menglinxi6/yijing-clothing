@@ -1,5 +1,9 @@
-﻿const mysql = require("mysql2/promise");
+﻿/**
+ * conversations.merchant_id 字段 + 给真实手机号管家绑定 user_id（不造假账号）
+ */
+const mysql = require("mysql2/promise");
 const dbCfg = require("./db-config");
+const PHONE_RE = /^1[3-9]\d{9}$/;
 
 (async () => {
   const c = await mysql.createConnection({ ...dbCfg });
@@ -16,22 +20,16 @@ const dbCfg = require("./db-config");
     if (e.code !== "ER_DUP_FIELDNAME") throw e;
   }
 
-  const [merchants] = await c.query("SELECT * FROM merchants ORDER BY id");
+  // 只把「已有真实手机号用户」的管家绑上 user_id，不再为假管家创建账号
+  const [merchants] = await c.query(
+    `SELECT m.id, m.name, m.title, u.id AS uid, u.account
+     FROM merchants m
+     LEFT JOIN users u ON u.id=m.user_id
+     WHERE m.user_id IS NULL`
+  );
   for (const m of merchants) {
-    const account = `merchant_${m.id}@yijing.com`;
-    let userId = m.user_id;
-    if (!userId) {
-      const [exist] = await c.query("SELECT id FROM users WHERE account=?", [account]);
-      if (exist.length) {
-        userId = exist[0].id;
-      } else {
-        const [ins] = await c.query(
-          "INSERT INTO users (nickname, account, password, signature, is_merchant) VALUES (?, ?, ?, ?, 1)",
-          [m.name, account, "123456", m.title || "上门管家", 1]
-        );
-        userId = ins.insertId;
-      }
-      await c.query("UPDATE merchants SET user_id=? WHERE id=?", [userId, m.id]);
+    if (m.uid && PHONE_RE.test(String(m.account || ""))) {
+      await c.query("UPDATE merchants SET user_id=? WHERE id=?", [m.uid, m.id]);
     }
   }
 
