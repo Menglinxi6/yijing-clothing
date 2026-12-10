@@ -45,6 +45,29 @@ const PHONE_RE = /^1[3-9]\d{9}$/;
       console.log("deleted fake merchant users", fakeUids.length);
     }
 
+    // 同一真实用户只保留最新一条管家名片（防止升级+旧假记录并存导致主页空）
+    const [dups] = await c.query(
+      `SELECT user_id, MAX(id) AS keep_id
+       FROM merchants
+       WHERE user_id IS NOT NULL
+       GROUP BY user_id
+       HAVING COUNT(*) > 1`
+    );
+    for (const d of dups) {
+      await c.query(
+        `DELETE FROM merchant_works WHERE merchant_id IN
+         (SELECT id FROM merchants WHERE user_id=? AND id<>?)`,
+        [d.user_id, d.keep_id]
+      );
+      await c.query(
+        `DELETE FROM merchant_reviews WHERE merchant_id IN
+         (SELECT id FROM merchants WHERE user_id=? AND id<>?)`,
+        [d.user_id, d.keep_id]
+      );
+      await c.query("DELETE FROM merchants WHERE user_id=? AND id<>?", [d.user_id, d.keep_id]);
+      console.log("dedup merchant user", d.user_id, "keep", d.keep_id);
+    }
+
     await c.query(
       `UPDATE merchants m
        LEFT JOIN users u ON u.id=m.user_id

@@ -1309,7 +1309,7 @@ app.get("/api/merchants", async (req, res) => {
     const city = String(req.query.city || "").trim();
     const district = String(req.query.district || "").trim();
     const userGeo = parseUserGeo(req);
-    let sql = "SELECT * FROM merchants WHERE status=1";
+    let sql = "SELECT * FROM merchants WHERE status=1 AND user_id IS NOT NULL";
     const params = [];
     if (category && category !== "全部") {
       sql += " AND category=?";
@@ -2626,7 +2626,7 @@ app.post("/api/ai/chat", async (req, res) => {
     let [merchants] = await pool.query(
       `SELECT id, user_id, name, title, category, info, city, address, lng, lat,
               service_radius_km, image_url, sort, status
-       FROM merchants WHERE status=1
+       FROM merchants WHERE status=1 AND user_id IS NOT NULL
        ORDER BY sort ASC, id ASC
        LIMIT 80`
     );
