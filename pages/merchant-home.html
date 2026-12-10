@@ -12,6 +12,12 @@
       width: 84px; height: 84px; border-radius: 50%; object-fit: cover;
       border: 3px solid #fff; box-shadow: 0 6px 18px rgba(0,0,0,.08);
     }
+    .mh-avatar-fallback {
+      width: 84px; height: 84px; border-radius: 50%; margin: 0 auto;
+      display: grid; place-items: center; font-size: 2rem; font-weight: 700;
+      color: #6d655c; background: #ebe4da;
+      border: 3px solid #fff; box-shadow: 0 6px 18px rgba(0,0,0,.08);
+    }
     .mh-name { margin: 10px 0 2px; font-size: 1.15rem; }
     .mh-tags { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin: 8px 0 4px; }
     .mh-tag {
@@ -24,6 +30,7 @@
     .mh-stats span { font-size: .74rem; color: #999; }
     .mh-actions { display: flex; gap: 8px; margin-top: 14px; }
     .mh-actions .btn { flex: 1; }
+    .mh-actions .btn.is-on { background: #eef4ef; color: #2f4a3c; border-color: #b9d2c1; }
     .mh-tabbar { display: flex; justify-content: center; gap: 24px; margin: 16px 0 6px; border-bottom: 1px solid var(--line); }
     .mh-tab { padding: 8px 2px; font-size: .9rem; color: #888; cursor: pointer; position: relative; }
     .mh-tab.is-active { color: var(--ink); font-weight: 600; }
@@ -141,7 +148,9 @@
       const loc = [m.city, m.address].filter(Boolean).join(" · ");
       document.getElementById("head").innerHTML = `
         <div class="card mh-head">
-          <img class="mh-avatar" src="${esc(m.image_url || "")}" alt="${esc(m.name)}" />
+          ${m.image_url
+            ? `<img class="mh-avatar" src="${esc(m.image_url)}" alt="${esc(m.name)}" />`
+            : `<div class="mh-avatar-fallback">${esc(String(m.name || "管").slice(0, 1))}</div>`}
           <h2 class="mh-name">${esc(m.name || "认证管家")}</h2>
           <div class="mh-tags">
             ${m.category ? `<span class="mh-tag">${esc(m.category)}</span>` : ""}
@@ -151,19 +160,31 @@
           ${loc ? `<div class="muted" style="font-size:.8rem">📍 ${esc(loc)}</div>` : ""}
           <p class="mh-info">${esc(m.info || "认证上门管家")}</p>
           <div class="mh-stats">
+            <div><b>${Number(data.fans_count) || 0}</b><span>粉丝</span></div>
             <div><b>${state.posts.length}</b><span>服务宣传</span></div>
-            <div><b>${state.works.length}</b><span>作品</span></div>
             <div><b>${Number(data.review_count) || 0}</b><span>评价</span></div>
           </div>
           <div class="mh-actions">
-            <button class="btn btn--soft" type="button" id="reviews-btn">用户评价</button>
-            <button class="btn btn--green" type="button" id="chat-btn">私聊沟通</button>
+            <button class="btn btn--soft ${data.followed ? "is-on" : ""}" type="button" id="follow-btn">${data.followed ? "已关注" : "+ 关注"}</button>
+            <button class="btn btn--soft" type="button" id="chat-btn">私聊</button>
+            <button class="btn btn--green" type="button" id="book-btn">预约上门</button>
           </div>
         </div>
       `;
 
-      document.getElementById("reviews-btn").onclick = () => {
-        location.href = withFrom(`/pages/merchant-reviews.html?id=${id}`);
+      document.getElementById("follow-btn").onclick = async () => {
+        if (!m.user_id) return toast("该管家暂不可关注");
+        const btn = document.getElementById("follow-btn");
+        btn.disabled = true;
+        try {
+          const r = await api(`/api/follow/${m.user_id}`, { method: "POST" });
+          btn.textContent = r.followed ? "已关注" : "+ 关注";
+          btn.classList.toggle("is-on", !!r.followed);
+        } catch (err) {
+          toast(err.message || "操作失败");
+        } finally {
+          btn.disabled = false;
+        }
       };
       document.getElementById("chat-btn").onclick = async () => {
         const btn = document.getElementById("chat-btn");
@@ -179,7 +200,32 @@
         } catch (err) {
           toast(err.message || "无法联系");
           btn.disabled = false;
-          btn.textContent = "私聊沟通";
+          btn.textContent = "私聊";
+        }
+      };
+      document.getElementById("book-btn").onclick = async () => {
+        const btn = document.getElementById("book-btn");
+        btn.disabled = true;
+        btn.textContent = "创建中...";
+        try {
+          const price = window.prompt("请输入双方谈妥的服务价格（元）：", "129");
+          if (price === null) return;
+          const amount = Number(price);
+          if (!amount || amount <= 0) return toast("请输入有效价格");
+          const order = await api("/api/orders", {
+            method: "POST",
+            body: {
+              merchant_id: Number(id),
+              title: `预约${m.name || "管家"}·上门管家`,
+              amount,
+            },
+          });
+          location.href = `/pages/pay.html?id=${order.id}`;
+        } catch (err) {
+          toast(err.message || "预约失败");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "预约上门";
         }
       };
 

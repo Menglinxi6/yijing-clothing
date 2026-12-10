@@ -12,8 +12,6 @@ const scripts = [
   "migrate-read.js",
   "migrate-review.js",
   "migrate-consult.js",
-  "migrate-merchant-category.js",
-  "migrate-merchant-showcase.js",
   "migrate-admin.js",
   "set-admin-phone.js",
   "migrate-rbac.js",
@@ -32,6 +30,7 @@ const scripts = [
   "migrate-post-text.js",
   "migrate-ai-chat.js",
   "migrate-clear-feed-posts.js",
+  "migrate-clean-fake-merchants.js",
   "migrate-real-avatar.js",
 ];
 

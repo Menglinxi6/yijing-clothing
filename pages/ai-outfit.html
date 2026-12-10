@@ -80,12 +80,20 @@
       gap: 10px;
       align-items: center;
     }
-    .butler-push img {
+    .butler-push img,
+    .butler-push .avatar-fallback {
       width: 64px;
       height: 64px;
       border-radius: 12px;
       object-fit: cover;
       background: #ebe4da;
+    }
+    .butler-push .avatar-fallback {
+      display: grid;
+      place-items: center;
+      font-size: 1.4rem;
+      color: #6d655c;
+      font-weight: 700;
     }
     .butler-push strong {
       display: block;
@@ -308,12 +316,21 @@
       align-items: center;
       margin-bottom: 12px;
     }
-    .sheet__head img {
+    .sheet__head img,
+    .sheet__head .avatar-fallback {
       width: 72px;
       height: 72px;
       border-radius: 14px;
       object-fit: cover;
       background: #ebe4da;
+    }
+    .sheet__head .avatar-fallback {
+      display: grid;
+      place-items: center;
+      font-size: 1.7rem;
+      font-weight: 700;
+      color: #6d655c;
+      flex-shrink: 0;
     }
     .sheet__head h3 { margin: 0 0 4px; font-size: 1.05rem; }
     .sheet__close {
@@ -693,11 +710,8 @@
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "butler-push";
-        const avatarHtml = b.image_url
-          ? `<img src="${b.image_url}" alt="" />`
-          : `<span class="avatar">${(b.name || "管").slice(0, 1)}</span>`;
         btn.innerHTML = `
-          ${avatarHtml}
+          ${b.image_url ? `<img src="${b.image_url}" alt="" />` : `<div class="avatar-fallback">${String(b.name || "管").slice(0, 1)}</div>`}
           <div>
             <strong>${b.name || "认证管家"}</strong>
             <div class="meta">${b.category || "服务"} · ${b.title || "上门管家"}${dist}<br/>${b.reason || "点击查看主页并联系"}</div>
@@ -735,7 +749,7 @@
       const loc = [b.city, b.address].filter(Boolean).join(" · ");
       panel.innerHTML = `
         <div class="sheet__head">
-          ${b.image_url ? `<img src="${b.image_url}" alt="" />` : `<span class="avatar">${(b.name || "管").slice(0, 1)}</span>`}
+          ${b.image_url ? `<img src="${b.image_url}" alt="" />` : `<div class="avatar-fallback">${String(b.name || "管").slice(0, 1)}</div>`}
           <div style="min-width:0;flex:1">
             <h3>${b.name || "认证管家"}</h3>
             <p class="muted" style="margin:0;font-size:0.82rem">${b.category || ""} · ${b.title || ""}</p>

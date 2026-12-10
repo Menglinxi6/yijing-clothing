@@ -1206,6 +1206,7 @@ app.post("/api/merchant/upgrade", async (req, res) => {
     await pool.query("UPDATE users SET is_merchant=1 WHERE id=?", [user.id]);
 
     const name = user.nickname || "新管家";
+    const avatar = String(user.avatar || "");
     const [exist] = await pool.query(
       "SELECT id FROM merchants WHERE user_id=? LIMIT 1",
       [user.id]
@@ -1214,16 +1215,16 @@ app.post("/api/merchant/upgrade", async (req, res) => {
       await pool.query(
         `UPDATE merchants
          SET name=?, title=?, category=?, info=?, city=?, address=?, lng=?, lat=?,
-             service_radius_km=?, status=1
+             service_radius_km=?, image_url=?, status=1
          WHERE id=?`,
-        [name, title, category, info, city, address, lng, lat, radius, exist[0].id]
+        [name, title, category, info, city, address, lng, lat, radius, avatar, exist[0].id]
       );
     } else {
       await pool.query(
         `INSERT INTO merchants
          (user_id, name, title, category, info, city, address, lng, lat, service_radius_km, image_url, sort, status)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 99, 1)`,
-        [user.id, name, title, category, info, city, address, lng, lat, radius, user.avatar || ""]
+        [user.id, name, title, category, info, city, address, lng, lat, radius, avatar]
       );
     }
 
@@ -1285,9 +1286,9 @@ app.put("/api/merchant/location", async (req, res) => {
 
     await pool.query(
       `UPDATE merchants
-       SET city=?, address=?, lng=?, lat=?, service_radius_km=?, image_url=?
+       SET city=?, address=?, lng=?, lat=?, service_radius_km=?
        WHERE user_id=?`,
-      [city, address, lng, lat, radius, user.avatar || "", user.id]
+      [city, address, lng, lat, radius, user.id]
     );
     const [rows] = await pool.query(
       `SELECT id, city, address, lng, lat, service_radius_km
@@ -1489,7 +1490,32 @@ app.get("/api/merchants/:id/home", async (req, res) => {
       [merchantId, merchantId]
     );
 
-    ok(res, { merchant: m, posts, works, review_count: Number(cnt?.review_count) || 0 });
+    const me = await getUser(req);
+    let followed = false;
+    let fans_count = 0;
+    if (m.user_id) {
+      const [[fc]] = await pool.query(
+        "SELECT COUNT(*) AS c FROM follows WHERE following_id=?",
+        [m.user_id]
+      );
+      fans_count = Number(fc?.c) || 0;
+      if (me) {
+        const [fr] = await pool.query(
+          "SELECT id FROM follows WHERE follower_id=? AND following_id=? LIMIT 1",
+          [me.id, m.user_id]
+        );
+        followed = fr.length > 0;
+      }
+    }
+
+    ok(res, {
+      merchant: m,
+      posts,
+      works,
+      review_count: Number(cnt?.review_count) || 0,
+      fans_count,
+      followed,
+    });
   } catch (e) {
     console.error(e);
     fail(res, "获取管家主页失败");

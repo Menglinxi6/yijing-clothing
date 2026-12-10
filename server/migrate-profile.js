@@ -51,16 +51,6 @@ const dbCfg = require("./db-config");
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
 
-  const [cnt] = await c.query("SELECT COUNT(*) AS c FROM merchants");
-  if (cnt[0].c === 0) {
-    await c.query(
-      `INSERT INTO merchants (name, title, info, image_url, sort) VALUES
-      ('林婉清', '资深形象管家', '擅长职场通勤与衣橱整理，提供上门搭配与收纳服务', '/assets/merchants/butler1.jpg', 1),
-      ('苏沐禾', '衣橱管理顾问', '基础款重塑、季节换季整理，让衣柜更清爽好搭', '/assets/merchants/butler2.jpg', 2),
-      ('周予安', '穿搭造型师', '根据身型脸型定制方案，上门试穿指导与采购建议', '/assets/merchants/butler3.png', 3)`
-    );
-  }
-
   console.log("profile migrate done");
   await c.end();
 })().catch((e) => {
