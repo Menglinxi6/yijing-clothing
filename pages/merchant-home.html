@@ -141,7 +141,7 @@
       const loc = [m.city, m.address].filter(Boolean).join(" · ");
       document.getElementById("head").innerHTML = `
         <div class="card mh-head">
-          <img class="mh-avatar" src="${esc(m.image_url || "/assets/merchants/butler1.jpg")}" alt="${esc(m.name)}" />
+          <img class="mh-avatar" src="${esc(m.image_url || "")}" alt="${esc(m.name)}" />
           <h2 class="mh-name">${esc(m.name || "认证管家")}</h2>
           <div class="mh-tags">
             ${m.category ? `<span class="mh-tag">${esc(m.category)}</span>` : ""}

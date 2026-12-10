@@ -693,8 +693,11 @@
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "butler-push";
+        const avatarHtml = b.image_url
+          ? `<img src="${b.image_url}" alt="" />`
+          : `<span class="avatar">${(b.name || "管").slice(0, 1)}</span>`;
         btn.innerHTML = `
-          <img src="${b.image_url || "/assets/merchants/butler1.jpg"}" alt="" />
+          ${avatarHtml}
           <div>
             <strong>${b.name || "认证管家"}</strong>
             <div class="meta">${b.category || "服务"} · ${b.title || "上门管家"}${dist}<br/>${b.reason || "点击查看主页并联系"}</div>
@@ -732,7 +735,7 @@
       const loc = [b.city, b.address].filter(Boolean).join(" · ");
       panel.innerHTML = `
         <div class="sheet__head">
-          <img src="${b.image_url || "/assets/merchants/butler1.jpg"}" alt="" />
+          ${b.image_url ? `<img src="${b.image_url}" alt="" />` : `<span class="avatar">${(b.name || "管").slice(0, 1)}</span>`}
           <div style="min-width:0;flex:1">
             <h3>${b.name || "认证管家"}</h3>
             <p class="muted" style="margin:0;font-size:0.82rem">${b.category || ""} · ${b.title || ""}</p>

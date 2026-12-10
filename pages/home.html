@@ -105,7 +105,9 @@
 
     function renderPost(p) {
       const isMine = Number(p.user_id) === Number(user.id);
-      const avatarUrl = p.avatar || p.merchant_image || "";
+      const rawAvatar = p.avatar || p.merchant_image || "";
+      const isFakeAvatar = !rawAvatar || /\/assets\/merchants\//.test(rawAvatar);
+      const avatarUrl = isFakeAvatar ? "" : rawAvatar;
       const avatarHtml = avatarUrl
         ? `<img src="${avatarUrl}" alt="">`
         : (p.nickname || "?").slice(0, 1);

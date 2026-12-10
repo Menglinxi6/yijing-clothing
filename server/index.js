@@ -1222,8 +1222,8 @@ app.post("/api/merchant/upgrade", async (req, res) => {
       await pool.query(
         `INSERT INTO merchants
          (user_id, name, title, category, info, city, address, lng, lat, service_radius_km, image_url, sort, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '/assets/merchants/butler1.jpg', 99, 1)`,
-        [user.id, name, title, category, info, city, address, lng, lat, radius]
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 99, 1)`,
+        [user.id, name, title, category, info, city, address, lng, lat, radius, user.avatar || ""]
       );
     }
 
@@ -1285,9 +1285,9 @@ app.put("/api/merchant/location", async (req, res) => {
 
     await pool.query(
       `UPDATE merchants
-       SET city=?, address=?, lng=?, lat=?, service_radius_km=?
+       SET city=?, address=?, lng=?, lat=?, service_radius_km=?, image_url=?
        WHERE user_id=?`,
-      [city, address, lng, lat, radius, user.id]
+      [city, address, lng, lat, radius, user.avatar || "", user.id]
     );
     const [rows] = await pool.query(
       `SELECT id, city, address, lng, lat, service_radius_km

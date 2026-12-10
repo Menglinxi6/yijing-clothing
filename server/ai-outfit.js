@@ -46,7 +46,7 @@ function publicButler(m, reason) {
     info: m.info || "",
     city: m.city || "",
     address: m.address || "",
-    image_url: m.image_url || "/assets/merchants/butler1.jpg",
+    image_url: m.image_url || "",
     distance_km: m.distance_km != null ? Number(m.distance_km) : null,
     service_radius_km: m.service_radius_km != null ? Number(m.service_radius_km) : null,
     reason: reason || "符合你的需求，且在服务半径内",
