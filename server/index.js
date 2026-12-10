@@ -1477,16 +1477,17 @@ app.get("/api/merchants/:id/home", async (req, res) => {
         );
         posts = rows;
       } catch (e) {
-        if (e.code !== "ER_BAD_FIELD_ERROR") throw e;
-        const [rows] = await pool.query(
-          `SELECT id, content, media_url, media_type, city, address, like_count, comment_count, created_at
-           FROM posts
-           WHERE user_id=?
-           ORDER BY created_at DESC, id DESC
-           LIMIT 30`,
-          [m.user_id]
-        );
-        posts = rows;
+        // 列/表缺失时降级：只取最通用字段，绝不因 schema 差异导致 500
+        if (e.code !== "ER_BAD_FIELD_ERROR" && e.code !== "ER_NO_SUCH_TABLE") throw e;
+        try {
+          const [rows] = await pool.query(
+            `SELECT * FROM posts WHERE user_id=? ORDER BY created_at DESC, id DESC LIMIT 30`,
+            [m.user_id]
+          );
+          posts = rows;
+        } catch (_) {
+          posts = [];
+        }
       }
     }
 
