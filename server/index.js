@@ -1556,6 +1556,46 @@ app.get("/api/merchants/:id/home", async (req, res) => {
   }
 });
 
+/** 诊断：管家主页每步执行结果（仅调试，看哪一步挂） */
+app.get("/api/debug/merchant-home/:id", async (req, res) => {
+  const out = { steps: [] };
+  const step = async (name, fn) => {
+    try {
+      const v = await fn();
+      out.steps.push({ name, ok: true, info: v });
+      return v;
+    } catch (e) {
+      out.steps.push({ name, ok: false, error: e.message, code: e.code });
+      return null;
+    }
+  };
+  const merchantId = Number(req.params.id);
+  const m = await step("merchant", () =>
+    pool.query("SELECT * FROM merchants WHERE id=? AND status=1", [merchantId]).then((r) => r[0][0] || null)
+  );
+  if (m?.user_id) {
+    await step("posts", () =>
+      pool.query("SELECT COUNT(*) AS c FROM posts WHERE user_id=?", [m.user_id]).then((r) => r[0][0])
+    );
+    await step("user", () =>
+      pool.query("SELECT id, nickname, account, is_merchant, avatar FROM users WHERE id=?", [m.user_id]).then((r) => r[0][0] || null)
+    );
+  }
+  await step("works", () =>
+    pool.query("SELECT COUNT(*) AS c FROM merchant_works WHERE merchant_id=?", [merchantId]).then((r) => r[0][0])
+  );
+  await step("reviews", () =>
+    pool.query("SELECT COUNT(*) AS c FROM merchant_reviews WHERE merchant_id=?", [merchantId]).then((r) => r[0][0])
+  );
+  await step("orders", () =>
+    pool.query("SELECT COUNT(*) AS c FROM orders WHERE merchant_id=? AND status='已评价'", [merchantId]).then((r) => r[0][0])
+  );
+  await step("follows", () =>
+    pool.query("SELECT COUNT(*) AS c FROM follows WHERE following_id=?", [m?.user_id || 0]).then((r) => r[0][0])
+  );
+  ok(res, out);
+});
+
 app.get("/api/merchant-categories", async (_req, res) => {
   try {
     ok(res, ["全部", ...BUTLER_MERCHANT_CATEGORIES]);
