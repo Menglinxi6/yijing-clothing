@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 管家主页</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+  <style>
+    .mh-head { text-align: center; padding: 8px 0 4px; }
+    .mh-avatar {
+      width: 84px; height: 84px; border-radius: 50%; object-fit: cover;
+      border: 3px solid #fff; box-shadow: 0 6px 18px rgba(0,0,0,.08);
+    }
+    .mh-name { margin: 10px 0 2px; font-size: 1.15rem; }
+    .mh-tags { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin: 8px 0 4px; }
+    .mh-tag {
+      font-size: .74rem; padding: 3px 10px; border-radius: 999px;
+      background: #f3efe8; color: #7a5c3e;
+    }
+    .mh-info { margin: 8px 0 0; font-size: .88rem; line-height: 1.55; color: #444; }
+    .mh-stats { display: flex; justify-content: space-around; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); }
+    .mh-stats b { display: block; font-size: 1.05rem; }
+    .mh-stats span { font-size: .74rem; color: #999; }
+    .mh-actions { display: flex; gap: 8px; margin-top: 14px; }
+    .mh-actions .btn { flex: 1; }
+    .mh-tabbar { display: flex; justify-content: center; gap: 24px; margin: 16px 0 6px; border-bottom: 1px solid var(--line); }
+    .mh-tab { padding: 8px 2px; font-size: .9rem; color: #888; cursor: pointer; position: relative; }
+    .mh-tab.is-active { color: var(--ink); font-weight: 600; }
+    .mh-tab.is-active::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--accent); border-radius: 2px; }
+    .mh-post {
+      padding: 12px 4px; border-bottom: 1px solid var(--line);
+    }
+    .mh-post__top { display: flex; justify-content: space-between; font-size: .78rem; color: #999; margin-bottom: 6px; }
+    .mh-post p { margin: 0 0 8px; white-space: pre-wrap; }
+    .mh-post img { width: 100%; border-radius: 12px; display: block; }
+    .mh-works { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .mh-work img { width: 100%; height: 130px; object-fit: cover; border-radius: 12px; }
+    .mh-work strong { display: block; font-size: .86rem; margin-top: 6px; }
+    .mh-work span { font-size: .76rem; color: #888; }
+  </style>
+</head>
+<body>
+  <div class="app-shell" style="padding-bottom:24px">
+    <header class="topbar">
+      <button class="icon-btn icon-btn--ghost" type="button" id="back-btn">←</button>
+      <h1>管家主页</h1>
+      <span style="width:36px"></span>
+    </header>
+
+    <section class="section" id="head"><div class="muted">加载中...</div></section>
+
+    <div class="mh-tabbar" id="tabs">
+      <div class="mh-tab is-active" data-tab="posts">服务宣传</div>
+      <div class="mh-tab" data-tab="works">作品</div>
+    </div>
+
+    <section class="section" id="list" style="margin-top:4px"></section>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/common.js?v=nav4"></script>
+  <script>
+    requireLogin();
+    const id = new URLSearchParams(location.search).get("id");
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1600);
+    }
+    function esc(s) {
+      return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    document.getElementById("back-btn").onclick = () => goBack("/pages/share.html");
+
+    let state = { posts: [], works: [], tab: "posts" };
+
+    function renderList() {
+      const box = document.getElementById("list");
+      if (state.tab === "posts") {
+        if (!state.posts.length) {
+          box.innerHTML = `<div class="card"><div class="empty">这位管家还没有发布服务宣传</div></div>`;
+          return;
+        }
+        box.innerHTML = state.posts
+          .map((p) => {
+            const loc = [p.city, p.address].filter(Boolean).join(" · ");
+            const media = p.media_url
+              ? (p.media_type === "video"
+                  ? `<video src="${esc(p.media_url)}" controls playsinline style="width:100%;border-radius:12px;display:block"></video>`
+                  : `<img src="${esc(p.media_url)}" alt="" />`)
+              : "";
+            return `
+              <article class="mh-post">
+                <div class="mh-post__top">
+                  <span>${esc(p.post_type || (loc ? "" : "服务宣传"))}${loc ? " · 📍 " + esc(loc) : ""}</span>
+                  <span>${formatTime(p.created_at)}</span>
+                </div>
+                ${p.content ? `<p>${esc(p.content)}</p>` : ""}
+                ${media}
+                <div class="muted" style="margin-top:6px;font-size:.78rem">赞 ${p.like_count || 0} · 评论 ${p.comment_count || 0}</div>
+              </article>`;
+          })
+          .join("");
+      } else {
+        if (!state.works.length) {
+          box.innerHTML = `<div class="card"><div class="empty">还没有作品</div></div>`;
+          return;
+        }
+        box.innerHTML = `<div class="mh-works">${state.works
+          .map(
+            (w) => `
+            <article class="mh-work">
+              <img src="${esc(w.image_url)}" alt="${esc(w.title)}" />
+              <strong>${esc(w.title)}</strong>
+              <span>${esc(w.description || "")}</span>
+            </article>`
+          )
+          .join("")}</div>`;
+      }
+    }
+
+    document.getElementById("tabs").addEventListener("click", (e) => {
+      const t = e.target.closest(".mh-tab");
+      if (!t) return;
+      state.tab = t.dataset.tab;
+      document.querySelectorAll(".mh-tab").forEach((el) => el.classList.toggle("is-active", el === t));
+      renderList();
+    });
+
+    async function load() {
+      if (!id) return toast("缺少管家信息");
+      const data = await api(`/api/merchants/${id}/home`);
+      const m = data.merchant || {};
+      state.posts = data.posts || [];
+      state.works = data.works || [];
+
+      const loc = [m.city, m.address].filter(Boolean).join(" · ");
+      document.getElementById("head").innerHTML = `
+        <div class="card mh-head">
+          <img class="mh-avatar" src="${esc(m.image_url || "/assets/merchants/butler1.jpg")}" alt="${esc(m.name)}" />
+          <h2 class="mh-name">${esc(m.name || "认证管家")}</h2>
+          <div class="mh-tags">
+            ${m.category ? `<span class="mh-tag">${esc(m.category)}</span>` : ""}
+            ${m.title ? `<span class="mh-tag">${esc(m.title)}</span>` : ""}
+            ${m.service_radius_km ? `<span class="mh-tag">服务半径 ${esc(m.service_radius_km)}km</span>` : ""}
+          </div>
+          ${loc ? `<div class="muted" style="font-size:.8rem">📍 ${esc(loc)}</div>` : ""}
+          <p class="mh-info">${esc(m.info || "认证上门管家")}</p>
+          <div class="mh-stats">
+            <div><b>${state.posts.length}</b><span>服务宣传</span></div>
+            <div><b>${state.works.length}</b><span>作品</span></div>
+            <div><b>${Number(data.review_count) || 0}</b><span>评价</span></div>
+          </div>
+          <div class="mh-actions">
+            <button class="btn btn--soft" type="button" id="reviews-btn">用户评价</button>
+            <button class="btn btn--green" type="button" id="chat-btn">私聊沟通</button>
+          </div>
+        </div>
+      `;
+
+      document.getElementById("reviews-btn").onclick = () => {
+        location.href = withFrom(`/pages/merchant-reviews.html?id=${id}`);
+      };
+      document.getElementById("chat-btn").onclick = async () => {
+        const btn = document.getElementById("chat-btn");
+        btn.disabled = true;
+        btn.textContent = "连接中...";
+        try {
+          const d = await api(`/api/merchants/${id}/consult`, { method: "POST" });
+          location.href = withFrom(
+            `/pages/chat-room.html?id=${d.conversation_id}` +
+              `&name=${encodeURIComponent(d.merchant_name || m.name || "管家")}` +
+              `&merchant=1`
+          );
+        } catch (err) {
+          toast(err.message || "无法联系");
+          btn.disabled = false;
+          btn.textContent = "私聊沟通";
+        }
+      };
+
+      renderList();
+    }
+
+    load().catch((e) => toast(e.message));
+  </script>
+</body>
+</html>

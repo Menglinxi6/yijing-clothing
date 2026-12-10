@@ -6,6 +6,7 @@ const PAGE_PARENT = {
   "/pages/post-detail.html": "/pages/community.html",
   "/pages/user-home.html": "/pages/mine.html",
   "/pages/merchant-works.html": "/pages/share.html",
+  "/pages/merchant-home.html": "/pages/share.html",
   "/pages/merchant-reviews.html": "/pages/share.html",
   "/pages/order-detail.html": "/pages/my-orders.html",
   "/pages/chat-room.html": "/pages/chat.html",

@@ -701,7 +701,9 @@
           </div>
           <div class="go">查看</div>
         `;
-        btn.onclick = () => openButlerSheet(b.id);
+        btn.onclick = () => {
+          location.href = withFrom(`/pages/merchant-home.html?id=${b.merchant_id}`);
+        };
         stack.appendChild(btn);
       });
       messagesEl.appendChild(stack);
@@ -753,7 +755,7 @@
         if (e.target === sheet) closeSheet();
       };
       document.getElementById("go-profile").onclick = () => {
-        location.href = withFrom(b.profile_url || `/pages/merchant-works.html?id=${b.merchant_id}`);
+        location.href = withFrom(`/pages/merchant-home.html?id=${b.merchant_id}`);
       };
       document.getElementById("go-reviews").onclick = () => {
         location.href = withFrom(b.reviews_url || `/pages/merchant-reviews.html?id=${b.merchant_id}`);

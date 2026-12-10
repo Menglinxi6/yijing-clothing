@@ -72,6 +72,23 @@ function scoreButler(m, needText, preferCat) {
   return score;
 }
 
+function buildReason(m, needText, preferCat, score) {
+  const bits = [];
+  const blob = `${m.title || ""}${m.category || ""}${m.info || ""}`;
+  const hitNeed =
+    (/衣橱|收纳|整理/.test(needText) && /衣橱|收纳|整理/.test(blob)) ||
+    (/形象|穿搭|搭配|造型|面试|开会|出游/.test(needText) && /形象|穿搭|搭配|造型/.test(blob));
+  if (hitNeed) bits.push(`擅长${m.title || m.category || "相关服务"}`);
+  else if (preferCat && m.category === preferCat) bits.push(`与你选的「${preferCat}」一致`);
+  if (m.distance_km != null) bits.push(`距你 ${m.distance_km}km`);
+  if (m.service_radius_km != null && m.distance_km != null && m.distance_km <= m.service_radius_km)
+    bits.push(`在服务半径 ${m.service_radius_km}km 内`);
+  if (m.user_id) bits.push("可在线沟通");
+  if (!bits.length) bits.push("综合匹配度靠前");
+  else if (score >= 8) bits.push("匹配度高");
+  return bits.join(" · ");
+}
+
 function rankButlers(merchants, needText, preferCat, limit = 3) {
   return [...(merchants || [])]
     .map((m) => ({
@@ -80,14 +97,7 @@ function rankButlers(merchants, needText, preferCat, limit = 3) {
     }))
     .sort((a, b) => b.score - a.score || (a.m.distance_km ?? 999) - (b.m.distance_km ?? 999))
     .slice(0, limit)
-    .map(({ m, score }) => {
-      const bits = [];
-      if (preferCat && m.category === preferCat) bits.push(`擅长「${preferCat}」`);
-      if (m.distance_km != null) bits.push(`距你约 ${m.distance_km}km`);
-      if (m.city) bits.push(m.city);
-      bits.push(score >= 8 ? "匹配度高" : "可供参考");
-      return publicButler(m, bits.join(" · "));
-    });
+    .map(({ m, score }) => publicButler(m, buildReason(m, needText, preferCat, score)));
 }
 
 function hydrateButlersByIds(ids, merchants, reasons = {}) {
