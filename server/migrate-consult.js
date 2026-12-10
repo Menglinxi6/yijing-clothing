@@ -1,4 +1,4 @@
-﻿/**
+/**
  * conversations.merchant_id 字段 + 给真实手机号管家绑定 user_id（不造假账号）
  */
 const mysql = require("mysql2/promise");

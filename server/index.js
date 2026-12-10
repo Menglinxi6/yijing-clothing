@@ -1466,15 +1466,28 @@ app.get("/api/merchants/:id/home", async (req, res) => {
 
     let posts = [];
     if (m.user_id) {
-      const [rows] = await pool.query(
-        `SELECT id, content, media_url, media_type, post_type, city, address, like_count, comment_count, created_at
-         FROM posts
-         WHERE user_id=?
-         ORDER BY created_at DESC, id DESC
-         LIMIT 30`,
-        [m.user_id]
-      );
-      posts = rows;
+      try {
+        const [rows] = await pool.query(
+          `SELECT id, content, media_url, media_type, post_type, city, address, like_count, comment_count, created_at
+           FROM posts
+           WHERE user_id=?
+           ORDER BY created_at DESC, id DESC
+           LIMIT 30`,
+          [m.user_id]
+        );
+        posts = rows;
+      } catch (e) {
+        if (e.code !== "ER_BAD_FIELD_ERROR") throw e;
+        const [rows] = await pool.query(
+          `SELECT id, content, media_url, media_type, city, address, like_count, comment_count, created_at
+           FROM posts
+           WHERE user_id=?
+           ORDER BY created_at DESC, id DESC
+           LIMIT 30`,
+          [m.user_id]
+        );
+        posts = rows;
+      }
     }
 
     const [works] = await pool.query(
