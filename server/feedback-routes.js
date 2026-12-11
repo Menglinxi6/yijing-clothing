@@ -5,9 +5,32 @@
 module.exports = function registerFeedbackRoutes(app, deps) {
   const { pool, getUser, requirePerm, ok, fail } = deps;
 
+  /**
+   * 兜底建表：迁移脚本没跑成功时，首次访问自动建表，
+   * 避免用户看到「反馈功能未初始化」。只会执行一次。
+   */
+  let tableReady = false;
+  async function ensureFeedbacksTable() {
+    if (tableReady) return;
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS feedbacks (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        sender VARCHAR(10) NOT NULL DEFAULT 'user',
+        content TEXT NOT NULL,
+        is_read TINYINT NOT NULL DEFAULT 0,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_fb_user (user_id, id),
+        INDEX idx_fb_unread (user_id, sender, is_read)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    `);
+    tableReady = true;
+  }
+
   /** 用户提交反馈 */
   app.post("/api/feedback", async (req, res) => {
     try {
+      await ensureFeedbacksTable();
       const user = await getUser(req);
       if (!user) return fail(res, "请先登录", 401);
       const content = String(req.body?.content || "").trim();
@@ -28,6 +51,7 @@ module.exports = function registerFeedbackRoutes(app, deps) {
   /** 用户查看自己的反馈会话（含后台回复） */
   app.get("/api/feedback/mine", async (req, res) => {
     try {
+      await ensureFeedbacksTable();
       const user = await getUser(req);
       if (!user) return fail(res, "请先登录", 401);
       const [rows] = await pool.query(
@@ -49,6 +73,7 @@ module.exports = function registerFeedbackRoutes(app, deps) {
   /** 用户：未读官方回复数（用于「我的」角标） */
   app.get("/api/feedback/unread", async (req, res) => {
     try {
+      await ensureFeedbacksTable();
       const user = await getUser(req);
       if (!user) return fail(res, "请先登录", 401);
       const [[row]] = await pool.query(
@@ -66,6 +91,7 @@ module.exports = function registerFeedbackRoutes(app, deps) {
   /** 后台：按用户汇总的反馈会话列表 */
   app.get("/api/admin/feedbacks", async (req, res) => {
     try {
+      await ensureFeedbacksTable();
       const user = await getUser(req);
       if (!user) return fail(res, "请先登录", 401);
       if (!(await requirePerm(user, "admin.feedbacks"))) return fail(res, "无权限", 403);
@@ -120,6 +146,7 @@ module.exports = function registerFeedbackRoutes(app, deps) {
   app.get("/api/admin/feedbacks/:userId", async (req, res) => {
     const uid = Number(req.params.userId);
     try {
+      await ensureFeedbacksTable();
       const user = await getUser(req);
       if (!user) return fail(res, "请先登录", 401);
       if (!(await requirePerm(user, "admin.feedbacks"))) return fail(res, "无权限", 403);
@@ -147,6 +174,7 @@ module.exports = function registerFeedbackRoutes(app, deps) {
   /** 后台：回复某用户 */
   app.post("/api/admin/feedbacks/:userId/reply", async (req, res) => {
     try {
+      await ensureFeedbacksTable();
       const user = await getUser(req);
       if (!user) return fail(res, "请先登录", 401);
       if (!(await requirePerm(user, "admin.feedbacks"))) return fail(res, "无权限", 403);
