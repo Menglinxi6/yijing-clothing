@@ -308,7 +308,11 @@
     (async () => {
       try {
         const d = await api("/api/feedback/unread");
-        setMenuBadge(document.getElementById("feedback-btn"), Number(d?.count) || 0);
+        setMenuBadge(document.getElementById("feedback-btn"), Number(d?.count) || 0, {
+          right: "-6px",
+          top: "-4px",
+          offsetY: "0",
+        });
       } catch (_) {}
     })();
   </script>

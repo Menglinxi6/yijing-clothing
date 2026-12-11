@@ -539,7 +539,7 @@ function bottomNav(active, unreadCount) {
   return `<nav class="tabbar tabbar--5">${items
     .map((item) => {
       const showBadge = item.badge && unread > 0;
-      const badgeText = unread > 99 ? "+99" : `+${unread}`;
+      const badgeText = unread > 99 ? "99+" : `${unread}`;
       return `<a class="tabbar__item ${item.key === current ? "is-active" : ""}" href="${item.href}">
           <span class="tabbar__icon-wrap">
             <span class="tabbar__icon">${item.icon}</span>
@@ -575,7 +575,7 @@ async function refreshUnreadBadge() {
           badge.className = "tabbar__badge";
           wrap.appendChild(badge);
         }
-        badge.textContent = count > 99 ? "+99" : `+${count}`;
+        badge.textContent = count > 99 ? "99+" : `${count}`;
       } else if (badge) {
         badge.remove();
       }
@@ -593,8 +593,8 @@ async function mountBottomNav(active, elId = "tabbar") {
   await refreshUnreadBadge();
 }
 
-/** 给「我的」类菜单项挂/清角标；count>0 才显示 */
-function setMenuBadge(el, count, { text } = {}) {
+/** 给「我的」类菜单项挂/清角标；count>0 才显示（微信样式：右侧小红圆点） */
+function setMenuBadge(el, count, { text, right = "30px", top = "50%", offsetY = "-50%" } = {}) {
   if (!el) return;
   const n = Math.max(0, Number(count) || 0);
   let badge = el.querySelector(".menu-badge");
@@ -603,13 +603,16 @@ function setMenuBadge(el, count, { text } = {}) {
     return;
   }
   if (!badge) {
+    if (getComputedStyle(el).position === "static") el.style.position = "relative";
     badge = document.createElement("span");
     badge.className = "menu-badge";
     badge.style.cssText =
-      "margin-left:8px;background:#c0392b;color:#fff;font-size:11px;line-height:1;" +
-      "padding:3px 7px;border-radius:999px;font-weight:600;vertical-align:middle";
-    const strong = el.querySelector("strong") || el;
-    strong.appendChild(badge);
+      `position:absolute;top:${top};right:${right};transform:translateY(${offsetY});` +
+      "min-width:16px;height:16px;line-height:16px;padding:0 4px;" +
+      "background:#fa5151;color:#fff;font-size:10px;font-weight:600;" +
+      "border-radius:999px;text-align:center;white-space:nowrap;" +
+      "box-sizing:border-box;display:inline-block;z-index:2";
+    el.appendChild(badge);
   }
   badge.textContent = text || (n > 99 ? "99+" : String(n));
 }
