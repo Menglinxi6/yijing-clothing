@@ -2225,3 +2225,209 @@ img, video { max-width: 100%; display: block; }
   font: inherit;
   cursor: pointer;
 }
+
+/* =========================================================
+   视觉统一：顶栏按钮 / 管家页（定位条、筛选、卡片操作）
+   放在文件末尾，覆盖上面的旧规则
+   ========================================================= */
+
+/* ---------- 顶栏按钮：统一尺寸与圆角 ---------- */
+.feedback-link,
+.history-btn,
+.upgrade-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  text-decoration: none;
+  transition: transform 0.12s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+.feedback-link:active,
+.history-btn:active,
+.upgrade-btn:active {
+  transform: scale(0.96);
+}
+
+/* 次要按钮：白底描边 */
+.feedback-link {
+  border: 1px solid var(--line);
+  background: #fff;
+  color: #5c574f;
+}
+.feedback-link:hover {
+  border-color: #ddd5c8;
+  background: #fffdf9;
+}
+
+/* 主要按钮：主题橙 */
+.upgrade-btn,
+.history-btn {
+  border: 0;
+  color: #fff;
+  background: linear-gradient(135deg, #f0a35a, #e07a2f);
+  box-shadow: 0 4px 12px rgba(224, 122, 47, 0.26);
+}
+
+/* ---------- 管家页：定位条 ---------- */
+.geo-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 2px 10px rgba(31, 28, 24, 0.04);
+}
+.geo-bar__text {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  padding-left: 20px;
+  color: #5a5046;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  word-break: break-word;
+}
+.geo-bar__text::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: #e07a2f;
+  box-shadow: 0 0 0 3px rgba(224, 122, 47, 0.16);
+}
+.geo-bar__actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.geo-bar__actions button {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #5c574f;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.geo-bar__actions button:hover {
+  border-color: #ddd5c8;
+  background: #fffdf9;
+}
+/* 第一个按钮（自动定位）作为主操作 */
+.geo-bar__actions button:first-child {
+  border-color: transparent;
+  color: #fff;
+  background: linear-gradient(135deg, #f0a35a, #e07a2f);
+}
+.geo-bar__actions button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* ---------- 管家页：服务类型筛选 ---------- */
+.merchant-cats {
+  gap: 8px;
+  padding-bottom: 6px;
+  scrollbar-width: none;
+}
+.merchant-cats::-webkit-scrollbar {
+  display: none;
+}
+.merchant-cat {
+  height: 34px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: #5c574f;
+  border-radius: 999px;
+  font-size: 0.84rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.merchant-cat.is-active {
+  border-color: transparent;
+  background: var(--ink);
+  color: #fff;
+  font-weight: 600;
+}
+
+/* ---------- 管家卡片：头部操作按钮（约 / 聊 / 关注） ---------- */
+.head-cta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.head-cta__btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  background: linear-gradient(135deg, #f0a35a, #e07a2f);
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(224, 122, 47, 0.24);
+  transition: transform 0.12s ease;
+}
+.head-cta__btn:active {
+  transform: scale(0.94);
+}
+.head-cta__btn--chat {
+  background: #fff;
+  color: #c45c26;
+  border: 1px solid #f0dcc6;
+  box-shadow: none;
+}
+.head-cta .follow-btn {
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: #5c574f;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.head-cta .follow-btn.is-on {
+  border-color: transparent;
+  background: #f3f0ea;
+  color: #a39b8e;
+}
+
+/* ---------- 卡片：位置标签 ---------- */
+.post-loc {
+  display: inline-block;
+  max-width: calc(100% - 32px);
+  margin: 8px 16px 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #fdf5ec;
+  color: #a06a35;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  word-break: break-all;
+}
