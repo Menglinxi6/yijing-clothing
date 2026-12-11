@@ -118,6 +118,20 @@
     }
   }
 
+  function readTabFromHash() {
+    const raw = String(location.hash || "").replace(/^#/, "");
+    const value = raw.startsWith("tab=") ? new URLSearchParams(raw).get("tab") : raw;
+    return String(value || "").trim();
+  }
+
+  function writeTabToHash(next, replace = true) {
+    const target = `#tab=${encodeURIComponent(next)}`;
+    if (location.hash === target) return;
+    const url = `${location.pathname}${location.search}${target}`;
+    if (replace) history.replaceState(null, "", url);
+    else history.pushState(null, "", url);
+  }
+
   function buildNav() {
     const nav = document.getElementById("nav");
     const visible = TAB_DEFS.filter((t) => can(t.perm));
@@ -127,6 +141,7 @@
       return;
     }
     if (!visible.some((t) => t.id === tab)) tab = visible[0].id;
+    writeTabToHash(tab);
     nav.innerHTML = visible
       .map(
         (t) => `<button type="button" class="nav-btn${t.id === tab ? " is-active" : ""}" data-tab="${
@@ -701,12 +716,15 @@
     }
   }
 
-  function switchTab(next) {
+  function switchTab(next, opts = {}) {
+    const def = TAB_DEFS.find((t) => t.id === next);
+    if (!def || !can(def.perm)) return;
     tab = next;
+    if (!opts.fromHash) writeTabToHash(tab, false);
     document.querySelectorAll(".nav-btn").forEach((el) => {
       el.classList.toggle("is-active", el.dataset.tab === tab);
     });
-    setPageMeta(TAB_DEFS.find((t) => t.id === tab));
+    setPageMeta(def);
     loadTab();
   }
 
@@ -714,6 +732,13 @@
     const btn = e.target.closest(".nav-btn");
     if (!btn) return;
     switchTab(btn.dataset.tab);
+  });
+
+  window.addEventListener("popstate", () => {
+    const next = readTabFromHash();
+    const def = TAB_DEFS.find((t) => t.id === next);
+    if (!def || !can(def.perm) || next === tab) return;
+    switchTab(next, { fromHash: true });
   });
 
   document.getElementById("logout").addEventListener("click", () => {
@@ -913,6 +938,8 @@
 
   (async () => {
     if (!(await ensureAdmin())) return;
+    const wanted = readTabFromHash();
+    if (wanted) tab = wanted;
     buildNav();
     refreshFeedbackBadge();
     await loadOverview();
