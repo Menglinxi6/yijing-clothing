@@ -11,7 +11,10 @@
   <div class="app-shell">
     <header class="topbar">
       <h1>我的</h1>
-      <button class="upgrade-btn" id="upgrade-btn" type="button">升级为管家</button>
+      <div class="topbar__right">
+        <a class="feedback-link" href="/pages/feedback.html?from=%2Fpages%2Fmine.html" id="feedback-btn">意见反馈</a>
+        <button class="upgrade-btn" id="upgrade-btn" type="button">升级为管家</button>
+      </div>
     </header>
 
     <section class="section">
@@ -213,10 +216,14 @@
           setMenuBadge(document.getElementById("client-orders"), n);
         } catch (_) {}
       }
-      // 意见反馈：官方已回复未读
+      // 意见反馈：官方已回复未读（顶栏按钮 + 工具菜单都挂角标）
       try {
         const d = await api("/api/feedback/unread");
-        setMenuBadge(document.getElementById("feedback-entry"), Number(d?.count) || 0);
+        const n = Number(d?.count) || 0;
+        setMenuBadge(document.getElementById("feedback-btn"), n, {
+          right: "-6px", top: "-4px", offsetY: "0",
+        });
+        setMenuBadge(document.getElementById("feedback-entry"), n);
       } catch (_) {}
     }
 
