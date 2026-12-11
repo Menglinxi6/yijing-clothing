@@ -32,6 +32,7 @@ const scripts = [
   "migrate-merchant-showcase.js",
   "migrate-clear-feed-posts.js",
   "migrate-clean-fake-merchants.js",
+  "migrate-remove-users.js",
   "migrate-real-avatar.js",
 ];
 
