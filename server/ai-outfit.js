@@ -89,6 +89,60 @@ function buildReason(m, needText, preferCat, score) {
   return bits.join(" · ");
 }
 
+/**
+ * 生成可解释的打分依据：每个因子「命中没有、贡献多少分、为什么」，
+ * 让用户和答辩时都能看到「凭什么推这个人」。
+ */
+function buildBreakdown(m, needText, preferCat, score) {
+  const blob = `${m.name || ""}${m.title || ""}${m.category || ""}${m.info || ""}`;
+  const items = [];
+
+  // 类别匹配
+  if (preferCat && m.category === preferCat) {
+    items.push({ label: `类型匹配「${preferCat}」`, score: 8, hit: true });
+  } else if (preferCat) {
+    items.push({ label: `类型非「${preferCat}」`, score: 0, hit: false });
+  }
+
+  // 需求关键词命中
+  if (/衣橱|收纳/.test(needText)) {
+    const hit = /衣橱|收纳|整理/.test(blob);
+    items.push({ label: hit ? "擅长衣橱收纳" : "衣橱收纳不符", score: hit ? 4 : 0, hit });
+  }
+  if (/形象|穿搭|搭配/.test(needText)) {
+    const hit = /形象|穿搭|造型|搭配/.test(blob);
+    items.push({ label: hit ? "擅长形象穿搭" : "形象穿搭不符", score: hit ? 3 : 0, hit });
+  }
+
+  // 距离
+  if (m.distance_km != null) {
+    const distScore = Math.max(0, Math.round((6 - Number(m.distance_km) / 5) * 10) / 10);
+    items.push({ label: `距你 ${m.distance_km}km`, score: distScore, hit: true });
+  } else {
+    items.push({ label: "距离未知", score: 1, hit: false });
+  }
+
+  // 可联系
+  items.push({
+    label: m.user_id ? "可在线沟通" : "暂无在线账号",
+    score: m.user_id ? 2 : 0,
+    hit: Boolean(m.user_id),
+  });
+
+  // 半径
+  const inRadius =
+    m.service_radius_km != null && m.distance_km != null
+      ? Number(m.distance_km) <= Number(m.service_radius_km)
+      : null;
+
+  return {
+    total: Math.round(Number(score) * 10) / 10,
+    in_radius: inRadius,
+    service_radius_km: m.service_radius_km != null ? Number(m.service_radius_km) : null,
+    items,
+  };
+}
+
 function rankButlers(merchants, needText, preferCat, limit = 3) {
   return [...(merchants || [])]
     .map((m) => ({
@@ -97,16 +151,27 @@ function rankButlers(merchants, needText, preferCat, limit = 3) {
     }))
     .sort((a, b) => b.score - a.score || (a.m.distance_km ?? 999) - (b.m.distance_km ?? 999))
     .slice(0, limit)
-    .map(({ m, score }) => publicButler(m, buildReason(m, needText, preferCat, score)));
+    .map(({ m, score }) => {
+      const b = publicButler(m, buildReason(m, needText, preferCat, score));
+      b.breakdown = buildBreakdown(m, needText, preferCat, score);
+      return b;
+    });
 }
 
-function hydrateButlersByIds(ids, merchants, reasons = {}) {
+function hydrateButlersByIds(ids, merchants, reasons = {}, needText = "", preferCat = "") {
   const byId = new Map((merchants || []).map((m) => [Number(m.id), m]));
   const out = [];
   for (const rawId of ids || []) {
     const m = byId.get(Number(rawId));
     if (!m) continue;
-    out.push(publicButler(m, reasons[String(m.id)] || reasons[m.id] || "AI 根据你的需求推荐"));
+    const score = scoreButler(m, needText, preferCat);
+    const b = publicButler(
+      m,
+      reasons[String(m.id)] || reasons[m.id] || buildReason(m, needText, preferCat, score)
+    );
+    b.breakdown = buildBreakdown(m, needText, preferCat, score);
+    b.picked_by = "ai";
+    out.push(b);
     if (out.length >= 3) break;
   }
   return out;
@@ -251,14 +316,20 @@ function ruleMatchReply({ message, merchants, hasGeo, wardrobeCount }) {
   }
 
   const names = butlers.map((b) => b.name).join("、");
+  const modes = process.env.AI_API_KEY || process.env.DASHSCOPE_API_KEY ? "rule_fallback" : "rule";
   return {
-    mode: process.env.AI_API_KEY || process.env.DASHSCOPE_API_KEY ? "rule_fallback" : "rule",
+    mode: modes,
     reply: preferCat
       ? `按「${preferCat}」和距离，为你匹配到：${names}。点卡片可看主页与评价，确认后立刻联系。${
           wardrobeCount ? `你衣橱里已有 ${wardrobeCount} 件，沟通时可让管家参考。` : ""
         }`
       : `已按距离为你筛出靠谱管家：${names}。点开主页看看作品，合适就直接联系。`,
     butlers,
+    basis: {
+      basis_text:
+        "候选仅取【已上架、且服务半径覆盖你当前位置】的管家；排序依据：类型匹配 > 需求关键词 > 距离由近到远 > 可在线沟通。每张卡片下方列出实际得分。",
+      factors: ["服务半径过滤", "类型匹配", "需求关键词", "距离由近到远", "可在线沟通"],
+    },
     quick_replies: ["再换一批更近的", "需要上门穿搭建议", "找形象管理顾问"],
   };
 }
@@ -302,12 +373,31 @@ async function chatOutfit(input) {
   }
 
   if (parsed?.reply) {
-    const butlers = hydrateButlersByIds(parsed.merchant_ids, merchants, parsed.reasons || {});
+    const preferCat = detectCategory(message);
+    const butlers = hydrateButlersByIds(
+      parsed.merchant_ids,
+      merchants,
+      parsed.reasons || {},
+      message,
+      preferCat
+    );
     return {
       mode,
       reply: String(parsed.reply).slice(0, 800),
       butlers,
       recommendations: [],
+      basis: butlers.length
+        ? {
+            basis_text: "候选仅取【已上架、且服务半径覆盖你当前位置】的管家；排序依据：类型匹配 > 需求关键词 > 距离由近到远 > 可在线沟通。每张卡片下方列出实际得分。",
+            factors: [
+              "服务半径过滤",
+              "类型匹配",
+              "需求关键词",
+              "距离由近到远",
+              "可在线沟通",
+            ],
+          }
+        : null,
       quick_replies: Array.isArray(parsed.quick_replies)
         ? parsed.quick_replies.map(String).filter((t) => !/发布|化妆|妆造/.test(t)).slice(0, 4)
         : [],

@@ -391,6 +391,141 @@
       border-radius: 999px;
       cursor: pointer;
     }
+    .butler-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .ai-basis {
+      align-self: stretch;
+      background: #f3f8f4;
+      border: 1px solid #dbe9df;
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+    .ai-basis__title {
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: #2f4a3c;
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .ai-basis__title::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #2f4a3c;
+    }
+    .ai-basis__text {
+      font-size: 0.78rem;
+      line-height: 1.55;
+      color: #58655d;
+    }
+    .ai-basis__chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .ai-basis__chip {
+      font-size: 0.72rem;
+      color: #2f6b4f;
+      background: #e3f0e8;
+      border-radius: 999px;
+      padding: 3px 9px;
+      white-space: nowrap;
+    }
+    .bd {
+      border-radius: 12px;
+      background: #fff;
+      box-shadow: 0 4px 12px rgba(47, 74, 60, 0.06);
+      overflow: hidden;
+    }
+    .bd-toggle {
+      width: 100%;
+      border: 0;
+      background: #fff;
+      padding: 9px 12px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: #2f4a3c;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      text-align: left;
+    }
+    .bd-caret {
+      margin-left: auto;
+      font-style: normal;
+      transition: transform 0.15s ease;
+      color: #8aa596;
+    }
+    .bd.is-open .bd-caret {
+      transform: rotate(180deg);
+    }
+    .bd-body {
+      padding: 0 12px 10px;
+    }
+    .bd-radius {
+      font-size: 0.74rem;
+      padding: 4px 8px;
+      border-radius: 8px;
+      margin-bottom: 6px;
+      display: inline-block;
+    }
+    .bd-radius.ok {
+      color: #2f6b4f;
+      background: #e3f0e8;
+    }
+    .bd-radius.warn {
+      color: #a5602f;
+      background: #fbeee2;
+    }
+    .bd-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .bd-item {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.76rem;
+      padding: 3px 0;
+    }
+    .bd-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: #d6d0c7;
+    }
+    .bd-item.is-hit .bd-dot {
+      background: #3d9e6a;
+    }
+    .bd-item.is-miss {
+      color: #aaa398;
+    }
+    .bd-label {
+      flex: 1;
+      min-width: 0;
+    }
+    .bd-score {
+      font-weight: 700;
+      color: #2f4a3c;
+      font-variant-numeric: tabular-nums;
+    }
+    .bd-item.is-miss .bd-score {
+      color: #bbb;
+      font-weight: 500;
+    }
   </style>
 </head>
 <body>
@@ -428,7 +563,7 @@
 
   <script src="/js/amap-config.js" charset="utf-8"></script>
   <script src="/js/amap.js" charset="utf-8"></script>
-  <script src="/js/common.js?v=nav4"></script>
+  <script src="/js/common.js?v=nav5"></script>
   <script>
     requireLogin();
 
@@ -699,6 +834,47 @@
       updateWardrobeBtn();
     }
 
+    function renderBasis(basis) {
+      if (!basis || !basis.basis_text) return;
+      const box = document.createElement("div");
+      box.className = "ai-basis";
+      const factors = Array.isArray(basis.factors)
+        ? basis.factors.map((f) => `<span class="ai-basis__chip">${f}</span>`).join("")
+        : "";
+      box.innerHTML = `
+        <div class="ai-basis__title">推荐依据</div>
+        <div class="ai-basis__text">${basis.basis_text}</div>
+        ${factors ? `<div class="ai-basis__chips">${factors}</div>` : ""}
+      `;
+      messagesEl.appendChild(box);
+      scrollBottom();
+    }
+
+    function renderBreakdown(bd) {
+      if (!bd) return "";
+      const items = (bd.items || [])
+        .map((it) => {
+          const cls = it.hit ? "is-hit" : "is-miss";
+          const pts = Number(it.score) > 0 ? `+${it.score}` : "0";
+          return `<li class="bd-item ${cls}"><span class="bd-dot"></span><span class="bd-label">${it.label}</span><span class="bd-score">${pts}</span></li>`;
+        })
+        .join("");
+      const radiusTip =
+        bd.in_radius === true
+          ? `<div class="bd-radius ok">✓ 在服务半径 ${bd.service_radius_km}km 内</div>`
+          : bd.in_radius === false
+          ? `<div class="bd-radius warn">超出服务半径 ${bd.service_radius_km}km</div>`
+          : "";
+      return `
+        <div class="bd" data-bd>
+          <button type="button" class="bd-toggle" data-bd-toggle>匹配依据 · 综合 ${bd.total} 分 <i class="bd-caret">▾</i></button>
+          <div class="bd-body" hidden>
+            ${radiusTip}
+            <ul class="bd-list">${items}</ul>
+          </div>
+        </div>`;
+    }
+
     function renderButlers(list) {
       if (!list?.length) return;
       const stack = document.createElement("div");
@@ -718,10 +894,27 @@
           </div>
           <div class="go">查看</div>
         `;
+        const wrap = document.createElement("div");
+        wrap.className = "butler-item";
+        wrap.appendChild(btn);
+        const bdHtml = renderBreakdown(b.breakdown);
+        if (bdHtml) {
+          const bdHolder = document.createElement("div");
+          bdHolder.innerHTML = bdHtml;
+          const bd = bdHolder.firstElementChild;
+          const toggle = bd.querySelector("[data-bd-toggle]");
+          const body = bd.querySelector(".bd-body");
+          toggle.onclick = (e) => {
+            e.stopPropagation();
+            body.hidden = !body.hidden;
+            bd.classList.toggle("is-open", !body.hidden);
+          };
+          wrap.appendChild(bd);
+        }
         btn.onclick = () => {
           location.href = withFrom(`/pages/merchant-home.html?id=${b.merchant_id}`);
         };
-        stack.appendChild(btn);
+        stack.appendChild(wrap);
       });
       messagesEl.appendChild(stack);
       scrollBottom();
@@ -885,6 +1078,7 @@
         saveMsg("assistant", reply, data.butlers?.length ? { butlers: data.butlers } : null);
         if (state.history.length > 16) state.history = state.history.slice(-16);
         renderButlers(data.butlers || []);
+        renderBasis(data.basis || null);
         setQuick(Array.isArray(data.quick_replies) ? data.quick_replies : []);
       } catch (e) {
         typing.remove();
