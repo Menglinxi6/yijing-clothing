@@ -60,6 +60,12 @@
       desc: "RBAC：用户 → 角色 → 权限",
     },
     {
+      id: "feedback",
+      label: "意见反馈",
+      perm: "admin.feedbacks",
+      desc: "查看各用户提交的意见反馈并回复",
+    },
+    {
       id: "geo",
       label: "位置配置",
       perm: "admin.geo",
@@ -561,6 +567,68 @@
       <button class="btn-primary" data-act="save-geo" style="margin-top:8px">保存位置配置</button>`;
   }
 
+  /* ---------- 意见反馈：按用户的聊天会话 ---------- */
+  let fbState = { list: [], selected: null, messages: [] };
+
+  function renderFeedbackList() {
+    if (!fbState.list.length) {
+      return `<div class="empty">还没有用户提交反馈</div>`;
+    }
+    return `
+      <div class="fb-users">
+        ${fbState.list
+          .map(
+            (u) => `
+          <div class="fb-user${u.unread ? " is-unread" : ""}" data-act="fb-open" data-id="${u.user_id}">
+            <div class="fb-user__name">
+              ${escapeHtml(u.nickname || "用户")}
+              ${u.unread ? `<span class="fb-badge">${u.unread}</span>` : ""}
+            </div>
+            <div class="fb-user__account">${escapeHtml(u.account || "")}</div>
+            <div class="fb-user__last">
+              ${u.last_sender === "admin" ? "我： " : ""}${escapeHtml(u.last_content || "")}
+            </div>
+            <div class="fb-user__time">${u.last_at ? formatTime(u.last_at) : ""}</div>
+          </div>`
+          )
+          .join("")}
+      </div>`;
+  }
+
+  function renderFeedbackThread() {
+    const u = fbState.selected || {};
+    const msgs = fbState.messages || [];
+    return `
+      <div class="fb-thread">
+        <div class="fb-thread__head">
+          <button type="button" class="btn-sm" data-act="fb-back">← 返回列表</button>
+          <div class="fb-thread__title">
+            ${escapeHtml(u.nickname || "用户")}
+            <span class="muted">${escapeHtml(u.account || "")}</span>
+          </div>
+        </div>
+        <div class="fb-thread__body" id="fb-body">
+          ${
+            msgs.length
+              ? msgs
+                  .map(
+                    (m) => `
+                <div class="fb-msg ${m.sender === "admin" ? "is-admin" : "is-user"}">
+                  <div class="fb-msg__text">${escapeHtml(m.content)}</div>
+                  <div class="fb-msg__time">${m.sender === "admin" ? "官方 · " : ""}${formatTime(m.created_at)}</div>
+                </div>`
+                  )
+                  .join("")
+              : `<div class="empty">暂无消息</div>`
+          }
+        </div>
+        <div class="fb-thread__reply">
+          <textarea id="fb-input" placeholder="回复用户..." maxlength="1000"></textarea>
+          <button type="button" class="btn-primary" data-act="fb-send">发送</button>
+        </div>
+      </div>`;
+  }
+
   function paintFromCache() {
     if (tab === "dashboard") panel.innerHTML = renderDashboard();
     else if (tab === "users") panel.innerHTML = renderUsers(cache.users || []);
@@ -599,6 +667,11 @@
       } else if (tab === "banners") {
         cache.banners = (await api("/api/admin/banners")) || [];
         panel.innerHTML = renderBanners(cache.banners);
+      } else if (tab === "feedback") {
+        fbState.selected = null;
+        fbState.messages = [];
+        fbState.list = (await api("/api/admin/feedbacks")) || [];
+        panel.innerHTML = renderFeedbackList();
       } else if (tab === "roles") {
         panel.innerHTML = renderRolesPanel(await api("/api/admin/roles"));
       } else if (tab === "geo") {
@@ -645,6 +718,39 @@
     const act = btn.dataset.act;
     const id = Number(btn.dataset.id);
     try {
+      if (act === "fb-open") {
+        const data = await api(`/api/admin/feedbacks/${id}`);
+        fbState.selected = data.user || { id };
+        fbState.messages = data.messages || [];
+        fbState.list = fbState.list.map((u) =>
+          Number(u.user_id) === Number(id) ? { ...u, unread: 0 } : u
+        );
+        panel.innerHTML = renderFeedbackThread();
+        const body = document.getElementById("fb-body");
+        if (body) body.scrollTop = body.scrollHeight;
+        return;
+      } else if (act === "fb-back") {
+        fbState.selected = null;
+        fbState.messages = [];
+        panel.innerHTML = renderFeedbackList();
+        return;
+      } else if (act === "fb-send") {
+        const input = document.getElementById("fb-input");
+        const content = (input?.value || "").trim();
+        if (!content) return toast("请先填写回复内容");
+        btn.disabled = true;
+        await api(`/api/admin/feedbacks/${fbState.selected.id}/reply`, {
+          method: "POST",
+          body: { content },
+        });
+        const data = await api(`/api/admin/feedbacks/${fbState.selected.id}`);
+        fbState.messages = data.messages || [];
+        panel.innerHTML = renderFeedbackThread();
+        const body = document.getElementById("fb-body");
+        if (body) body.scrollTop = body.scrollHeight;
+        toast("已回复");
+        return;
+      }
       if (act === "toggle-user") {
         await api(`/api/admin/users/${id}/status`, {
           method: "POST",

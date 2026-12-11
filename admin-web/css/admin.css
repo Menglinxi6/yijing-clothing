@@ -456,6 +456,85 @@ table.data th {
   transform: translateX(-50%) translateY(0);
 }
 
+/* ---------- 意见反馈 ---------- */
+.fb-users { display: grid; gap: 0.5rem; }
+.fb-user {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.75rem 0.9rem;
+  background: #fff;
+  cursor: pointer;
+  transition: 0.15s ease;
+}
+.fb-user:hover { border-color: var(--accent); }
+.fb-user.is-unread { border-left: 3px solid var(--accent); background: #f6faf8; }
+.fb-user__name { font-weight: 600; font-size: 0.92rem; display: flex; align-items: center; gap: 0.4rem; }
+.fb-user__account { font-size: 0.76rem; color: var(--muted); margin-top: 0.1rem; }
+.fb-user__last {
+  font-size: 0.84rem;
+  color: #4a5560;
+  margin-top: 0.35rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fb-user__time { font-size: 0.72rem; color: #a0a9b2; margin-top: 0.2rem; }
+.fb-badge {
+  background: var(--danger);
+  color: #fff;
+  font-size: 0.68rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.fb-thread { display: flex; flex-direction: column; height: 62vh; }
+.fb-thread__head {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid var(--line);
+}
+.fb-thread__title { font-weight: 600; font-size: 0.95rem; }
+.fb-thread__title .muted { font-weight: 400; font-size: 0.78rem; margin-left: 0.4rem; }
+.fb-thread__body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.9rem 0.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.fb-msg {
+  max-width: 72%;
+  padding: 0.6rem 0.8rem;
+  border-radius: 14px;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.fb-msg.is-user { align-self: flex-start; background: #f1f4f6; color: var(--ink); }
+.fb-msg.is-admin { align-self: flex-end; background: var(--accent); color: #fff; }
+.fb-msg__time { font-size: 0.68rem; opacity: 0.7; margin-top: 0.25rem; }
+.fb-thread__reply {
+  display: flex;
+  gap: 0.6rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--line);
+}
+.fb-thread__reply textarea {
+  flex: 1;
+  height: 62px;
+  resize: none;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.55rem 0.7rem;
+  font-family: inherit;
+  font-size: 0.88rem;
+}
+
 @media (max-width: 1100px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .dash-grid { grid-template-columns: 1fr; }

@@ -256,6 +256,7 @@ const ALL_ADMIN_PERMS = [
   "admin.banners",
   "admin.roles",
   "admin.geo",
+  "admin.feedbacks",
 ];
 
 async function ensureAlipayOrdersTable() {
@@ -487,6 +488,8 @@ async function loadGeoSettings() {
     throw e;
   }
 }
+
+require("./feedback-routes")(app, { pool, getUser, requirePerm, ok, fail });
 
 /* ---------- 认证（手机号 + 验证码） ---------- */
 const { isSmsConfigured, sendLoginCode } = require("./sms-aliyun");
