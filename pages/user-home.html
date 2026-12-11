@@ -305,6 +305,18 @@
         tab === "butler" && p.post_type
           ? `<span class="post-type-badge">${escapeHtml(p.post_type)}</span> `
           : "";
+      const moderationBadge =
+        String(p.review_status || "normal") === "taken_down"
+          ? `<span class="post-type-badge" style="background:#f6e6e2;color:#a14b3a">已下架</span> `
+          : String(p.visibility || "public") === "private"
+          ? `<span class="post-type-badge" style="background:#eeeaf4;color:#6a5a8a">仅自己可见</span> `
+          : "";
+      const moderationNote =
+        String(p.review_status || "normal") === "taken_down" && profile?.is_self
+          ? `<p class="muted" style="margin:8px 0 0">下架原因：${escapeHtml(
+              p.review_note || "违反平台规范"
+            )}。内容仅你可见，不能编辑再发布。</p>`
+          : "";
       const head = showAuthor
         ? `<div class="post-card__head avatar-link" data-uid="${p.user_id || ""}">
             <div class="avatar">${
@@ -321,7 +333,8 @@
       return `
         <article class="post-card" data-id="${p.id}">
           ${head}
-          <div class="post-card__caption">${typeBadge}${escapeHtml(p.content || "分享了一套穿搭")}</div>
+          <div class="post-card__caption">${typeBadge}${moderationBadge}${escapeHtml(p.content || "分享了一套穿搭")}</div>
+          ${moderationNote}
           ${postMediaHtml(p)}
           ${loc}
           <div class="post-card__body">

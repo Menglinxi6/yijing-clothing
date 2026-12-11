@@ -362,6 +362,47 @@ async function requirePerm(user, code) {
   return hasPerm(perms, code);
 }
 
+let postModerationReady = false;
+async function ensurePostModerationColumns() {
+  if (postModerationReady) return;
+  const add = async (sql) => {
+    try {
+      await pool.query(sql);
+    } catch (e) {
+      if (e.code !== "ER_DUP_FIELDNAME" && e.errno !== 1060) throw e;
+    }
+  };
+  await add("ALTER TABLE posts ADD COLUMN visibility VARCHAR(12) NOT NULL DEFAULT 'public'");
+  await add("ALTER TABLE posts ADD COLUMN review_status VARCHAR(16) NOT NULL DEFAULT 'normal'");
+  await add("ALTER TABLE posts ADD COLUMN review_note VARCHAR(255) NOT NULL DEFAULT ''");
+  await pool.query("UPDATE posts SET visibility='public' WHERE visibility IS NULL OR visibility=''");
+  await pool.query("UPDATE posts SET review_status='normal' WHERE review_status IS NULL OR review_status=''");
+  postModerationReady = true;
+}
+
+function isPostPublic(post) {
+  return (
+    String(post?.visibility || "public") === "public" &&
+    String(post?.review_status || "normal") === "normal"
+  );
+}
+
+/** 平台通知：删除后不随帖子被清理 */
+async function createSystemNotice({ userId, actorId, type, content, postId = null }) {
+  if (!userId) return;
+  await pool.query(
+    `INSERT INTO notifications (user_id, actor_id, type, post_id, comment_id, content)
+     VALUES (?, ?, ?, ?, NULL, ?)`,
+    [
+      userId,
+      actorId || 0,
+      String(type || "system").slice(0, 20),
+      postId || null,
+      String(content || "").slice(0, 500),
+    ]
+  );
+}
+
 /** 作品互动通知（点赞/收藏/评论/回复），不打扰自己 */
 async function createNotification({
   userId,
@@ -2783,6 +2824,9 @@ app.get("/api/posts", async (req, res) => {
       limit = 30;
     }
 
+    where +=
+      " AND IFNULL(p.visibility,'public')='public' AND IFNULL(p.review_status,'normal')='normal'";
+
     if (
       butlerScope &&
       postTypeFilter &&
@@ -2915,6 +2959,8 @@ app.get("/api/posts/cities", async (req, res) => {
     let where = "IFNULL(p.city,'')<>''";
     if (scope === "butler") where += " AND IFNULL(u.is_merchant,0)=1";
     else if (scope === "share") where += " AND IFNULL(u.is_merchant,0)=0";
+    where +=
+      " AND IFNULL(p.visibility,'public')='public' AND IFNULL(p.review_status,'normal')='normal'";
     const [rows] = await pool.query(
       `SELECT p.city, COUNT(*) AS c
        FROM posts p
@@ -3034,6 +3080,9 @@ app.get("/api/users/:id/posts", async (req, res) => {
     const uid = Number(req.params.id);
     if (!uid) return fail(res, "用户无效");
     const scope = String(req.query.scope || "all");
+    const isSelf = Number(me.id) === Number(uid);
+    const publicOnly =
+      " IFNULL(p.visibility,'public')='public' AND IFNULL(p.review_status,'normal')='normal'";
 
     const selectCols = `p.*, u.nickname, u.avatar, u.is_merchant,
         m.id AS merchant_id,
@@ -3048,7 +3097,7 @@ app.get("/api/users/:id/posts", async (req, res) => {
          JOIN posts p ON p.id=pl.post_id
          JOIN users u ON u.id=p.user_id
          LEFT JOIN merchants m ON m.user_id=p.user_id AND m.status=1
-         WHERE pl.user_id=?
+         WHERE pl.user_id=? AND ${publicOnly}
          ORDER BY pl.id DESC
          LIMIT 100`,
         [me.id, me.id, uid]
@@ -3063,7 +3112,7 @@ app.get("/api/users/:id/posts", async (req, res) => {
          JOIN posts p ON p.id=pf.post_id
          JOIN users u ON u.id=p.user_id
          LEFT JOIN merchants m ON m.user_id=p.user_id AND m.status=1
-         WHERE pf.user_id=?
+         WHERE pf.user_id=? AND ${publicOnly}
          ORDER BY pf.id DESC
          LIMIT 100`,
         [me.id, me.id, uid]
@@ -3072,6 +3121,7 @@ app.get("/api/users/:id/posts", async (req, res) => {
     }
 
     let where = "p.user_id=?";
+    if (!isSelf) where += ` AND ${publicOnly}`;
     const params = [me.id, me.id, uid];
     if (scope === "butler") {
       where += " AND (IFNULL(p.city,'')<>'' OR IFNULL(p.address,'')<>'')";
@@ -3202,6 +3252,10 @@ app.post("/api/posts", upload.single("media"), async (req, res) => {
       req.body.lng != null && req.body.lng !== "" ? Number(req.body.lng) : null;
     const lat =
       req.body.lat != null && req.body.lat !== "" ? Number(req.body.lat) : null;
+    const visibility =
+      String(req.body.visibility || "public").trim() === "private"
+        ? "private"
+        : "public";
 
     // 文字或图片/视频二选一即可（朋友圈、管家都支持纯文字）
     let mediaType = "text";
@@ -3229,8 +3283,8 @@ app.post("/api/posts", upload.single("media"), async (req, res) => {
     }
 
     const [result] = await pool.query(
-      `INSERT INTO posts (user_id, content, post_type, city, address, lng, lat, media_type, media_url)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO posts (user_id, content, post_type, city, address, lng, lat, media_type, media_url, visibility)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         user.id,
         content,
@@ -3241,6 +3295,7 @@ app.post("/api/posts", upload.single("media"), async (req, res) => {
         lat,
         mediaType,
         mediaUrl,
+        visibility,
       ]
     );
 
@@ -3267,6 +3322,7 @@ app.post("/api/posts", upload.single("media"), async (req, res) => {
         media_type: mediaType,
         media_url: mediaUrl,
         post_type: postType || "",
+        visibility,
         like_count: 0,
         favorite_count: 0,
         nickname: user.nickname,
@@ -3298,6 +3354,17 @@ app.put("/api/posts/:id", upload.single("media"), async (req, res) => {
     if (!rows.length) return fail(res, "内容不存在");
     const post = rows[0];
     if (Number(post.user_id) !== Number(user.id)) return fail(res, "只能编辑自己的内容", 403);
+    if (String(post.review_status || "normal") === "taken_down") {
+      return fail(res, "内容已下架，不能编辑再发布", 403);
+    }
+    const visibility =
+      req.body.visibility != null
+        ? String(req.body.visibility).trim() === "private"
+          ? "private"
+          : "public"
+        : String(post.visibility || "public") === "private"
+        ? "private"
+        : "public";
 
     const content =
       req.body.content != null ? String(req.body.content).trim() : post.content;
@@ -3347,9 +3414,21 @@ app.put("/api/posts/:id", upload.single("media"), async (req, res) => {
 
     await pool.query(
       `UPDATE posts
-       SET content=?, post_type=?, city=?, address=?, lng=?, lat=?, media_type=?, media_url=?
+       SET content=?, post_type=?, city=?, address=?, lng=?, lat=?, media_type=?, media_url=?, visibility=?
        WHERE id=? AND user_id=?`,
-      [content, postType, city, address, lng, lat, mediaType, mediaUrl, postId, user.id]
+      [
+        content,
+        postType,
+        city,
+        address,
+        lng,
+        lat,
+        mediaType,
+        mediaUrl,
+        visibility,
+        postId,
+        user.id,
+      ]
     );
 
     if (Number(user.is_merchant) === 1 && city && address) {
@@ -3373,8 +3452,9 @@ app.put("/api/posts/:id", upload.single("media"), async (req, res) => {
         lat,
         media_type: mediaType,
         media_url: mediaUrl,
+        visibility,
       },
-      "已更新并重新发布"
+      "已更新"
     );
   } catch (e) {
     console.error(e);
@@ -3382,6 +3462,32 @@ app.put("/api/posts/:id", upload.single("media"), async (req, res) => {
       return fail(res, "请先执行 migrate-post-type.js 迁移");
     }
     fail(res, "更新失败");
+  }
+});
+
+app.post("/api/posts/:id/visibility", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    const postId = Number(req.params.id);
+    const [rows] = await pool.query(
+      "SELECT user_id, visibility, review_status FROM posts WHERE id=? LIMIT 1",
+      [postId]
+    );
+    if (!rows.length) return fail(res, "内容不存在");
+    if (Number(rows[0].user_id) !== Number(user.id)) return fail(res, "只能设置自己的内容", 403);
+    if (String(rows[0].review_status || "normal") === "taken_down") {
+      return fail(res, "内容已下架，不能修改", 403);
+    }
+    const visibility =
+      String(req.body?.visibility || "public").trim() === "private"
+        ? "private"
+        : "public";
+    await pool.query("UPDATE posts SET visibility=? WHERE id=?", [visibility, postId]);
+    ok(res, { id: postId, visibility }, visibility === "private" ? "已设为仅自己可见" : "已设为公开");
+  } catch (e) {
+    console.error(e);
+    fail(res, "设置失败");
   }
 });
 
@@ -3464,6 +3570,10 @@ app.get("/api/posts/:id", async (req, res) => {
       [userId, userId, userId, postId]
     );
     if (!rows.length) return fail(res, "内容不存在");
+    const post = rows[0];
+    if (Number(user?.id || 0) !== Number(post.user_id) && !isPostPublic(post)) {
+      return fail(res, "内容不可见");
+    }
     ok(res, rows[0]);
   } catch (e) {
     console.error(e);
@@ -4942,15 +5052,61 @@ app.get("/api/admin/posts", async (req, res) => {
   }
 });
 
+app.post("/api/admin/posts/:id/takedown", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (!(await requirePerm(user, "admin.posts"))) return fail(res, "无权限", 403);
+    const postId = Number(req.params.id);
+    const reason = String(req.body?.reason || "").trim() || "违反平台规范";
+    const [rows] = await pool.query(
+      "SELECT id, user_id, content FROM posts WHERE id=? LIMIT 1",
+      [postId]
+    );
+    if (!rows.length) return fail(res, "内容不存在");
+    await pool.query(
+      "UPDATE posts SET review_status='taken_down', review_note=? WHERE id=?",
+      [reason, postId]
+    );
+    const excerpt = String(rows[0].content || "你的分享").slice(0, 40);
+    await createSystemNotice({
+      userId: rows[0].user_id,
+      actorId: user.id,
+      type: "post_takedown",
+      postId,
+      content: `你发布的「${excerpt}」因违规已下架：${reason}。内容仅你自己可见，不能编辑再发布。`,
+    });
+    ok(res, { id: postId, review_status: "taken_down", reason }, "已下架并通知作者");
+  } catch (e) {
+    console.error(e);
+    fail(res, "下架失败");
+  }
+});
+
 app.post("/api/admin/posts/:id/delete", async (req, res) => {
   try {
     const user = await getUser(req);
     if (!user) return fail(res, "请先登录", 401);
     if (!(await requirePerm(user, "admin.posts"))) return fail(res, "无权限", 403);
     const postId = Number(req.params.id);
+    const reason = String(req.body?.reason || "").trim() || "违反平台规范";
+    const [rows] = await pool.query(
+      "SELECT id, user_id, content FROM posts WHERE id=? LIMIT 1",
+      [postId]
+    );
+    if (!rows.length) return fail(res, "内容不存在");
+    const excerpt = String(rows[0].content || "你的分享").slice(0, 40);
     await deletePostCascade(postId);
-    ok(res, { id: postId }, "内容已删除");
+    await createSystemNotice({
+      userId: rows[0].user_id,
+      actorId: user.id,
+      type: "post_deleted",
+      postId: null,
+      content: `你发布的「${excerpt}」因违规已删除：${reason}。如有疑问请在意见反馈中联系管理员。`,
+    });
+    ok(res, { id: postId }, "已删除并通知作者");
   } catch (e) {
+    console.error(e);
     fail(res, "删除失败");
   }
 });
@@ -5261,6 +5417,7 @@ Promise.all([
   scrubMakeupTaxonomy(),
   ensureBannerAdminPerm(),
   ensureAlipayOrdersTable(),
+  ensurePostModerationColumns(),
 ]).finally(() => {
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`衣境服务已启动: http://127.0.0.1:${PORT}`);

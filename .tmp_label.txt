@@ -1,0 +1,18 @@
+239: 
+240:     function notifyLabel(n) {
+241:       const name = n.actor_name || "有人";
+242:       if (n.type === "like") return `${name} 赞了你的作品`;
+243:       if (n.type === "favorite") return `${name} 收藏了你的作品`;
+244:       if (n.type === "reply") return `${name} 回复了你`;
+245:       if (n.type === "comment") return `${name} 评论了你的作品`;
+246:       return `${name} 互动了你的作品`;
+247:     }
+248: 
+249:     document.getElementById("msg-tabs").addEventListener("click", (e) => {
+250:       const btn = e.target.closest(".msg-tab");
+251:       if (!btn || btn.hidden) return;
+252:       currentTab = btn.dataset.tab;
+253:       document.getElementById("user-picker").hidden = true;
+254:       syncTabs();
+255:       loadList();
+256:     });

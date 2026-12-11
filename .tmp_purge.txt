@@ -1,0 +1,25 @@
+3691:   }
+3692: });
+3693: 
+3694: /** 清掉演员/帖子已删的幽灵通知，避免角标有数列表为空 */
+3695: async function purgeOrphanNotifications(userId) {
+3696:   try {
+3697:     await pool.query(
+3698:       `DELETE n FROM notifications n
+3699:        LEFT JOIN users u ON u.id = n.actor_id
+3700:        WHERE n.user_id=? AND u.id IS NULL`,
+3701:       [userId]
+3702:     );
+3703:     await pool.query(
+3704:       `DELETE n FROM notifications n
+3705:        LEFT JOIN posts p ON p.id = n.post_id
+3706:        WHERE n.user_id=? AND n.post_id IS NOT NULL AND p.id IS NULL`,
+3707:       [userId]
+3708:     );
+3709:   } catch (e) {
+3710:     if (e.code !== "ER_NO_SUCH_TABLE") throw e;
+3711:   }
+3712: }
+3713: 
+3714: /* ---------- 互动通知（类抖音） ---------- */
+3715: app.get("/api/notifications", async (req, res) => {

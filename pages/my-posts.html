@@ -68,6 +68,18 @@
     }
 
     function renderCard(p) {
+      const isTakenDown = String(p.review_status || "normal") === "taken_down";
+      const isPrivate = String(p.visibility || "public") === "private";
+      const statusBadge = isTakenDown
+        ? `<span class="post-type-badge" style="background:#f6e6e2;color:#a14b3a">已下架</span>`
+        : isPrivate
+        ? `<span class="post-type-badge" style="background:#eeeaf4;color:#6a5a8a">仅自己可见</span>`
+        : "";
+      const note = isTakenDown
+        ? `<p class="muted" style="margin:8px 0 0">下架原因：${escapeHtml(
+            p.review_note || "违反平台规范"
+          )}。内容仅你可见，不能编辑再发布。</p>`
+        : "";
       return `
         <article class="post-card" data-id="${p.id}">
           <div class="post-card__head">
@@ -81,11 +93,12 @@
                 isButlerScope && p.post_type
                   ? `<span class="post-type-badge">${p.post_type}</span>`
                   : ""
-              }</strong>
+              }${statusBadge}</strong>
               <div class="muted">${formatTime(p.created_at)}</div>
             </div>
           </div>
           <div class="post-card__caption">${p.content || "分享了一套穿搭"}</div>
+          ${note}
           ${postMediaHtml(p)}
           ${locLine(p)}
           <div class="post-card__body">
@@ -99,7 +112,14 @@
               ${commentBlockHtml(p.id, p.comment_count)}
             </div>
             <div class="post-manage">
-              <button type="button" class="post-manage__btn" data-act="edit">编辑再发</button>
+              ${
+                isTakenDown
+                  ? `<span class="muted">已下架，不能编辑再发布</span>`
+                  : `<button type="button" class="post-manage__btn" data-act="visibility" data-visibility="${
+                      isPrivate ? "public" : "private"
+                    }">${isPrivate ? "设为公开" : "设为私密"}</button>
+                     <button type="button" class="post-manage__btn" data-act="edit">编辑</button>`
+              }
               <button type="button" class="post-manage__btn post-manage__btn--danger" data-act="delete">删除</button>
             </div>
           </div>
@@ -151,6 +171,14 @@
           else await togglePostFavorite(btn, id);
         } else if (act === "edit") {
           location.href = editUrl(id);
+        } else if (act === "visibility") {
+          btn.disabled = true;
+          await api(`/api/posts/${id}/visibility`, {
+            method: "POST",
+            body: { visibility: btn.dataset.visibility },
+          });
+          toast(btn.dataset.visibility === "private" ? "已设为仅自己可见" : "已设为公开");
+          await loadList();
         } else if (act === "delete") {
           if (!confirm("确定删除这条内容？删除后不可恢复")) return;
           btn.disabled = true;

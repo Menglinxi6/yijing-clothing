@@ -271,6 +271,19 @@
       const typeBadge = p.post_type
         ? `<span class="post-type-badge">${escapeHtml(p.post_type)}</span>`
         : "";
+      const isTakenDown = String(p.review_status || "normal") === "taken_down";
+      const visibilityBadge =
+        isTakenDown
+          ? `<span class="post-type-badge" style="background:#f6e6e2;color:#a14b3a">已下架</span>`
+          : String(p.visibility || "public") === "private"
+          ? `<span class="post-type-badge" style="background:#eeeaf4;color:#6a5a8a">仅自己可见</span>`
+          : "";
+      const moderationNote =
+        isTakenDown && isMine
+          ? `<p class="muted" style="margin:8px 0 0">下架原因：${escapeHtml(
+              p.review_note || "违反平台规范"
+            )}。内容仅你可见，不能编辑再发布。</p>`
+          : "";
       const cta =
         !isMine && isButler
           ? `<div class="pd-cta">
@@ -280,7 +293,11 @@
           : "";
       const manage = isMine
         ? `<div class="post-manage">
-            <button type="button" class="post-manage__btn" id="pd-edit">编辑再发</button>
+            ${
+              isTakenDown
+                ? `<span class="muted">已下架，不能编辑再发布</span>`
+                : `<button type="button" class="post-manage__btn" id="pd-edit">编辑</button>`
+            }
             <button type="button" class="post-manage__btn post-manage__btn--danger" id="pd-del">删除</button>
           </div>`
         : "";
@@ -302,7 +319,7 @@
             }</div>
             <div class="pd-author__main">
               <div style="min-width:0">
-                <strong class="name-link" data-act="profile" data-uid="${p.user_id}" style="cursor:pointer">${escapeHtml(p.nickname || "用户")}<span class="pd-badge">楼主</span>${typeBadge}</strong>
+                <strong class="name-link" data-act="profile" data-uid="${p.user_id}" style="cursor:pointer">${escapeHtml(p.nickname || "用户")}<span class="pd-badge">楼主</span>${typeBadge}${visibilityBadge}</strong>
                 <div class="muted">${formatTime(p.created_at)}${
                   isButler ? " · 认证管家" : ""
                 }</div>
@@ -311,6 +328,7 @@
             </div>
           </div>
           <div class="pd-content">${escapeHtml(p.content || "分享了一套穿搭")}</div>
+          ${moderationNote}
           ${locHtml}
           ${manage}
         </div>

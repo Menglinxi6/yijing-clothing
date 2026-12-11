@@ -30,6 +30,14 @@
           </div>
           <p class="muted" style="margin:8px 0 0">客户可按类型筛选你的管家分享</p>
         </div>
+        <div class="field">
+          <label>可见范围</label>
+          <div class="type-chips" id="visibility-chips" role="group" aria-label="可见范围">
+            <button type="button" class="type-chip is-on" data-visibility="public">公开</button>
+            <button type="button" class="type-chip" data-visibility="private">仅自己可见</button>
+          </div>
+          <p class="muted" style="margin:8px 0 0">公开才会出现在分享/管家页；私密内容仅你在主页可见</p>
+        </div>
         <div class="field" id="location-field" hidden>
           <label>服务位置（必选）</label>
           <button type="button" class="loc-pick-btn" id="pick-location">
@@ -107,13 +115,27 @@
     document.getElementById("keep-media-tip").hidden = !editId;
 
     let selectedPostType = "";
+    let selectedVisibility = "public";
     let pendingMediaFile = null; // 选点返回后 file input 会丢，用草稿文件补
     const typeChips = document.getElementById("post-type-chips");
+    const visibilityChips = document.getElementById("visibility-chips");
     function syncTypeChips() {
       typeChips.querySelectorAll(".type-chip").forEach((btn) => {
         btn.classList.toggle("is-on", btn.dataset.type === selectedPostType);
       });
     }
+    function syncVisibilityChips() {
+      visibilityChips.querySelectorAll(".type-chip").forEach((btn) => {
+        btn.classList.toggle("is-on", btn.dataset.visibility === selectedVisibility);
+      });
+    }
+    visibilityChips.addEventListener("click", (e) => {
+      const btn = e.target.closest(".type-chip");
+      if (!btn) return;
+      selectedVisibility = btn.dataset.visibility === "private" ? "private" : "public";
+      syncVisibilityChips();
+      persistDraft();
+    });
     typeChips.addEventListener("click", (e) => {
       const btn = e.target.closest(".type-chip");
       if (!btn) return;
@@ -236,6 +258,7 @@
       const payload = {
         content: text,
         post_type: selectedPostType || "",
+        visibility: selectedVisibility,
         ts: Date.now(),
       };
       try {
@@ -245,6 +268,7 @@
         savePageDraft(DRAFT_PAGE_KEY, {
           content: text,
           post_type: selectedPostType || "",
+          visibility: selectedVisibility,
         });
       }
     }
@@ -253,12 +277,14 @@
       if (editId) return;
       let text = null;
       let type = null;
+      let visibility = null;
       try {
         const raw = localStorage.getItem(DRAFT_LS_KEY);
         if (raw) {
           const data = JSON.parse(raw);
           if (data && data.content != null) text = String(data.content);
           if (data && data.post_type) type = String(data.post_type);
+          if (data && data.visibility) visibility = String(data.visibility);
         }
       } catch (_) {}
       if (typeof readPageDraft === "function") {
@@ -266,12 +292,17 @@
         if (draft) {
           if (text == null && draft.content != null) text = String(draft.content);
           if (!type && draft.post_type) type = String(draft.post_type);
+          if (!visibility && draft.visibility) visibility = String(draft.visibility);
         }
       }
       if (text != null) contentEl.value = text;
       if (type) {
         selectedPostType = type;
         syncTypeChips();
+      }
+      if (visibility) {
+        selectedVisibility = visibility === "private" ? "private" : "public";
+        syncVisibilityChips();
       }
     }
 
@@ -329,7 +360,15 @@
           setTimeout(() => goBack(publishBackUrl()), 800);
           return;
         }
+        if (String(editingPost.review_status || "normal") === "taken_down") {
+          toast("内容已下架，不能编辑再发布");
+          setTimeout(() => goBack(publishBackUrl()), 900);
+          return;
+        }
         contentEl.value = editingPost.content || "";
+        selectedVisibility =
+          String(editingPost.visibility || "public") === "private" ? "private" : "public";
+        syncVisibilityChips();
         if (needLoc && editingPost.post_type) {
           selectedPostType = editingPost.post_type;
           syncTypeChips();
@@ -504,6 +543,7 @@
       }
       const fd = new FormData();
       fd.append("content", text);
+      fd.append("visibility", selectedVisibility);
       if (file) fd.append("media", file);
       if (toShare || !needLoc) fd.append("channel", "share");
       if (needLoc) {

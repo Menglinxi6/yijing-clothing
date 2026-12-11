@@ -1,0 +1,30 @@
+363: }
+364: 
+365: /** 作品互动通知（点赞/收藏/评论/回复），不打扰自己 */
+366: async function createNotification({
+367:   userId,
+368:   actorId,
+369:   type,
+370:   postId = null,
+371:   commentId = null,
+372:   content = "",
+373: }) {
+374:   if (!userId || !actorId || Number(userId) === Number(actorId)) return;
+375:   try {
+376:     await pool.query(
+377:       `INSERT INTO notifications (user_id, actor_id, type, post_id, comment_id, content)
+378:        VALUES (?, ?, ?, ?, ?, ?)`,
+379:       [
+380:         userId,
+381:         actorId,
+382:         String(type || "").slice(0, 20),
+383:         postId || null,
+384:         commentId || null,
+385:         String(content || "").slice(0, 500),
+386:       ]
+387:     );
+388:   } catch (e) {
+389:     if (e.code === "ER_NO_SUCH_TABLE") return;
+390:     throw e;
+391:   }
+392: }

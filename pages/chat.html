@@ -243,6 +243,8 @@
       if (n.type === "favorite") return `${name} 收藏了你的作品`;
       if (n.type === "reply") return `${name} 回复了你`;
       if (n.type === "comment") return `${name} 评论了你的作品`;
+      if (n.type === "post_takedown") return "平台通知 · 内容已下架";
+      if (n.type === "post_deleted") return "平台通知 · 内容已删除";
       return `${name} 互动了你的作品`;
     }
 

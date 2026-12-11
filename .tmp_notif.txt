@@ -1,0 +1,64 @@
+3715: app.get("/api/notifications", async (req, res) => {
+3716:   try {
+3717:     const user = await getUser(req);
+3718:     if (!user) return fail(res, "请先登录", 401);
+3719:     await purgeOrphanNotifications(user.id);
+3720:     const [rows] = await pool.query(
+3721:       `SELECT n.*,
+3722:               IFNULL(u.nickname, '用户') AS actor_name,
+3723:               u.avatar AS actor_avatar,
+3724:               p.media_url AS post_cover, p.media_type AS post_media_type,
+3725:               LEFT(IFNULL(p.content,''), 40) AS post_excerpt
+3726:        FROM notifications n
+3727:        LEFT JOIN users u ON u.id=n.actor_id
+3728:        LEFT JOIN posts p ON p.id=n.post_id
+3729:        WHERE n.user_id=?
+3730:        ORDER BY n.id DESC
+3731:        LIMIT 100`,
+3732:       [user.id]
+3733:     );
+3734:     ok(res, rows);
+3735:   } catch (e) {
+3736:     if (e.code === "ER_NO_SUCH_TABLE") return ok(res, []);
+3737:     console.error(e);
+3738:     fail(res, "获取通知失败");
+3739:   }
+3740: });
+3741: 
+3742: app.get("/api/notifications/unread-count", async (req, res) => {
+3743:   try {
+3744:     const user = await getUser(req);
+3745:     if (!user) return fail(res, "请先登录", 401);
+3746:     await purgeOrphanNotifications(user.id);
+3747:     const [rows] = await pool.query(
+3748:       `SELECT COUNT(*) AS count FROM notifications n
+3749:        INNER JOIN users u ON u.id=n.actor_id
+3750:        WHERE n.user_id=? AND n.is_read=0`,
+3751:       [user.id]
+3752:     );
+3753:     ok(res, { count: Number(rows[0]?.count || 0) });
+3754:   } catch (e) {
+3755:     if (e.code === "ER_NO_SUCH_TABLE") return ok(res, { count: 0 });
+3756:     fail(res, "获取未读失败");
+3757:   }
+3758: });
+3759: 
+3760: app.post("/api/notifications/read", async (req, res) => {
+3761:   try {
+3762:     const user = await getUser(req);
+3763:     if (!user) return fail(res, "请先登录", 401);
+3764:     await purgeOrphanNotifications(user.id);
+3765:     const ids = Array.isArray(req.body?.ids)
+3766:       ? req.body.ids.map(Number).filter((n) => n > 0)
+3767:       : [];
+3768:     if (ids.length) {
+3769:       await pool.query(
+3770:         `UPDATE notifications SET is_read=1
+3771:          WHERE user_id=? AND id IN (${ids.map(() => "?").join(",")})`,
+3772:         [user.id, ...ids]
+3773:       );
+3774:     } else {
+3775:       await pool.query("UPDATE notifications SET is_read=1 WHERE user_id=? AND is_read=0", [
+3776:         user.id,
+3777:       ]);
+3778:     }

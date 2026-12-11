@@ -1,0 +1,34 @@
+3445: app.get("/api/posts/:id", async (req, res) => {
+3446:   try {
+3447:     const user = await getUser(req);
+3448:     const userId = user?.id || 0;
+3449:     const postId = Number(req.params.id);
+3450:     const [rows] = await pool.query(
+3451:       `SELECT p.*, u.nickname, u.avatar, u.is_merchant,
+3452:         m.id AS merchant_id,
+3453:         m.city AS merchant_city, m.address AS merchant_address,
+3454:         m.image_url AS merchant_image,
+3455:         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id=p.id AND pl.user_id=?) AS liked,
+3456:         EXISTS(SELECT 1 FROM post_favorites pf WHERE pf.post_id=p.id AND pf.user_id=?) AS favorited,
+3457:         EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=p.user_id) AS followed,
+3458:         (SELECT COUNT(*) FROM post_comments pc WHERE pc.post_id=p.id) AS comment_count
+3459:        FROM posts p
+3460:        JOIN users u ON u.id=p.user_id
+3461:        LEFT JOIN merchants m ON m.user_id=p.user_id AND m.status=1
+3462:        WHERE p.id=?
+3463:        LIMIT 1`,
+3464:       [userId, userId, userId, postId]
+3465:     );
+3466:     if (!rows.length) return fail(res, "内容不存在");
+3467:     ok(res, rows[0]);
+3468:   } catch (e) {
+3469:     console.error(e);
+3470:     fail(res, "获取内容失败");
+3471:   }
+3472: });
+3473: 
+3474: app.get("/api/posts/:id/comments", async (req, res) => {
+3475:   try {
+3476:     const postId = Number(req.params.id);
+3477:     const [rows] = await pool.query(
+3478:       `SELECT c.*, u.nickname, u.avatar,

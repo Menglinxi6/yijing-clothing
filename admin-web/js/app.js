@@ -158,6 +158,7 @@
   function setPageMeta(def) {
     document.getElementById("page-title").textContent = def?.label || "管理后台";
     document.getElementById("page-desc").textContent = def?.desc || "";
+    document.getElementById("link-app").hidden = def?.id !== "dashboard";
     const showSearch = Boolean(def?.search);
     const showStatus = Boolean(def?.status);
     toolbar.classList.toggle("hidden", !showSearch && !showStatus);
@@ -193,6 +194,9 @@
     const o = cache.overview || {};
     const recentUsers = (cache.users || []).slice(0, 6);
     const recentOrders = (cache.orders || []).slice(0, 6);
+    const dbHost = o.db_host || "127.0.0.1";
+    const dbPort = o.db_port || 3306;
+    const dbName = o.db_name || "yijing_clothing";
     return `
       <div class="dash-grid">
         <div class="dash-card">
@@ -220,16 +224,17 @@
             <li><span>分享内容</span><strong>${o.posts ?? "-"}</strong></li>
             <li><span>订单总数</span><strong>${o.orders ?? "-"}</strong></li>
             <li><span>上架管家</span><strong>${o.merchants ?? "-"}</strong></li>
-            <li><span>后台实际数据库</span><strong>${escapeHtml(
-              `${o.db_host || "?"}:${o.db_port || 3306}/${o.db_name || "?"}`
-            )}</strong></li>
+            <li><span>当前数据库</span><strong>${escapeHtml(dbName)}</strong></li>
           </ul>
-          <p class="muted" style="margin:12px 0 0;line-height:1.5">
-            Navicat 必须连上面这个库，连错就会看到「后台有用户、Navicat 没用户」。
-          </p>
-          <button type="button" class="btn-ghost" data-act="cleanup-ghosts" style="margin-top:12px">
-            清理无身份管家与多余用户
-          </button>
+          <details class="db-details">
+            <summary>Navicat 连接位置</summary>
+            <p class="muted" style="margin:8px 0 0;line-height:1.55">
+              前台、后台和注册数据都在下面这个实例里。Navicat 要连这里才能看到用户和管家；本地同名库不是同一份数据。
+            </p>
+            <div class="db-details__row"><span>主机</span><code>${escapeHtml(dbHost)}</code></div>
+            <div class="db-details__row"><span>端口</span><code>${dbPort}</code></div>
+            <div class="db-details__row"><span>数据库</span><code>${escapeHtml(dbName)}</code></div>
+          </details>
         </div>
         <div class="dash-card" style="grid-column:1/-1">
           <h3>最近订单</h3>
@@ -303,20 +308,34 @@
     const list = rows.filter((p) => matchText(p, ["nickname", "account", "content"]));
     if (!list.length) return `<div class="empty">暂无匹配内容</div>`;
     const body = list
-      .map(
-        (p) => `<tr>
+      .map((p) => {
+        const takenDown = String(p.review_status || "normal") === "taken_down";
+        const status = takenDown
+          ? `<span class="pill pill--warn">已下架</span>${
+              p.review_note ? `<br/><span class="muted">${escapeHtml(p.review_note)}</span>` : ""
+            }`
+          : String(p.visibility || "public") === "private"
+          ? `<span class="pill">仅自己可见</span>`
+          : `<span class="pill pill--ok">公开</span>`;
+        return `<tr>
         <td>#${p.id}<br/>${escapeHtml(p.nickname || "用户")}</td>
         <td>${escapeHtml(p.account || "—")}</td>
         <td style="max-width:340px">${escapeHtml(p.content || "（无文字）")}</td>
         <td>${formatTime(p.created_at)} · ♥ ${p.like_count || 0}</td>
+        <td>${status}</td>
         <td class="actions">
+          ${
+            takenDown
+              ? ""
+              : `<button class="btn-sm" data-act="takedown-post" data-id="${p.id}">下架</button>`
+          }
           <button class="btn-sm btn-danger" data-act="del-post" data-id="${p.id}">删除</button>
         </td>
-      </tr>`
-      )
+      </tr>`;
+      })
       .join("");
     return `<div class="table-wrap"><table class="data">
-      <thead><tr><th>作者</th><th>手机号</th><th>内容</th><th>时间</th><th>操作</th></tr></thead>
+      <thead><tr><th>作者</th><th>手机号</th><th>内容</th><th>时间</th><th>状态</th><th>操作</th></tr></thead>
       <tbody>${body}</tbody>
     </table></div>`;
   }
@@ -815,10 +834,22 @@
           body: { is_merchant: Number(btn.dataset.merchant) },
         });
         toast("管家身份已更新");
+      } else if (act === "takedown-post") {
+        const reason = prompt("请输入下架原因（会通知用户）", "内容违反平台规范");
+        if (!reason || !reason.trim()) return;
+        await api(`/api/admin/posts/${id}/takedown`, {
+          method: "POST",
+          body: { reason: reason.trim() },
+        });
+        toast("已下架并通知作者");
       } else if (act === "del-post") {
-        if (!confirm("确认删除该内容？")) return;
-        await api(`/api/admin/posts/${id}/delete`, { method: "POST" });
-        toast("已删除");
+        const reason = prompt("请输入删除原因（会通知用户）", "内容违反平台规范");
+        if (!reason || !reason.trim()) return;
+        await api(`/api/admin/posts/${id}/delete`, {
+          method: "POST",
+          body: { reason: reason.trim() },
+        });
+        toast("已删除并通知作者");
       } else if (act === "toggle-merchant-status") {
         await api(`/api/admin/merchants/${id}/status`, {
           method: "POST",
