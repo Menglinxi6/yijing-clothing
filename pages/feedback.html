@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>衣境 · 意见反馈</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+  <style>
+    .fb-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      max-width: 640px;
+      margin: 0 auto;
+      background: #f4f5f3;
+    }
+    .fb-top {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 14px;
+      background: #fff;
+      border-bottom: 1px solid #e8e8e4;
+      position: sticky;
+      top: 0;
+      z-index: 5;
+    }
+    .fb-back {
+      width: 34px;
+      height: 34px;
+      border: 0;
+      border-radius: 50%;
+      background: #f1f2ef;
+      font-size: 18px;
+      line-height: 1;
+      cursor: pointer;
+      color: #152019;
+    }
+    .fb-back:active { background: #e3e5e0; }
+    .fb-title { font-size: 17px; font-weight: 600; color: #152019; }
+    .fb-tip {
+      margin: 10px 14px 0;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #eef3ee;
+      color: #5b6b60;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .fb-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .fb-row { display: flex; flex-direction: column; max-width: 82%; }
+    .fb-row--me { align-self: flex-end; align-items: flex-end; }
+    .fb-row--admin { align-self: flex-start; align-items: flex-start; }
+    .fb-who { font-size: 12px; color: #8a948c; margin-bottom: 4px; }
+    .fb-bubble {
+      padding: 10px 13px;
+      border-radius: 14px;
+      font-size: 14px;
+      line-height: 1.6;
+      word-break: break-word;
+      white-space: pre-wrap;
+    }
+    .fb-row--me .fb-bubble { background: #2f4a3c; color: #fff; border-bottom-right-radius: 4px; }
+    .fb-row--admin .fb-bubble { background: #fff; color: #152019; border-bottom-left-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+    .fb-time { font-size: 11px; color: #a3aba5; margin-top: 4px; }
+    .fb-state {
+      margin: auto;
+      text-align: center;
+      color: #8a948c;
+      font-size: 14px;
+      line-height: 1.8;
+      padding: 40px 20px;
+    }
+    .fb-retry {
+      margin-top: 10px;
+      padding: 7px 18px;
+      border: 0;
+      border-radius: 999px;
+      background: #2f4a3c;
+      color: #fff;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .fb-bar {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+      background: #fff;
+      border-top: 1px solid #e8e8e4;
+    }
+    .fb-input {
+      flex: 1;
+      min-height: 40px;
+      max-height: 110px;
+      padding: 10px 12px;
+      border: 1px solid #dfe2dc;
+      border-radius: 12px;
+      background: #f7f8f6;
+      font-size: 14px;
+      line-height: 1.5;
+      color: #152019;
+      resize: none;
+      outline: none;
+      font-family: inherit;
+    }
+    .fb-input:focus { border-color: #2f4a3c; background: #fff; }
+    .fb-send {
+      flex: none;
+      height: 40px;
+      padding: 0 18px;
+      border: 0;
+      border-radius: 12px;
+      background: #2f4a3c;
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .fb-send:disabled { background: #a9b3ac; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div class="fb-shell">
+    <div class="fb-top">
+      <button type="button" class="fb-back" id="back-btn" aria-label="返回">←</button>
+      <div class="fb-title">意见反馈</div>
+    </div>
+
+    <div class="fb-tip">有问题、建议或使用中遇到的情况，都可以写在这里。官方回复后会在本页显示。</div>
+
+    <div class="fb-list" id="list">
+      <div class="fb-state">正在加载…</div>
+    </div>
+
+    <div class="fb-bar">
+      <textarea class="fb-input" id="input" rows="1" maxlength="1000" placeholder="说说你的想法…"></textarea>
+      <button type="button" class="fb-send" id="send">发送</button>
+    </div>
+  </div>
+
+  <script src="/js/common.js?v=nav4"></script>
+  <script>
+    const me = requireLogin();
+    const listEl = document.getElementById("list");
+    const inputEl = document.getElementById("input");
+    const sendBtn = document.getElementById("send");
+
+    function bubbleHtml(m) {
+      const isMe = m.sender !== "admin";
+      return `
+        <div class="fb-row ${isMe ? "fb-row--me" : "fb-row--admin"}">
+          <div class="fb-who">${isMe ? "我" : "官方客服"}</div>
+          <div class="fb-bubble">${escapeHtml(m.content || "")}</div>
+          <div class="fb-time">${formatTime(m.created_at)}</div>
+        </div>`;
+    }
+
+    function render(rows) {
+      if (!rows || !rows.length) {
+        listEl.innerHTML = `<div class="fb-state">还没有反馈记录<br/>在下方输入框写下你的想法吧</div>`;
+        return;
+      }
+      listEl.innerHTML = rows.map(bubbleHtml).join("");
+      listEl.scrollTop = listEl.scrollHeight;
+    }
+
+    async function load() {
+      listEl.innerHTML = `<div class="fb-state">正在加载…</div>`;
+      try {
+        const rows = await api("/api/feedback/mine");
+        render(rows);
+      } catch (e) {
+        listEl.innerHTML = `
+          <div class="fb-state">
+            加载失败：${escapeHtml(e.message || "网络错误")}<br/>
+            <button type="button" class="fb-retry" id="retry">重新加载</button>
+          </div>`;
+        document.getElementById("retry")?.addEventListener("click", load);
+      }
+    }
+
+    async function send() {
+      const content = (inputEl.value || "").trim();
+      if (!content) {
+        showToast("请先输入反馈内容", "error");
+        inputEl.focus();
+        return;
+      }
+      if (sendBtn.dataset.busy === "1") return;
+      sendBtn.dataset.busy = "1";
+      sendBtn.disabled = true;
+      const oldText = sendBtn.textContent;
+      sendBtn.textContent = "发送中…";
+      try {
+        await api("/api/feedback", { method: "POST", body: { content } });
+        inputEl.value = "";
+        inputEl.style.height = "auto";
+        showToast("反馈已提交，感谢你的建议", "ok");
+        await load();
+      } catch (_) {
+        // api() 已统一弹出错误提示
+      } finally {
+        sendBtn.dataset.busy = "0";
+        sendBtn.disabled = false;
+        sendBtn.textContent = oldText;
+      }
+    }
+
+    if (me) {
+      document.getElementById("back-btn").addEventListener("click", () => {
+        goBack("/pages/home.html");
+      });
+      sendBtn.addEventListener("click", send);
+      inputEl.addEventListener("input", () => {
+        inputEl.style.height = "auto";
+        inputEl.style.height = Math.min(inputEl.scrollHeight, 110) + "px";
+      });
+      inputEl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          send();
+        }
+      });
+      load();
+    }
+  </script>
+</body>
+</html>
