@@ -131,7 +131,9 @@
       .map(
         (t) => `<button type="button" class="nav-btn${t.id === tab ? " is-active" : ""}" data-tab="${
           t.id
-        }">${t.label}</button>`
+        }">${t.label}${
+          t.id === "feedback" ? `<span class="nav-badge" id="fb-nav-badge" hidden></span>` : ""
+        }</button>`
       )
       .join("");
     document.getElementById("stats").hidden = !can("admin.overview");
@@ -570,6 +572,20 @@
   /* ---------- 意见反馈：按用户的聊天会话 ---------- */
   let fbState = { list: [], selected: null, messages: [] };
 
+  /** 侧边栏「意见反馈」未读角标：不用点进页面也能看到有新反馈 */
+  async function refreshFeedbackBadge(rows) {
+    const el = document.getElementById("fb-nav-badge");
+    if (!el) return;
+    try {
+      const list = rows || (await api("/api/admin/feedbacks")) || [];
+      const total = list.reduce((n, u) => n + (Number(u.unread) || 0), 0);
+      el.hidden = total <= 0;
+      el.textContent = total > 99 ? "99+" : String(total);
+    } catch (_) {
+      el.hidden = true;
+    }
+  }
+
   function renderFeedbackList() {
     if (!fbState.list.length) {
       return `<div class="empty">还没有用户提交反馈</div>`;
@@ -672,6 +688,7 @@
         fbState.messages = [];
         fbState.list = (await api("/api/admin/feedbacks")) || [];
         panel.innerHTML = renderFeedbackList();
+        refreshFeedbackBadge(fbState.list);
       } else if (tab === "roles") {
         panel.innerHTML = renderRolesPanel(await api("/api/admin/roles"));
       } else if (tab === "geo") {
@@ -728,6 +745,7 @@
         panel.innerHTML = renderFeedbackThread();
         const body = document.getElementById("fb-body");
         if (body) body.scrollTop = body.scrollHeight;
+        refreshFeedbackBadge(fbState.list);
         return;
       } else if (act === "fb-back") {
         fbState.selected = null;
@@ -738,17 +756,26 @@
         const input = document.getElementById("fb-input");
         const content = (input?.value || "").trim();
         if (!content) return toast("请先填写回复内容");
+        if (!fbState.selected?.id) return toast("请先选择一个用户");
         btn.disabled = true;
-        await api(`/api/admin/feedbacks/${fbState.selected.id}/reply`, {
-          method: "POST",
-          body: { content },
-        });
-        const data = await api(`/api/admin/feedbacks/${fbState.selected.id}`);
-        fbState.messages = data.messages || [];
-        panel.innerHTML = renderFeedbackThread();
-        const body = document.getElementById("fb-body");
-        if (body) body.scrollTop = body.scrollHeight;
-        toast("已回复");
+        const oldText = btn.textContent;
+        btn.textContent = "发送中…";
+        try {
+          await api(`/api/admin/feedbacks/${fbState.selected.id}/reply`, {
+            method: "POST",
+            body: { content },
+          });
+          const data = await api(`/api/admin/feedbacks/${fbState.selected.id}`);
+          fbState.messages = data.messages || [];
+          panel.innerHTML = renderFeedbackThread();
+          const body = document.getElementById("fb-body");
+          if (body) body.scrollTop = body.scrollHeight;
+          toast("已回复");
+        } finally {
+          // 失败时按钮不能一直卡在禁用态
+          btn.disabled = false;
+          btn.textContent = oldText;
+        }
         return;
       }
       if (act === "toggle-user") {
@@ -887,6 +914,7 @@
   (async () => {
     if (!(await ensureAdmin())) return;
     buildNav();
+    refreshFeedbackBadge();
     await loadOverview();
     await loadTab();
   })().catch((e) => toast(e.message));
