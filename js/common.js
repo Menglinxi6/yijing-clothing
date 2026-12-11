@@ -149,23 +149,132 @@ function requireLogin() {
   return user;
 }
 
+/* ---------- 全局反馈：运行中指示条 + 统一提示 ---------- */
+let __busyCount = 0;
+
+function ensureGlobalUi() {
+  if (typeof document === "undefined" || !document.body) return null;
+  let bar = document.getElementById("g-busy-bar");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "g-busy-bar";
+    bar.style.cssText =
+      "position:fixed;top:0;left:0;height:3px;width:0;background:#2f4a3c;z-index:9999;" +
+      "transition:width .25s ease,opacity .25s ease;opacity:0;pointer-events:none";
+    document.body.appendChild(bar);
+  }
+  let chip = document.getElementById("g-busy-chip");
+  if (!chip) {
+    chip = document.createElement("div");
+    chip.id = "g-busy-chip";
+    chip.textContent = "运行中…";
+    chip.style.cssText =
+      "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:9999;" +
+      "background:rgba(21,32,25,.88);color:#fff;font-size:12px;padding:6px 14px;" +
+      "border-radius:999px;opacity:0;pointer-events:none;transition:opacity .2s ease";
+    document.body.appendChild(chip);
+  }
+  let toast = document.getElementById("g-toast");
+  if (!toast) {
+    toast = document.createElement("div");
+    toast.id = "g-toast";
+    toast.style.cssText =
+      "position:fixed;left:50%;bottom:72px;transform:translateX(-50%) translateY(12px);" +
+      "z-index:10000;background:#152019;color:#fff;font-size:14px;padding:10px 18px;" +
+      "border-radius:999px;max-width:82vw;text-align:center;opacity:0;pointer-events:none;" +
+      "transition:opacity .2s ease,transform .2s ease;box-shadow:0 6px 18px rgba(0,0,0,.18)";
+    document.body.appendChild(toast);
+  }
+  return { bar, chip, toast };
+}
+
+/** 全局提示（所有页面通用，不依赖页面自己的 #toast） */
+function showToast(msg, type = "info", ms = 1800) {
+  const ui = ensureGlobalUi();
+  if (!ui || !msg) return;
+  const el = ui.toast;
+  el.textContent = String(msg);
+  el.style.background = type === "error" ? "#b03a2e" : type === "ok" ? "#1f6b54" : "#152019";
+  el.style.opacity = "1";
+  el.style.transform = "translateX(-50%) translateY(0)";
+  clearTimeout(el.__t);
+  el.__t = setTimeout(() => {
+    el.style.opacity = "0";
+    el.style.transform = "translateX(-50%) translateY(12px)";
+  }, ms);
+}
+
+function uiBusyStart() {
+  const ui = ensureGlobalUi();
+  if (!ui) return;
+  __busyCount += 1;
+  ui.bar.style.opacity = "1";
+  ui.bar.style.width = Math.min(90, 30 + __busyCount * 20) + "%";
+  ui.chip.style.opacity = "1";
+}
+
+function uiBusyEnd() {
+  const ui = ensureGlobalUi();
+  if (!ui) return;
+  __busyCount = Math.max(0, __busyCount - 1);
+  if (__busyCount > 0) return;
+  ui.bar.style.width = "100%";
+  setTimeout(() => {
+    ui.bar.style.opacity = "0";
+    ui.bar.style.width = "0";
+    ui.chip.style.opacity = "0";
+  }, 180);
+}
+
+if (typeof document !== "undefined") {
+  // 页面跳转（点链接/按钮触发 location 跳转）时给出「运行中」反馈，避免点了没反应
+  document.addEventListener(
+    "click",
+    (e) => {
+      const a = e.target.closest && e.target.closest("a[href]");
+      if (a && a.getAttribute("href") && !a.getAttribute("href").startsWith("#")) {
+        const href = a.getAttribute("href");
+        if (/^https?:\/\//i.test(href) && !href.startsWith(location.origin)) return;
+        if (a.target === "_blank") return;
+        uiBusyStart();
+        setTimeout(uiBusyEnd, 3000);
+      }
+    },
+    true
+  );
+  // 兜底：任何未捕获的 Promise 错误都给出提示，不再静默失败
+  window.addEventListener("unhandledrejection", (ev) => {
+    const msg = ev?.reason?.message || ev?.reason;
+    if (msg) showToast(String(msg), "error", 2400);
+  });
+}
+
 async function api(url, options = {}) {
-  const user = getUser();
-  const headers = Object.assign({}, options.headers || {});
-  if (user?.id) headers["x-user-id"] = String(user.id);
-  if (!(options.body instanceof FormData) && options.body && typeof options.body === "object") {
-    headers["Content-Type"] = "application/json";
-    options.body = JSON.stringify(options.body);
+  uiBusyStart();
+  try {
+    const user = getUser();
+    const headers = Object.assign({}, options.headers || {});
+    if (user?.id) headers["x-user-id"] = String(user.id);
+    if (!(options.body instanceof FormData) && options.body && typeof options.body === "object") {
+      headers["Content-Type"] = "application/json";
+      options.body = JSON.stringify(options.body);
+    }
+    const res = await fetch(API_BASE + url, { ...options, headers });
+    const data = await res.json().catch(() => ({ code: 1, message: "网络错误" }));
+    if (data.code === 401) {
+      clearUser();
+      location.href = "/index.html";
+      throw new Error(data.message || "未登录");
+    }
+    if (data.code !== 0) throw new Error(data.message || "请求失败");
+    return data.data;
+  } catch (err) {
+    // 请求失败一律给出提示，不再让按钮「点了没反应」
+    showToast(err?.message || "请求失败", "error", 2400);
+    throw err;
+  } finally {
+    uiBusyEnd();
   }
-  const res = await fetch(API_BASE + url, { ...options, headers });
-  const data = await res.json().catch(() => ({ code: 1, message: "网络错误" }));
-  if (data.code === 401) {
-    clearUser();
-    location.href = "/index.html";
-    throw new Error(data.message || "未登录");
-  }
-  if (data.code !== 0) throw new Error(data.message || "请求失败");
-  return data.data;
 }
 
 function formatTime(value) {
@@ -484,8 +593,28 @@ async function mountBottomNav(active, elId = "tabbar") {
   await refreshUnreadBadge();
 }
 
-function escapeHtml(str) {
-  return String(str || "")
+/** 给「我的」类菜单项挂/清角标；count>0 才显示 */
+function setMenuBadge(el, count, { text } = {}) {
+  if (!el) return;
+  const n = Math.max(0, Number(count) || 0);
+  let badge = el.querySelector(".menu-badge");
+  if (n <= 0) {
+    if (badge) badge.remove();
+    return;
+  }
+  if (!badge) {
+    badge = document.createElement("span");
+    badge.className = "menu-badge";
+    badge.style.cssText =
+      "margin-left:8px;background:#c0392b;color:#fff;font-size:11px;line-height:1;" +
+      "padding:3px 7px;border-radius:999px;font-weight:600;vertical-align:middle";
+    const strong = el.querySelector("strong") || el;
+    strong.appendChild(badge);
+  }
+  badge.textContent = text || (n > 99 ? "99+" : String(n));
+}
+
+function escapeHtml(str) {  return String(str || "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")

@@ -46,6 +46,23 @@ module.exports = function registerFeedbackRoutes(app, deps) {
     }
   });
 
+  /** 用户：未读官方回复数（用于「我的」角标） */
+  app.get("/api/feedback/unread", async (req, res) => {
+    try {
+      const user = await getUser(req);
+      if (!user) return fail(res, "请先登录", 401);
+      const [[row]] = await pool.query(
+        "SELECT COUNT(*) AS c FROM feedbacks WHERE user_id=? AND sender='admin' AND is_read=0",
+        [user.id]
+      );
+      ok(res, { count: Number(row?.c) || 0 });
+    } catch (e) {
+      if (e.code === "ER_NO_SUCH_TABLE") return ok(res, { count: 0 });
+      console.error(e);
+      fail(res, "获取未读失败");
+    }
+  });
+
   /** 后台：按用户汇总的反馈会话列表 */
   app.get("/api/admin/feedbacks", async (req, res) => {
     try {

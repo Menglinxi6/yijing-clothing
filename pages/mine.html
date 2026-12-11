@@ -36,7 +36,7 @@
     <section class="section" style="margin-top:4px">
       <div class="menu-group-title">订单与服务</div>
       <div class="card menu-card">
-        <a class="menu-item" href="/pages/my-orders.html?from=%2Fpages%2Fmine.html">
+        <a class="menu-item" href="/pages/my-orders.html?from=%2Fpages%2Fmine.html" id="my-orders">
           <div class="list-item__meta"><strong>我的订单</strong><span>我预约的上门服务</span></div>
         </a>
         <a class="menu-item" href="/pages/customer-orders.html?from=%2Fpages%2Fmine.html" id="client-orders" hidden>
@@ -80,6 +80,9 @@
 
       <div class="menu-group-title">工具</div>
       <div class="card menu-card">
+        <a class="menu-item" href="/pages/feedback.html?from=%2Fpages%2Fmine.html" id="feedback-entry">
+          <div class="list-item__meta"><strong>意见反馈</strong><span>提交建议，查看官方回复</span></div>
+        </a>
         <a class="menu-item" href="/pages/image-manage.html?from=%2Fpages%2Fmine.html">
           <div class="list-item__meta"><strong>我的衣柜</strong><span>管衣服 · 问 AI 找管家</span></div>
         </a>
@@ -170,6 +173,8 @@
           document.getElementById("stat-likes").textContent = home.total_likes || 0;
           document.getElementById("stat-posts").textContent = home.posts_count || 0;
         } catch (_) {}
+
+        loadMenuBadges(isButler);
       } catch (e) {
         toast(e.message);
       }
@@ -191,6 +196,30 @@
       }
     }
 
+    /* 有新信息就挂角标：我的订单 / 客户订单 / 意见反馈 */
+    const ACTION_STATUS = ["待付款", "待确认", "待收货", "退款中", "待评价"];
+    async function loadMenuBadges(isButler) {
+      // 我的订单：待我处理的
+      try {
+        const mine = (await api("/api/orders?tab=全部")) || [];
+        const n = mine.filter((o) => ACTION_STATUS.includes(o.status)).length;
+        setMenuBadge(document.getElementById("my-orders"), n);
+      } catch (_) {}
+      // 客户订单：待我接单/处理的
+      if (isButler) {
+        try {
+          const clients = (await api("/api/orders/clients")) || [];
+          const n = clients.filter((o) => ACTION_STATUS.includes(o.status)).length;
+          setMenuBadge(document.getElementById("client-orders"), n);
+        } catch (_) {}
+      }
+      // 意见反馈：官方已回复未读
+      try {
+        const d = await api("/api/feedback/unread");
+        setMenuBadge(document.getElementById("feedback-entry"), Number(d?.count) || 0);
+      } catch (_) {}
+    }
+
     document.getElementById("profile-entry").addEventListener("click", () => {
       const u = getUser();
       if (u?.id) location.href = withFrom(`/pages/user-home.html?id=${u.id}`, "/pages/mine.html");
@@ -203,12 +232,24 @@
 
     document.getElementById("upgrade-btn").addEventListener("click", (e) => {
       e.stopPropagation();
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = "正在前往…";
+      showToast("正在打开升级管家页面…");
       location.href = withFrom("/pages/upgrade-butler.html", "/pages/mine.html");
     });
 
-    document.getElementById("logout").onclick = () => {
-      clearUser();
-      location.href = "/index.html";
+    document.getElementById("logout").onclick = (e) => {
+      const btn = e.currentTarget;
+      if (btn.dataset.busy === "1") return;
+      btn.dataset.busy = "1";
+      btn.disabled = true;
+      btn.textContent = "正在退出…";
+      showToast("已退出登录");
+      setTimeout(() => {
+        clearUser();
+        location.href = "/index.html";
+      }, 400);
     };
   </script>
 </body>
