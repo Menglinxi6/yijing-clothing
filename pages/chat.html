@@ -85,7 +85,6 @@
       <div class="topbar__right">
         <span class="muted" id="unread-total"></span>
         <button class="history-btn" id="mark-notify-read" type="button" hidden>全部已读</button>
-        <button class="history-btn" id="find-user-btn" type="button" hidden>找用户</button>
       </div>
     </header>
 
@@ -103,15 +102,6 @@
       <p class="muted" style="margin:0 0 8px" id="hint">右键（手机长按）可删除聊天记录或隐藏会话</p>
     </div>
     <div class="chat-list" id="conversations"><div class="empty">加载中...</div></div>
-
-    <div class="section" id="user-picker" hidden>
-      <div class="card">
-        <div class="field" style="margin:0">
-          <label>选择用户发起官方会话</label>
-          <div id="user-list" class="admin-user-pick"></div>
-        </div>
-      </div>
-    </div>
 
     <div id="tabbar"></div>
   </div>
@@ -193,7 +183,6 @@
         isButler = Number(me.is_merchant) === 1;
         // 仅管家显示「客户信息」；后台权限不在前台开放
         document.getElementById("tab-customers").hidden = !isButler;
-        document.getElementById("find-user-btn").hidden = true;
         if (!isButler && currentTab === "customers") {
           currentTab = "normal";
         }
@@ -252,7 +241,6 @@
       const btn = e.target.closest(".msg-tab");
       if (!btn || btn.hidden) return;
       currentTab = btn.dataset.tab;
-      document.getElementById("user-picker").hidden = true;
       syncTabs();
       loadList();
     });
@@ -484,43 +472,6 @@
       if (merchant) url += `&merchant=1`;
       location.href = url;
     }
-
-    document.getElementById("find-user-btn").onclick = async () => {
-      const picker = document.getElementById("user-picker");
-      picker.hidden = !picker.hidden;
-      if (picker.hidden) return;
-      try {
-        const users = await api("/api/admin/users");
-        const box = document.getElementById("user-list");
-        box.innerHTML = users
-          .filter((u) => Number(u.id) !== Number(user.id) && Number(u.status) === 1)
-          .slice(0, 80)
-          .map(
-            (u) => `
-            <button type="button" class="admin-pick-item" data-id="${u.id}" data-name="${String(u.nickname || "").replace(/"/g, "&quot;")}">
-              <strong>${u.nickname || "用户"}</strong>
-              <span class="muted">${u.account}${Number(u.is_merchant) ? " · 管家" : ""}</span>
-            </button>`
-          )
-          .join("");
-      } catch (e) {
-        toast(e.message);
-      }
-    };
-
-    document.getElementById("user-list").addEventListener("click", async (e) => {
-      const btn = e.target.closest("[data-id]");
-      if (!btn) return;
-      try {
-        const conv = await api("/api/conversations", {
-          method: "POST",
-          body: { peer_id: Number(btn.dataset.id) },
-        });
-        openChat(conv.id, btn.dataset.name || "用户", 0);
-      } catch (err) {
-        toast(err.message);
-      }
-    });
   </script>
 </body>
 </html>
