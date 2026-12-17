@@ -397,13 +397,11 @@
         .replace(/"/g, "&quot;");
     }
 
-    function hasBlockedNumber(text) {
-      const value = String(text || "");
-      return (
-        /1[3-9]\d{9}/.test(value) ||
-        /(?:\d[\s\-()]{0,3}){7,}/.test(value) ||
-        /[Ｑｑ]{2}\s*\d{5,11}/.test(value)
-      );
+    function sanitizeContact(text) {
+      return String(text || "")
+        .replace(/1[3-9]\d{9}/g, "*****")
+        .replace(/(?:\d[\s\-()]{0,3}){7,}/g, "*****")
+        .replace(/[Ｑｑ]{2}\s*\d{5,11}/g, "QQ *****");
     }
 
     function isOnline() {
@@ -598,12 +596,9 @@
     }
 
     async function sendText(content) {
-      if (hasBlockedNumber(content)) {
-        throw new Error("聊天中不能发送手机号、QQ号等联系方式，请平台内沟通");
-      }
       await api(`/api/conversations/${convId}/messages`, {
         method: "POST",
-        body: { content },
+        body: { content: sanitizeContact(content) },
       });
     }
 
@@ -611,13 +606,9 @@
       const input = document.getElementById("input");
       const content = input.value.trim();
       if (!content) return;
-      if (hasBlockedNumber(content)) {
-        toast("聊天中不能发送手机号、QQ号等联系方式，请平台内沟通");
-        return;
-      }
       if (!isOnline()) {
         const pending = readPending();
-        pending.push({ kind: "text", content, ts: Date.now() });
+        pending.push({ kind: "text", content: sanitizeContact(content), ts: Date.now() });
         writePending(pending);
         input.value = "";
         toast("无网络，文字已加入待发送队列");

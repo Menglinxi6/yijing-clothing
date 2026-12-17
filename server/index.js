@@ -385,9 +385,11 @@ setInterval(() => {
   }
 }, 30 * 1000).unref?.();
 
-function hasBlockedContact(text) {
-  const value = String(text || "");
-  return /1[3-9]\d{9}/.test(value) || /(?:\d[\s\-()]{0,3}){7,}/.test(value) || /[Ｑｑ]{2}\s*\d{5,11}/.test(value);
+function sanitizeChatContact(text) {
+  return String(text || "")
+    .replace(/1[3-9]\d{9}/g, "*****")
+    .replace(/(?:\d[\s\-()]{0,3}){7,}/g, "*****")
+    .replace(/[Ｑｑ]{2}\s*\d{5,11}/g, "QQ *****");
 }
 
 function approxLocation(row, isSelf) {
@@ -4345,10 +4347,7 @@ app.post("/api/conversations/:id/messages", (req, res, next) => {
     }
     const conv = convRows[0];
 
-    let content = String(req.body?.content || "").trim();
-    if (hasBlockedContact(content)) {
-      return fail(res, "聊天中不能发送手机号、QQ号等联系方式，请平台内沟通");
-    }
+    let content = sanitizeChatContact(req.body?.content || "");
     let msgType = String(req.body?.msg_type || "text").trim() || "text";
     let mediaUrl = req.body?.media_url ? String(req.body.media_url).trim() : null;
 
