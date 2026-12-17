@@ -35,6 +35,7 @@ const {
   QUICK_PROMPTS: AI_QUICK_PROMPTS,
   generateOutfitPlan,
   chatOutfit,
+  generateButlerChatReply,
 } = require("./ai-outfit");
 const alipay = require("./alipay");
 
@@ -360,6 +361,101 @@ async function requirePerm(user, code) {
   const perms = user.permissions || (await getUserPermissions(user.id));
   user.permissions = perms;
   return hasPerm(perms, code);
+}
+
+const ONLINE_TTL_MS = 45 * 1000;
+const onlinePingAt = new Map();
+
+function markUserOnline(userId) {
+  const id = Number(userId);
+  if (!id) return;
+  onlinePingAt.set(id, Date.now());
+}
+
+function isUserOnline(userId) {
+  const id = Number(userId);
+  const seen = Number(onlinePingAt.get(id) || 0);
+  return Boolean(seen) && Date.now() - seen <= ONLINE_TTL_MS;
+}
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, seen] of onlinePingAt) {
+    if (now - Number(seen) > ONLINE_TTL_MS) onlinePingAt.delete(id);
+  }
+}, 30 * 1000).unref?.();
+
+function hasBlockedContact(text) {
+  const value = String(text || "");
+  return /1[3-9]\d{9}/.test(value) || /(?:\d[\s\-()]{0,3}){7,}/.test(value) || /[Ｑｑ]{2}\s*\d{5,11}/.test(value);
+}
+
+function approxLocation(row, isSelf) {
+  const out = { ...row };
+  if (isSelf) return out;
+  if (out.address) {
+    out.address = String(out.address).replace(/[^\s省市区县镇街]/g, "") || "附近区域";
+  }
+  if (Number.isFinite(Number(out.lng)) && Number.isFinite(Number(out.lat))) {
+    out.lng = Number(Number(out.lng).toFixed(1));
+    out.lat = Number(Number(out.lat).toFixed(1));
+  }
+  return out;
+}
+
+let butlerOnlineReady = false;
+async function ensureButlerOnlineColumn() {
+  if (butlerOnlineReady) return;
+  const add = async (sql) => {
+    try {
+      await pool.query(sql);
+    } catch (e) {
+      if (e.code !== "ER_DUP_FIELDNAME" && e.errno !== 1060) throw e;
+    }
+  };
+  await add("ALTER TABLE merchants ADD COLUMN is_online TINYINT NOT NULL DEFAULT 0 AFTER status");
+  await add("ALTER TABLE merchants ADD COLUMN ai_reply_enabled TINYINT NOT NULL DEFAULT 1 AFTER is_online");
+  butlerOnlineReady = true;
+}
+
+async function getMerchantByUserId(userId) {
+  await ensureButlerOnlineColumn();
+  const [rows] = await pool.query(
+    `SELECT id, user_id, name, title, category, info, is_online, ai_reply_enabled, status, updated_at
+     FROM merchants WHERE user_id=? LIMIT 1`,
+    [userId]
+  );
+  return rows[0] || null;
+}
+
+function isButlerAiReplyOn(merchant) {
+  return Number(merchant?.ai_reply_enabled) === 1 && !isUserOnline(merchant?.user_id);
+}
+
+async function butlerAiReplyForMessage({ convId, senderId, peerId, content, merchant }) {
+  if (!merchant || !isButlerAiReplyOn(merchant)) return false;
+  const [recent] = await pool.query(
+    `SELECT sender_id, content, msg_type FROM messages
+     WHERE conversation_id=? ORDER BY id DESC LIMIT 12`,
+    [convId]
+  );
+  const history = recent
+    .reverse()
+    .filter((m) => String(m.msg_type || "text") === "text" && m.content)
+    .map((m) => ({
+      role: Number(m.sender_id) === Number(senderId) ? "user" : "assistant",
+      content: String(m.content),
+    }));
+  const result = await generateButlerChatReply({ message: content, history, butler: merchant });
+  const reply = String(result?.reply || "").trim().slice(0, 500);
+  if (!reply) return false;
+  await pool.query(
+    `INSERT INTO messages (conversation_id, sender_id, content, msg_type, is_read)
+     VALUES (?, ?, ?, 'text', 0)`,
+    [convId, peerId, reply]
+  );
+  await pool.query("UPDATE conversations SET updated_at=NOW() WHERE id=?", [convId]);
+  return true;
 }
 
 let postModerationReady = false;
@@ -1296,9 +1392,33 @@ app.get("/api/merchant/me", async (req, res) => {
       [user.id]
     );
     if (!rows.length) return fail(res, "未找到管家资料");
-    ok(res, rows[0]);
+    const online = await getMerchantByUserId(user.id);
+    ok(res, {
+      ...rows[0],
+      is_online: isUserOnline(user.id),
+      ai_reply_enabled: Number(online?.ai_reply_enabled || 0) === 1,
+    });
   } catch (e) {
     fail(res, "获取管家资料失败");
+  }
+});
+
+app.put("/api/merchant/online", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    if (Number(user.is_merchant) !== 1) return fail(res, "你还不是管家");
+    await ensureButlerOnlineColumn();
+    const merchant = await getMerchantByUserId(user.id);
+    if (!merchant) return fail(res, "未找到管家资料");
+    const nextAi = req.body?.ai_reply_enabled == null
+      ? Number(merchant.ai_reply_enabled) === 1
+      : Number(req.body.ai_reply_enabled) === 1;
+    await pool.query("UPDATE merchants SET ai_reply_enabled=? WHERE user_id=?", [nextAi ? 1 : 0, user.id]);
+    ok(res, { is_online: isUserOnline(user.id), ai_reply_enabled: nextAi, auto_reply: !isUserOnline(user.id) && nextAi });
+  } catch (e) {
+    console.error(e);
+    fail(res, "更新在线状态失败");
   }
 });
 
@@ -1393,7 +1513,7 @@ app.get("/api/merchants", async (req, res) => {
         radiusKm: Number(m.service_radius_km || 80),
       }));
     }
-    ok(res, rows);
+    ok(res, rows.map((r) => approxLocation(r, Number(r.user_id) === Number(user?.id))));
   } catch (e) {
     fail(res, "获取管家失败");
   }
@@ -1417,7 +1537,8 @@ app.get("/api/merchants/:id", async (req, res) => {
     const id = Number(req.params.id);
     const [rows] = await pool.query("SELECT * FROM merchants WHERE id=? AND status=1", [id]);
     if (!rows.length) return fail(res, "管家不存在");
-    ok(res, rows[0]);
+    const me = await getUser(req);
+    ok(res, approxLocation(rows[0], Number(rows[0].user_id) === Number(me?.id)));
   } catch (e) {
     fail(res, "获取管家失败");
   }
@@ -1587,7 +1708,7 @@ app.get("/api/merchants/:id/home", async (req, res) => {
     }
 
     ok(res, {
-      merchant: m,
+      merchant: approxLocation(m, Number(m.user_id) === Number(me?.id)),
       posts,
       works,
       review_count,
@@ -2946,7 +3067,11 @@ app.get("/api/posts", async (req, res) => {
         };
       });
     }
-    ok(res, rows);
+    ok(res, rows.map((r) => ({
+      ...r,
+      address: r.address || "",
+      merchant_address: r.merchant_address || "",
+    })));
   } catch (e) {
     console.error(e);
     fail(res, "获取分享失败");
@@ -3908,6 +4033,20 @@ app.get("/api/users", async (req, res) => {
   }
 });
 
+app.post("/api/presence/ping", async (req, res) => {
+  try {
+    const user = await getUser(req);
+    if (!user) return fail(res, "请先登录", 401);
+    markUserOnline(user.id);
+    await ensureButlerOnlineColumn();
+    await pool.query("UPDATE merchants SET is_online=1 WHERE user_id=? AND status=1", [user.id]);
+    ok(res, { online: true });
+  } catch (e) {
+    console.warn("[presence] ping skipped:", e.message || e);
+    ok(res, { online: true });
+  }
+});
+
 app.get("/api/conversations", async (req, res) => {
   try {
     const user = await getUser(req);
@@ -3917,6 +4056,7 @@ app.get("/api/conversations", async (req, res) => {
         CASE WHEN c.user_a=? THEN ub.nickname ELSE ua.nickname END AS peer_name,
         CASE WHEN c.user_a=? THEN ub.id ELSE ua.id END AS peer_id,
         CASE WHEN c.user_a=? THEN ub.avatar ELSE ua.avatar END AS peer_avatar,
+        CASE WHEN c.merchant_id IS NOT NULL THEN 1 ELSE 0 END AS is_butler_chat,
         (SELECT content FROM messages m WHERE m.conversation_id=c.id ORDER BY id DESC LIMIT 1) AS last_message,
         (SELECT COUNT(*) FROM messages m
           WHERE m.conversation_id=c.id AND m.sender_id<>? AND IFNULL(m.is_read,0)=0) AS unread_count
@@ -3931,7 +4071,7 @@ app.get("/api/conversations", async (req, res) => {
        ORDER BY c.updated_at DESC`,
       [user.id, user.id, user.id, user.id, user.id, user.id, user.id]
     );
-    ok(res, rows);
+    ok(res, rows.map((r) => ({ ...r, peer_is_online: isUserOnline(r.peer_id) })));
   } catch (e) {
     fail(res, "获取会话失败");
   }
@@ -4093,6 +4233,7 @@ app.get("/api/conversations/:id", async (req, res) => {
       [peerId]
     );
     const peer = peerRows[0] || null;
+    const peerMerchant = await getMerchantByUserId(peerId);
 
     // 跟「认证管家」聊天 → 可预约下单；跟普通人聊天 → 无预约条
     let merchant = null;
@@ -4143,6 +4284,8 @@ app.get("/api/conversations/:id", async (req, res) => {
       peer,
       merchant: isButlerChat ? merchant : null,
       is_butler_chat: isButlerChat,
+      peer_is_online: isUserOnline(peerId),
+      peer_ai_reply_enabled: isButlerChat ? Number(peerMerchant?.ai_reply_enabled || 0) === 1 : null,
     });
   } catch (e) {
     console.error(e);
@@ -4202,6 +4345,9 @@ app.post("/api/conversations/:id/messages", (req, res, next) => {
     const conv = convRows[0];
 
     let content = String(req.body?.content || "").trim();
+    if (hasBlockedContact(content)) {
+      return fail(res, "聊天中不能发送手机号、QQ号等联系方式，请平台内沟通");
+    }
     let msgType = String(req.body?.msg_type || "text").trim() || "text";
     let mediaUrl = req.body?.media_url ? String(req.body.media_url).trim() : null;
 
@@ -4243,23 +4389,22 @@ app.post("/api/conversations/:id/messages", (req, res, next) => {
     await pool.query("UPDATE conversations SET updated_at=NOW() WHERE id=?", [convId]);
     await pool.query("DELETE FROM conversation_hides WHERE conversation_id=?", [convId]);
 
-    // 对方是管家时：仅对价格类问题自动回复（首句欢迎语在建会话时已发）
+    // 对方是不在线的管家且开启 AI 代回时，由 AI 以管家身份回复
     const peerId = conv.user_a === user.id ? conv.user_b : conv.user_a;
-    const [merchantRows] = await pool.query(
-      "SELECT * FROM merchants WHERE user_id=? LIMIT 1",
-      [peerId]
-    );
-    if (merchantRows.length && peerId !== user.id && msgType === "text") {
-      const keywords = /价格|多少钱|费用|收费|报价|便宜|贵/;
-      if (keywords.test(content)) {
-        const reply =
-          "关于价格：基础上门咨询一般 ¥99，深度衣橱整理约 ¥149-199。你说一下预算和服务时长，我们按你的情况定个合适报价，谈妥后再去下单付款。";
-        await pool.query(
-          `INSERT INTO messages (conversation_id, sender_id, content, msg_type, is_read)
-           VALUES (?, ?, ?, 'text', 0)`,
-          [convId, peerId, reply]
-        );
-        await pool.query("UPDATE conversations SET updated_at=NOW() WHERE id=?", [convId]);
+    if (peerId !== user.id && msgType === "text" && content) {
+      const peerMerchant = await getMerchantByUserId(peerId);
+      if (peerMerchant) {
+        try {
+          await butlerAiReplyForMessage({
+            convId,
+            senderId: user.id,
+            peerId,
+            content,
+            merchant: peerMerchant,
+          });
+        } catch (e) {
+          console.warn("[butler-ai-reply] skipped:", e.message || e);
+        }
       }
     }
 
@@ -5418,6 +5563,7 @@ Promise.all([
   ensureBannerAdminPerm(),
   ensureAlipayOrdersTable(),
   ensurePostModerationColumns(),
+  ensureButlerOnlineColumn(),
 ]).finally(() => {
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`衣境服务已启动: http://127.0.0.1:${PORT}`);

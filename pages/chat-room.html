@@ -239,6 +239,19 @@
       color: #8a8378;
       margin-top: 2px;
     }
+    .chat-peer__sub.is-online { color: #198754; }
+    .chat-peer__sub.is-offline { color: #9a948c; }
+    .chat-peer__sub.is-online::before,
+    .chat-peer__sub.is-offline::before {
+      content: "";
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      margin-right: 5px;
+      background: currentColor;
+      vertical-align: 1px;
+    }
     .bubble-row {
       display: flex;
       align-items: flex-end;
@@ -267,6 +280,7 @@
     <button type="button" class="chat-peer" id="peer-entry" title="查看主页">
       <div class="chat-peer__meta">
         <h1 id="title">聊天</h1>
+        <div class="chat-peer__sub" id="peer-status" hidden></div>
       </div>
     </button>
     <span style="width:36px"></span>
@@ -350,6 +364,12 @@
         params.get("name") ||
         "聊天";
       document.getElementById("title").textContent = name;
+      const status = document.getElementById("peer-status");
+      const online = Number(convInfo?.peer_is_online) === 1;
+      const autoReply = Number(convInfo?.peer_ai_reply_enabled) === 1;
+      status.hidden = false;
+      status.className = `chat-peer__sub ${online ? "is-online" : "is-offline"}`;
+      status.textContent = online ? "在线" : autoReply ? "离线 · AI 代回" : "离线";
     }
 
     document.getElementById("peer-entry").onclick = () => {
@@ -375,6 +395,15 @@
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
+    }
+
+    function hasBlockedNumber(text) {
+      const value = String(text || "");
+      return (
+        /1[3-9]\d{9}/.test(value) ||
+        /(?:\d[\s\-()]{0,3}){7,}/.test(value) ||
+        /[Ｑｑ]{2}\s*\d{5,11}/.test(value)
+      );
     }
 
     function isOnline() {
@@ -569,6 +598,9 @@
     }
 
     async function sendText(content) {
+      if (hasBlockedNumber(content)) {
+        throw new Error("聊天中不能发送手机号、QQ号等联系方式，请平台内沟通");
+      }
       await api(`/api/conversations/${convId}/messages`, {
         method: "POST",
         body: { content },
@@ -579,6 +611,10 @@
       const input = document.getElementById("input");
       const content = input.value.trim();
       if (!content) return;
+      if (hasBlockedNumber(content)) {
+        toast("聊天中不能发送手机号、QQ号等联系方式，请平台内沟通");
+        return;
+      }
       if (!isOnline()) {
         const pending = readPending();
         pending.push({ kind: "text", content, ts: Date.now() });
@@ -826,6 +862,7 @@
       loadMessages().then(
         () => typeof refreshUnreadBadge === "function" && refreshUnreadBadge()
       );
+      loadConv().catch(() => {});
     }, 3000);
   </script>
 </body>

@@ -444,11 +444,103 @@ async function generateOutfitPlan(input) {
   };
 }
 
+async function callTextLlm({ system, userText, history = [] }) {
+  const apiKey = process.env.AI_API_KEY || process.env.DASHSCOPE_API_KEY || "";
+  if (!apiKey) return null;
+
+  const base = (process.env.AI_API_BASE || "https://dashscope.aliyuncs.com/compatible-mode/v1").replace(
+    /\/$/,
+    ""
+  );
+  const model = process.env.AI_MODEL || "qwen-plus";
+  const enableThinking =
+    String(process.env.AI_ENABLE_THINKING || "false").toLowerCase() === "true";
+
+  const messages = [{ role: "system", content: system }];
+  for (const h of Array.isArray(history) ? history.slice(-10) : []) {
+    const role = h.role === "assistant" ? "assistant" : "user";
+    const content = String(h.content || "").trim().slice(0, 600);
+    if (content) messages.push({ role, content });
+  }
+  messages.push({ role: "user", content: String(userText || "").trim().slice(0, 600) });
+
+  const resp = await fetch(`${base}/chat/completions`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0.7,
+      enable_thinking: enableThinking,
+      messages,
+    }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => "");
+    throw new Error(`AI 代回失败 ${resp.status}: ${errText.slice(0, 160)}`);
+  }
+  const data = await resp.json();
+  const msg = data?.choices?.[0]?.message || {};
+  return String(msg.content || msg.reasoning_content || "").trim();
+}
+
+function fallbackButlerReply({ message, butler }) {
+  const t = String(message || "").trim();
+  const name = butler?.name || "这边";
+  if (/价格|多少钱|费用|收费|报价|预算|便宜|贵/.test(t)) {
+    return "价格要看具体服务内容和时长，衣橱整理和穿搭咨询收费不一样。你先说下大概需求，我给你按情况估个价，谈妥后再下单付款～";
+  }
+  if (/什么时候|时间|档期|哪天|几点|多久|方便吗/.test(t)) {
+    return "时间我可以再确认一下。你先告诉我希望哪天、大概上午还是下午，我看下能不能安排。";
+  }
+  if (/衣橱|收纳|整理|断舍离|换季/.test(t)) {
+    return "可以的，衣橱整理我会先看衣服数量和柜子结构，再按换季、常用、待处理分类。你方便拍几张柜子照片吗？我先帮你估一下工作量。";
+  }
+  if (/穿搭|形象|搭配|面试|约会|通勤|风格/.test(t)) {
+    return "没问题。你告诉我是什么场合、想偏正式还是休闲，也可以从衣橱里选几件发我，我先按你现有衣服给搭配思路。";
+  }
+  if (/你好|您好|嗨|哈喽|在吗|hi|hello/i.test(t)) {
+    return `在的，我是${name}。你想先了解服务内容、价格，还是直接说下具体需求？我看到就回你。`;
+  }
+  return `收到，你说的「${t.slice(0, 40)}」我看到了。你再补充下场合、衣服数量或服务时间，我按你的情况给你具体建议。`;
+}
+
+async function generateButlerChatReply({ message, history = [], butler = null }) {
+  const name = butler?.name || "管家";
+  const title = butler?.title || "上门管家";
+  const category = butler?.category || "衣橱管理";
+  const info = String(butler?.info || "").slice(0, 120);
+  const system = `你现在在「衣境」的私聊窗口里，替一位暂时不在线的${title}回复用户。
+管家信息：姓名${name}；类型${category}；服务说明${info || "上门衣物整理与穿搭建议"}。
+要求：
+1. 像真人管家一样口语、简短、自然，1～4句话，不要客套堆砌。
+2. 不要说自己是 AI、代管、机器人，也不要说“管家不在”；以管家本人身份回复。
+3. 只回答用户的服务咨询；不知道的信息不要编造，可以追问场合、衣服数量、时间、预算等细节。
+4. 涉及价格只说按服务内容和时长报价，谈妥后再下单；不要承诺具体日期或订单。
+5. 如果用户打招呼就自然回应，不要每次都硬推服务。
+直接输出回复文本，不要 JSON、不要解释。`;
+
+  let reply = "";
+  try {
+    reply = await callTextLlm({ system, userText: message, history });
+  } catch (e) {
+    console.warn("[butler-ai-reply] fallback:", e.message || e);
+  }
+  if (!reply) {
+    return { reply: fallbackButlerReply({ message, butler }), mode: "rule" };
+  }
+  return { reply: reply.replace(/^["“]|["”]$/g, "").slice(0, 500), mode: "ai" };
+}
+
 module.exports = {
   OCCASIONS,
   QUICK_PROMPTS,
   generateOutfitPlan,
   chatOutfit,
+  generateButlerChatReply,
   detectCategory,
   rankButlers,
 };

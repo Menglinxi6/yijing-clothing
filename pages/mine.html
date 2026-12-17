@@ -51,6 +51,13 @@
             <span id="service-loc-desc">设置中心点和服务半径</span>
           </div>
         </a>
+        <button class="menu-item" type="button" id="ai-toggle-entry" hidden>
+          <div class="list-item__meta">
+            <strong>离线 AI 代回</strong>
+            <span id="ai-toggle-desc">点击开启：我不在线时由 AI 回复客户</span>
+          </div>
+          <span class="conv-badge" id="ai-toggle-badge">关</span>
+        </button>
       </div>
 
       <div class="menu-group-title">内容</div>
@@ -150,6 +157,7 @@
         adminEntry.hidden = !canAdmin;
         const butlerPostsEntry = document.getElementById("butler-posts-entry");
         const locEntry = document.getElementById("service-loc-entry");
+        const aiToggleEntry = document.getElementById("ai-toggle-entry");
 
         if (isButler) {
           tag.hidden = false;
@@ -158,7 +166,9 @@
           clientOrders.hidden = false;
           butlerPostsEntry.hidden = false;
           locEntry.hidden = false;
+          aiToggleEntry.hidden = false;
           loadServiceLoc();
+          loadAiToggle();
         } else {
           tag.hidden = true;
           tag.classList.remove("is-show");
@@ -167,6 +177,7 @@
           clientOrders.hidden = true;
           butlerPostsEntry.hidden = true;
           locEntry.hidden = true;
+          aiToggleEntry.hidden = true;
         }
 
         // 粉丝 / 获赞 / 动态
@@ -197,6 +208,17 @@
         document.getElementById("service-loc-desc").textContent =
           "尚未设置，点击去配置";
       }
+    }
+
+    async function loadAiToggle() {
+      try {
+        const m = await api("/api/merchant/me");
+        const enabled = Number(m.ai_reply_enabled) === 1;
+        document.getElementById("ai-toggle-badge").textContent = enabled ? "开" : "关";
+        document.getElementById("ai-toggle-desc").textContent = enabled
+          ? "已开启：我不在线时由 AI 回复客户"
+          : "点击开启：我不在线时由 AI 回复客户";
+      } catch (_) {}
     }
 
     /* 有新信息就挂角标：我的订单 / 客户订单 / 意见反馈 */
@@ -244,6 +266,20 @@
       btn.textContent = "正在前往…";
       showToast("正在打开升级管家页面…");
       location.href = withFrom("/pages/upgrade-butler.html", "/pages/mine.html");
+    });
+
+    document.getElementById("ai-toggle-entry").addEventListener("click", async () => {
+      const badge = document.getElementById("ai-toggle-badge");
+      const next = badge.textContent.trim() !== "开";
+      const data = await api("/api/merchant/online", {
+        method: "PUT",
+        body: { ai_reply_enabled: next ? 1 : 0 },
+      });
+      badge.textContent = data.ai_reply_enabled ? "开" : "关";
+      document.getElementById("ai-toggle-desc").textContent = data.ai_reply_enabled
+        ? "已开启：我不在线时由 AI 回复客户"
+        : "点击开启：我不在线时由 AI 回复客户";
+      showToast(data.ai_reply_enabled ? "已开启离线 AI 代回" : "已关闭离线 AI 代回");
     });
 
     document.getElementById("logout").onclick = (e) => {

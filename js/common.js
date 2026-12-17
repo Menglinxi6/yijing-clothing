@@ -132,8 +132,27 @@ function getUser() {
   }
 }
 
+let presenceTimer = null;
+async function pingPresence() {
+  const user = getUser();
+  if (!user?.id) return;
+  try {
+    await fetch(API_BASE + "/api/presence/ping", {
+      method: "POST",
+      headers: { "x-user-id": String(user.id) },
+    });
+  } catch (_) {}
+}
+
+function startPresencePing() {
+  if (presenceTimer) return;
+  pingPresence();
+  presenceTimer = setInterval(pingPresence, 20000);
+}
+
 function setUser(user) {
   localStorage.setItem("yijing_user", JSON.stringify(user));
+  startPresencePing();
 }
 
 function clearUser() {
@@ -146,6 +165,7 @@ function requireLogin() {
     location.href = "/index.html";
     return null;
   }
+  startPresencePing();
   return user;
 }
 
@@ -510,9 +530,13 @@ function bindImageZoom(root = document) {
 
 if (typeof document !== "undefined") {
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => bindImageZoom(document));
+    document.addEventListener("DOMContentLoaded", () => {
+      bindImageZoom(document);
+      startPresencePing();
+    });
   } else {
     bindImageZoom(document);
+    startPresencePing();
   }
 }
 
