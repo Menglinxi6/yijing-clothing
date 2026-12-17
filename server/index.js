@@ -1468,6 +1468,7 @@ app.put("/api/merchant/location", async (req, res) => {
 
 app.get("/api/merchants", async (req, res) => {
   try {
+    const user = await getUser(req);
     const category = String(req.query.category || "全部");
     const province = String(req.query.province || "").trim();
     const city = String(req.query.city || "").trim();
