@@ -601,7 +601,7 @@
 
     async function ensureSession() {
       if (state.sessionId) return state.sessionId;
-      const created = await api("/api/ai/chats", { method: "POST", body: {} });
+      const created = await api("/api/ai/chats", { method: "POST", body: {}, silent: true });
       state.sessionId = created.id;
       return state.sessionId;
     }
@@ -613,6 +613,7 @@
         await api(`/api/ai/chats/${id}/messages`, {
           method: "POST",
           body: { role, content: content || "", extra: extra || null },
+          silent: true,
         });
       } catch (e) {
         console.error(e);
@@ -661,7 +662,7 @@
     }
 
     async function openSession(id) {
-      const data = await api(`/api/ai/chats/${id}`);
+      const data = await api(`/api/ai/chats/${id}`, { silent: true });
       state.restoring = true;
       clearThread();
       state.sessionId = data.id;
@@ -714,7 +715,7 @@
             if (!confirm("确定删除这条对话记录？")) return;
             btn.disabled = true;
             try {
-              await api(`/api/ai/chats/${id}`, { method: "DELETE" });
+              await api(`/api/ai/chats/${id}`, { method: "DELETE", silent: true });
               if (Number(state.sessionId) === id) {
                 state.sessionId = null;
                 clearThread();
@@ -1085,10 +1086,9 @@
         typing.remove();
         const text = String(e?.message || "");
         if (/对话失败|请求失败|网络错误|请求超时|暂时|失败/.test(text)) {
-          addBubble("我这边暂时没拿到完整数据，先按通用建议回复：说一下你的场合、预算和城市，我再帮你匹配。", "bot");
+          addBubble("我这边暂时没拿到完整数据，先按通用建议回复：说一下你的场合、预算和城市，我再帮你匹配。", "sys");
         } else {
-          addBubble(text || "网络异常，请稍后再试", "bot");
-          toast(text || "发送失败");
+          addBubble(text || "网络异常，请稍后再试", "sys");
         }
       } finally {
         state.busy = false;
