@@ -209,11 +209,18 @@ function ensureGlobalUi() {
 }
 
 /** 全局提示（所有页面通用，不依赖页面自己的 #toast） */
+function normalizeFrontendToast(msg) {
+  const text = String(msg || "");
+  return /对话失败|请求失败|网络错误|请求超时|暂时|失败|Unexpected token|<|failed/i.test(text)
+    ? "操作暂时失败，请稍后重试"
+    : text;
+}
+
 function showToast(msg, type = "info", ms = 1800) {
   const ui = ensureGlobalUi();
   if (!ui || !msg) return;
   const el = ui.toast;
-  el.textContent = String(msg);
+  el.textContent = normalizeFrontendToast(msg);
   el.style.background = type === "error" ? "#b03a2e" : type === "ok" ? "#1f6b54" : "#152019";
   el.style.opacity = "1";
   el.style.transform = "translateX(-50%) translateY(0)";
