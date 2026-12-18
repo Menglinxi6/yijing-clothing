@@ -135,8 +135,11 @@ function getUser() {
 /** 对外只展示大概位置：城市 + 区/县，不露门牌路名 */
 function extractDistrict(address) {
   const a = String(address || "");
-  const hits = [...a.matchAll(/([\u4e00-\u9fff]{1,12}(?:区|县|旗))/g)].map((m) => m[1]);
-  return hits.find((x) => /(区|县|旗)$/.test(x)) || "";
+  // 优先取「xx市」后面的区/县，避免把「河北省保定市莲池区」整段当成区名
+  const afterCity = a.match(/市([\u4e00-\u9fff]{1,6}(?:区|县|旗))/);
+  if (afterCity) return afterCity[1];
+  const m = a.match(/([\u4e00-\u9fff]{1,6}(?:区|县|旗))/);
+  return m ? m[1] : "";
 }
 
 function formatRoughLocation(city, address, distanceKm) {

@@ -394,8 +394,10 @@ function sanitizeChatContact(text) {
 
 function extractDistrictName(address) {
   const a = String(address || "");
-  const hits = [...a.matchAll(/([\u4e00-\u9fff]{1,12}(?:区|县|旗))/g)].map((m) => m[1]);
-  return hits.find((x) => /(区|县|旗)$/.test(x)) || "";
+  const afterCity = a.match(/市([\u4e00-\u9fff]{1,6}(?:区|县|旗))/);
+  if (afterCity) return afterCity[1];
+  const m = a.match(/([\u4e00-\u9fff]{1,6}(?:区|县|旗))/);
+  return m ? m[1] : "";
 }
 
 /** 对外展示模糊位置：只留城市 + 区县，坐标降精 */
