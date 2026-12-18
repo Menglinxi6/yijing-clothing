@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
   <title>衣境 · AI 匹配管家</title>
+  <style>#toast,#g-toast{display:none!important}</style>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/css/app.css?v=polish1" />
   <style>
@@ -563,7 +564,7 @@
 
   <script src="/js/amap-config.js" charset="utf-8"></script>
   <script src="/js/amap.js" charset="utf-8"></script>
-  <script src="/js/common.js?v=nav8"></script>
+  <script src="/js/common.js?v=nav9-notoast"></script>
   <script>
     requireLogin();
     window.__userInteracted = false;
@@ -593,15 +594,7 @@
     const sheet = document.getElementById("sheet");
 
     function toast(msg) {
-      const text = String(msg || "");
-      if (/失败|错误|异常|获取|请求|网络|超时|undefined|null|failed|error/i.test(text)) return;
-      if (!window.__userInteracted) return;
-      const el = document.getElementById("toast");
-      el.textContent = typeof normalizeFrontendToast === "function"
-        ? normalizeFrontendToast(msg)
-        : text;
-      el.classList.add("show");
-      setTimeout(() => el.classList.remove("show"), 1600);
+      return;
     }
 
     function scrollBottom() {
