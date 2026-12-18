@@ -412,26 +412,57 @@ async function ensureButlerOnlineColumn() {
     try {
       await pool.query(sql);
     } catch (e) {
-      if (e.code !== "ER_DUP_FIELDNAME" && e.errno !== 1060) throw e;
+      if (
+        e.code === "ER_DUP_FIELDNAME" ||
+        e.errno === 1060 ||
+        e.code === "ER_BAD_FIELD_ERROR" ||
+        e.errno === 1054
+      ) {
+        return;
+      }
+      console.warn("[ensureButlerOnlineColumn]", e.code || "", e.message || e);
     }
   };
-  await add("ALTER TABLE merchants ADD COLUMN is_online TINYINT NOT NULL DEFAULT 0 AFTER status");
-  await add("ALTER TABLE merchants ADD COLUMN ai_reply_enabled TINYINT NOT NULL DEFAULT 1 AFTER is_online");
+  await add("ALTER TABLE merchants ADD COLUMN is_online TINYINT NOT NULL DEFAULT 0");
+  await add("ALTER TABLE merchants ADD COLUMN ai_reply_enabled TINYINT NOT NULL DEFAULT 1");
   butlerOnlineReady = true;
 }
 
 async function getMerchantByUserId(userId) {
-  await ensureButlerOnlineColumn();
-  const [rows] = await pool.query(
-    `SELECT id, user_id, name, title, category, info, is_online, ai_reply_enabled, status, updated_at
+  if (!userId) return null;
+  try {
+    await ensureButlerOnlineColumn();
+  } catch (e) {
+    console.warn("[getMerchantByUserId] ensure skipped:", e.message || e);
+  }
+  try {
+    const [rows] = await pool.query(
+    `SELECT id, user_id, name, title, category, info, is_online, ai_reply_enabled, status
      FROM merchants WHERE user_id=? LIMIT 1`,
     [userId]
   );
-  return rows[0] || null;
+    return rows[0] || null;
+  } catch (e) {
+    if (e.code === "ER_BAD_FIELD_ERROR" || e.errno === 1054) {
+      const [rows] = await pool.query(
+        `SELECT id, user_id, name, title, category, info, status
+         FROM merchants WHERE user_id=? LIMIT 1`,
+        [userId]
+      );
+      const row = rows[0] || null;
+      if (row) {
+        row.is_online = 0;
+        row.ai_reply_enabled = 1;
+      }
+      return row;
+    }
+    throw e;
+  }
 }
 
 function isButlerAiReplyOn(merchant) {
-  return Number(merchant?.ai_reply_enabled) === 1 && !isUserOnline(merchant?.user_id);
+  // 默认开启：管家离线时自动代回（像淘宝客服）
+  return Number(merchant?.ai_reply_enabled ?? 1) === 1 && !isUserOnline(merchant?.user_id);
 }
 
 async function butlerAiReplyForMessage({ convId, senderId, peerId, content, merchant }) {
@@ -4084,7 +4115,7 @@ app.get("/api/conversations", async (req, res) => {
        ORDER BY c.updated_at DESC`,
       [user.id, user.id, user.id, user.id, user.id, user.id, user.id]
     );
-    ok(res, rows.map((r) => ({ ...r, peer_is_online: isUserOnline(r.peer_id) })));
+    ok(res, rows.map((r) => ({ ...r, peer_is_online: isUserOnline(r.peer_id) ? 1 : 0 })));
   } catch (e) {
     fail(res, "获取会话失败");
   }
@@ -4246,7 +4277,12 @@ app.get("/api/conversations/:id", async (req, res) => {
       [peerId]
     );
     const peer = peerRows[0] || null;
-    const peerMerchant = await getMerchantByUserId(peerId);
+    let peerMerchant = null;
+    try {
+      peerMerchant = await getMerchantByUserId(peerId);
+    } catch (e) {
+      console.warn("[conversations/:id] peerMerchant skipped:", e.message || e);
+    }
 
     // 跟「认证管家」聊天 → 可预约下单；跟普通人聊天 → 无预约条
     let merchant = null;
@@ -4297,8 +4333,8 @@ app.get("/api/conversations/:id", async (req, res) => {
       peer,
       merchant: isButlerChat ? merchant : null,
       is_butler_chat: isButlerChat,
-      peer_is_online: isUserOnline(peerId),
-      peer_ai_reply_enabled: isButlerChat ? Number(peerMerchant?.ai_reply_enabled || 0) === 1 : null,
+      peer_is_online: isUserOnline(peerId) ? 1 : 0,
+      peer_ai_reply_enabled: isButlerChat ? (Number(peerMerchant?.ai_reply_enabled ?? 1) === 1 ? 1 : 0) : null,
     });
   } catch (e) {
     console.error(e);
