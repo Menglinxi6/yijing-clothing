@@ -314,8 +314,8 @@ async function api(url, options = {}) {
     }
     throw lastError || new Error("请求失败");
   } catch (err) {
-    const method = String(options.method || "GET").toUpperCase();
-    if (!options.silent && method !== "GET") {
+    // 只有调用方显式传入 toast:true 时才弹全局提示，避免页面初始化/后台重试误报
+    if (options.toast === true && !options.silent) {
       showToast(err?.message || "请求失败", "error", 2400);
     }
     throw err;

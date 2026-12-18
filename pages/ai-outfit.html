@@ -563,7 +563,7 @@
 
   <script src="/js/amap-config.js" charset="utf-8"></script>
   <script src="/js/amap.js" charset="utf-8"></script>
-  <script src="/js/common.js?v=nav7"></script>
+  <script src="/js/common.js?v=nav8"></script>
   <script>
     requireLogin();
 
@@ -705,7 +705,7 @@
           closeSheet();
         };
         panel.querySelectorAll(".history-item").forEach((btn) => {
-          btn.onclick = () => openSession(Number(btn.dataset.id)).catch((e) => toast(e.message || "打开失败"));
+          btn.onclick = () => openSession(Number(btn.dataset.id)).catch(() => toast("打开失败，请稍后重试"));
         });
         panel.querySelectorAll(".history-del").forEach((btn) => {
           btn.onclick = async (e) => {
@@ -725,7 +725,7 @@
               openHistory();
             } catch (err) {
               btn.disabled = false;
-              toast(err.message || "删除失败");
+              toast("删除失败，请稍后重试");
             }
           };
         });
@@ -802,7 +802,7 @@
           const data = await api("/api/clothes", { silent: true });
           state.clothes = data?.list || [];
         } catch (e) {
-          toast(e.message || "衣橱加载失败");
+          console.warn("[ai] wardrobe load skipped:", e && e.message);
           state.clothes = [];
         }
       }
@@ -976,14 +976,18 @@
         btn.disabled = true;
         btn.textContent = "连接中…";
         try {
-          const data = await api(`/api/merchants/${b.merchant_id}/consult`, { method: "POST" });
+          const data = await api(`/api/merchants/${b.merchant_id}/consult`, {
+            method: "POST",
+            silent: true,
+          });
           location.href = withFrom(
             `/pages/chat-room.html?id=${data.conversation_id}` +
               `&name=${encodeURIComponent(data.merchant_name || b.name)}` +
               `&merchant=1`
           );
         } catch (e) {
-          toast(e.message || "无法联系");
+          console.warn("[ai] consult skipped:", e && e.message);
+          toast("暂时无法连接管家，请稍后再试");
           btn.disabled = false;
           btn.textContent = "立即联系";
         }

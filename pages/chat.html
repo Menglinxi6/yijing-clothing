@@ -125,7 +125,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=nav7"></script>
+  <script src="/js/common.js?v=nav8"></script>
   <script>
     const user = requireLogin();
     let menuConvId = null;
@@ -480,7 +480,11 @@
         await refreshTabBadges();
         refreshUnreadBadge();
       } catch (e) {
-        convBox.innerHTML = `<div class="empty">${e.message}</div>`;
+        const msg = String(e?.message || "加载失败");
+        const friendly = /会话|conversation|网络|请求|失败|timeout/i.test(msg)
+          ? "会话列表暂时加载失败，请稍后重试"
+          : msg.replace(/</g, "&lt;");
+        convBox.innerHTML = `<div class="empty">${friendly}</div>`;
       }
     }
 
