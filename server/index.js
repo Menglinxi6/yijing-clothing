@@ -2887,7 +2887,17 @@ app.post("/api/ai/chat", async (req, res) => {
     ok(res, data, data.mode === "ai" ? "AI 已匹配" : "已回复");
   } catch (e) {
     console.error(e);
-    fail(res, e.message || "对话失败");
+    const reply = String(e?.message || "").includes("ECONNREFUSED")
+      ? "数据库暂时不可用，先按通用建议回复：描述你的身材、场合和预算，我再帮你找合适的衣橱管家。"
+      : "我这边暂时没拿到完整数据，先按通用建议回复：说一下你的场合、预算和城市，我再帮你匹配。";
+    ok(res, {
+      mode: "chat",
+      reply,
+      butlers: [],
+      recommendations: [],
+      quick_replies: ["附近上门整理衣橱", "找形象管理顾问", "通勤穿搭建议"],
+      ai_error: e.message || "对话失败",
+    }, "已回复");
   }
 });
 
@@ -5558,15 +5568,22 @@ app.get("*", (req, res, next) => {
   res.sendFile(path.join(ROOT, "index.html"));
 });
 
-Promise.all([
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`衣境服务已启动: http://127.0.0.1:${PORT}`);
+  console.log(`（已监听 0.0.0.0，可供公网/容器访问）`);
+});
+
+Promise.allSettled([
   scrubMakeupTaxonomy(),
   ensureBannerAdminPerm(),
   ensureAlipayOrdersTable(),
   ensurePostModerationColumns(),
   ensureButlerOnlineColumn(),
-]).finally(() => {
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`衣境服务已启动: http://127.0.0.1:${PORT}`);
-    console.log(`（已监听 0.0.0.0，可供公网/容器访问）`);
+]).then((results) => {
+  const names = ["scrubMakeupTaxonomy", "ensureBannerAdminPerm", "ensureAlipayOrdersTable", "ensurePostModerationColumns", "ensureButlerOnlineColumn"];
+  results.forEach((r, i) => {
+    if (r.status === "rejected") {
+      console.warn(`[startup] ${names[i]} failed:`, r.reason?.message || r.reason);
+    }
   });
 });

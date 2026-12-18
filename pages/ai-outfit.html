@@ -563,7 +563,7 @@
 
   <script src="/js/amap-config.js" charset="utf-8"></script>
   <script src="/js/amap.js" charset="utf-8"></script>
-  <script src="/js/common.js?v=nav5"></script>
+  <script src="/js/common.js?v=nav7"></script>
   <script>
     requireLogin();
 
@@ -680,7 +680,7 @@
       document.getElementById("sheet-close").onclick = closeSheet;
       sheet.onclick = (e) => { if (e.target === sheet) closeSheet(); };
       try {
-        const list = await api("/api/ai/chats");
+        const list = await api("/api/ai/chats", { silent: true });
         const rows = (list || []).map((s) => `
           <div class="history-row" data-id="${s.id}">
             <button type="button" class="history-item" data-id="${s.id}">
@@ -798,7 +798,7 @@
       if (!state.clothes.length) {
         document.getElementById("wardrobe-grid").innerHTML = `<div class="empty" style="grid-column:1/-1">加载衣橱…</div>`;
         try {
-          const data = await api("/api/clothes");
+          const data = await api("/api/clothes", { silent: true });
           state.clothes = data?.list || [];
         } catch (e) {
           toast(e.message || "衣橱加载失败");
@@ -1060,6 +1060,7 @@
       try {
         const data = await api("/api/ai/chat", {
           method: "POST",
+          silent: true,
           body: {
             message: outgoing,
             history: state.history.slice(0, -1),
@@ -1082,8 +1083,13 @@
         setQuick(Array.isArray(data.quick_replies) ? data.quick_replies : []);
       } catch (e) {
         typing.remove();
-        addBubble(e.message || "网络异常，请稍后再试", "bot");
-        toast(e.message || "发送失败");
+        const text = String(e?.message || "");
+        if (/对话失败|请求失败|网络错误|请求超时|暂时|失败/.test(text)) {
+          addBubble("我这边暂时没拿到完整数据，先按通用建议回复：说一下你的场合、预算和城市，我再帮你匹配。", "bot");
+        } else {
+          addBubble(text || "网络异常，请稍后再试", "bot");
+          toast(text || "发送失败");
+        }
       } finally {
         state.busy = false;
         sendBtn.disabled = false;
@@ -1147,7 +1153,7 @@
 
       try {
         if (!state.clothes.length) {
-          const data = await api("/api/clothes");
+          const data = await api("/api/clothes", { silent: true });
           state.clothes = data?.list || [];
         }
       } catch (_) {}
@@ -1182,7 +1188,7 @@
       const justPicked = absorbPickedGeo();
       const fromCloth = isFromClothAction(new URLSearchParams(location.search));
       try {
-        const list = await api("/api/ai/chats");
+        const list = await api("/api/ai/chats", { silent: true });
         // 从搭配页进来：开新会话，避免旧聊天盖住自动匹配
         if (fromCloth) {
           showIntro();
@@ -1203,10 +1209,10 @@
       try {
         await absorbClothQuery();
       } catch (e) {
-        toast(e.message || "自动匹配失败");
+        console.warn("[ai] auto match skipped:", e && e.message);
       }
       try {
-        const prompts = await api("/api/ai/quick-prompts");
+        const prompts = await api("/api/ai/quick-prompts", { silent: true });
         setQuick(
           (prompts || []).filter((t) => !/发布衣橱|我的衣橱/.test(t)).length
             ? prompts.filter((t) => !/发布衣橱|我的衣橱/.test(t))

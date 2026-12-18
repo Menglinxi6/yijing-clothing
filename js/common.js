@@ -264,13 +264,23 @@ if (typeof document !== "undefined") {
   );
   // 兜底：任何未捕获的 Promise 错误都给出提示，不再静默失败
   window.addEventListener("unhandledrejection", (ev) => {
-    const msg = ev?.reason?.message || ev?.reason;
-    if (msg) showToast(String(msg), "error", 2400);
+    // 接口失败已在 api() 里按需提示，这里不再重复弹「失败」，避免一打开页面就弹错
+    if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
   });
+}
+
+const apiSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isRetryableApiError(err, data) {
+  if (err) return true;
+  const message = String(data?.message || "");
+  const text = String(data?.data?.ai_error || "");
+  return /对话失败|请求失败|网络错误|请求超时|暂时|失败/.test(message) || /对话失败|请求失败|网络错误|请求超时|暂时|失败/.test(text);
 }
 
 async function api(url, options = {}) {
   uiBusyStart();
+  let lastError = null;
   try {
     const user = getUser();
     const headers = Object.assign({}, options.headers || {});
@@ -279,18 +289,35 @@ async function api(url, options = {}) {
       headers["Content-Type"] = "application/json";
       options.body = JSON.stringify(options.body);
     }
-    const res = await fetch(API_BASE + url, { ...options, headers });
-    const data = await res.json().catch(() => ({ code: 1, message: "网络错误" }));
-    if (data.code === 401) {
-      clearUser();
-      location.href = "/index.html";
-      throw new Error(data.message || "未登录");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let networkError = null;
+      let data = null;
+      try {
+        const res = await fetch(API_BASE + url, { ...options, headers });
+        data = await res.json().catch(() => ({ code: 1, message: "网络错误" }));
+        if (res.status >= 500 && data.code !== 0) networkError = new Error(data.message || "请求失败");
+      } catch (err) {
+        networkError = err;
+      }
+      if (data?.code === 401) {
+        clearUser();
+        location.href = "/index.html";
+        throw new Error(data.message || "未登录");
+      }
+      if (data?.code === 0) return data.data;
+      lastError = networkError || new Error(data?.message || "请求失败");
+      if (attempt === 0 && (networkError || isRetryableApiError(null, data))) {
+        await apiSleep(500);
+        continue;
+      }
+      throw lastError;
     }
-    if (data.code !== 0) throw new Error(data.message || "请求失败");
-    return data.data;
+    throw lastError || new Error("请求失败");
   } catch (err) {
-    // 请求失败一律给出提示，不再让按钮「点了没反应」
-    showToast(err?.message || "请求失败", "error", 2400);
+    const method = String(options.method || "GET").toUpperCase();
+    if (!options.silent && method !== "GET") {
+      showToast(err?.message || "请求失败", "error", 2400);
+    }
     throw err;
   } finally {
     uiBusyEnd();
