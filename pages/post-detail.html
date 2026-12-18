@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
   <title>衣境 · 帖子详情</title>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/app.css?v=polish1" />
+  <link rel="stylesheet" href="/css/app.css?v=loc2" />
   <style>
     .pd-shell {
       max-width: 480px;
@@ -191,7 +191,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=nav8"></script>
+  <script src="/js/common.js?v=loc2"></script>
   <script>
     const me = requireLogin();
     const params = new URLSearchParams(location.search);
@@ -260,14 +260,12 @@
       const p = post;
       const isMine = me && Number(p.user_id) === Number(me.id);
       const isButler = Number(p.is_merchant) === 1;
-      const locCity = p.city || p.merchant_city || "";
-      const locAddr = p.address || p.merchant_address || "";
-      const locHtml =
-        locCity || locAddr
-          ? `<div class="pd-loc">📍 ${escapeHtml(locCity)}${
-              locAddr ? ` · ${escapeHtml(locAddr)}` : ""
-            }</div>`
-          : "";
+      const locHtml = renderPostLocHtml(
+        p.city || p.merchant_city || "",
+        p.address || p.merchant_address || "",
+        null,
+        "pd-loc"
+      );
       const typeBadge = p.post_type
         ? `<span class="post-type-badge">${escapeHtml(p.post_type)}</span>`
         : "";

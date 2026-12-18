@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
   <title>衣境 · 主页</title>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/app.css?v=polish1" />
+  <link rel="stylesheet" href="/css/app.css?v=loc2" />
   <style>
     .uh-hero {
       padding: 18px 16px 14px;
@@ -156,7 +156,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=nav8"></script>
+  <script src="/js/common.js?v=loc2"></script>
   <script>
     const me = requireLogin();
     const uid = Number(new URLSearchParams(location.search).get("id"));
@@ -222,9 +222,10 @@
                 ${escapeHtml(m.info || "")}
                 ${
                   m.city || m.address
-                    ? `<div class="post-loc" style="margin-top:6px">📍 ${escapeHtml(
-                        m.city || ""
-                      )}${m.address ? " · " + escapeHtml(m.address) : ""}</div>`
+                    ? renderPostLocHtml(m.city, m.address, null).replace(
+                        'class="post-loc"',
+                        'class="post-loc" style="margin-top:6px"'
+                      )
                     : ""
                 }
               </div>`
@@ -295,12 +296,7 @@
 
     function renderPost(p) {
       const showAuthor = tab === "liked" || tab === "favorited";
-      const loc =
-        p.city || p.address
-          ? `<div class="post-loc">${p.city ? `📍 ${escapeHtml(p.city)}` : "📍"}${
-              p.address ? ` · ${escapeHtml(p.address)}` : ""
-            }</div>`
-          : "";
+      const loc = renderPostLocHtml(p.city, p.address);
       const typeBadge =
         tab === "butler" && p.post_type
           ? `<span class="post-type-badge">${escapeHtml(p.post_type)}</span> `

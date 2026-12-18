@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
   <title>衣境 · 管家主页</title>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/app.css?v=polish1" />
+  <link rel="stylesheet" href="/css/app.css?v=loc2" />
   <style>
     .mh-head { text-align: center; padding: 8px 0 4px; }
     .mh-avatar {
@@ -66,7 +66,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=mhfix1"></script>
+  <script src="/js/common.js?v=loc2"></script>
   <script>
     requireLogin();
     const id = new URLSearchParams(location.search).get("id");
@@ -94,7 +94,7 @@
         }
         box.innerHTML = state.posts
           .map((p) => {
-            const loc = [p.city, p.address].filter(Boolean).join(" · ");
+            const loc = formatRoughLocation(p.city, p.address);
             const media = p.media_url
               ? (p.media_type === "video"
                   ? `<video src="${esc(p.media_url)}" controls playsinline style="width:100%;border-radius:12px;display:block"></video>`
@@ -145,7 +145,7 @@
       state.posts = data.posts || [];
       state.works = data.works || [];
 
-      const loc = [m.city, m.address].filter(Boolean).join(" · ");
+      const loc = formatRoughLocation(m.city, m.address);
       document.getElementById("head").innerHTML = `
         <div class="card mh-head">
           ${m.image_url
@@ -232,10 +232,9 @@
       renderList();
     }
 
-    load().catch(() => {
-      document.getElementById("head").innerHTML = `<div class="card"><div class="empty">暂时打不开管家主页，请稍后重试。<br/><button class="btn btn--soft" type="button" id="retry-home">重新加载</button></div></div>`;
-      const retry = document.getElementById("retry-home");
-      if (retry) retry.onclick = () => location.reload();
+    load().catch((e) => {
+      document.getElementById("head").innerHTML = `<div class="card"><div class="empty">加载失败：${esc(e.message || "管家不存在")}</div></div>`;
+      toast(e.message || "加载失败");
     });
   </script>
 </body>

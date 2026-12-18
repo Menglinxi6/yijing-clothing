@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
   <title>衣境 · 我的分享</title>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/app.css?v=polish1" />
+  <link rel="stylesheet" href="/css/app.css?v=loc2" />
 </head>
 <body>
   <div class="app-shell">
@@ -18,7 +18,7 @@
     <div class="post-list" id="list"><div class="empty">加载中...</div></div>
   </div>
   <div class="toast" id="toast"></div>
-  <script src="/js/common.js?v=nav8"></script>
+  <script src="/js/common.js?v=loc2"></script>
   <script>
     const me = requireLogin();
     const params = new URLSearchParams(location.search);
@@ -54,10 +54,7 @@
     }
 
     function locLine(p) {
-      const city = p.city || "";
-      const addr = p.address || "";
-      if (!city && !addr) return "";
-      return `<div class="post-loc">${city ? `📍 ${city}` : "📍"}${addr ? ` · ${addr}` : ""}</div>`;
+      return renderPostLocHtml(p.city || "", p.address || "");
     }
 
     function editUrl(id) {

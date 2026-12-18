@@ -392,11 +392,22 @@ function sanitizeChatContact(text) {
     .replace(/[Ｑｑ]{2}\s*\d{5,11}/g, "QQ *****");
 }
 
+function extractDistrictName(address) {
+  const a = String(address || "");
+  const hits = [...a.matchAll(/([\u4e00-\u9fff]{1,12}(?:区|县|旗))/g)].map((m) => m[1]);
+  return hits.find((x) => /(区|县|旗)$/.test(x)) || "";
+}
+
+/** 对外展示模糊位置：只留城市 + 区县，坐标降精 */
 function approxLocation(row, isSelf) {
   const out = { ...row };
   if (isSelf) return out;
-  if (out.address) {
-    out.address = String(out.address).replace(/[^\s省市区县镇街]/g, "") || "附近区域";
+  const city = String(out.city || "").trim();
+  const district = extractDistrictName(out.address);
+  if (district && !city.includes(district.replace(/(区|县|旗)$/, ""))) {
+    out.address = district;
+  } else {
+    out.address = "";
   }
   if (Number.isFinite(Number(out.lng)) && Number.isFinite(Number(out.lat))) {
     out.lng = Number(Number(out.lng).toFixed(1));

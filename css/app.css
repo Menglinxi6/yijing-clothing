@@ -1426,11 +1426,17 @@ img, video { max-width: 100%; display: block; }
 }
 .loc-pick-btn:active { background: #fff3e6; }
 .post-loc {
-  margin: 8px 16px 0;
-  font-size: 0.78rem;
-  color: #8a6a45;
-  line-height: 1.4;
+  margin: 6px 16px 0;
+  display: inline-flex;
+  align-items: center;
+  max-width: calc(100% - 32px);
+  padding: 2px 0;
+  font-size: 0.72rem;
+  color: #9a9084;
+  line-height: 1.35;
   word-break: break-all;
+  background: transparent;
+  border: none;
 }
 .post-card__caption {
   padding: 10px 16px 4px;
@@ -2418,16 +2424,39 @@ img, video { max-width: 100%; display: block; }
   color: #a39b8e;
 }
 
-/* ---------- 卡片：位置标签 ---------- */
+/* ---------- 卡片：位置标签（低调，只作大概位置） ---------- */
 .post-loc {
   display: inline-block;
   max-width: calc(100% - 32px);
-  margin: 8px 16px 0;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: #fdf5ec;
-  color: #a06a35;
-  font-size: 0.76rem;
-  line-height: 1.5;
+  margin: 6px 16px 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #9a9084;
+  font-size: 0.72rem;
+  line-height: 1.35;
   word-break: break-all;
+}
+.menu-switch {
+  flex-shrink: 0;
+  min-width: 36px;
+  text-align: center;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #9a9084;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #f3eee6;
+  border: 1px solid #e5dfd6;
+}
+.menu-switch.is-on {
+  color: #2f6b3a;
+  background: #eaf6ee;
+  border-color: #c5e0c9;
+}
+.pd-loc {
+  margin: 8px 0 0;
+  font-size: 0.72rem;
+  color: #9a9084;
+  line-height: 1.35;
 }

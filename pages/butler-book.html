@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
   <title>衣境 · 上门管家</title>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/app.css?v=polish1" />
+  <link rel="stylesheet" href="/css/app.css?v=loc2" />
 </head>
 <body>
   <div class="app-shell">
@@ -39,7 +39,7 @@
 
   <script src="/js/amap-config.js" charset="utf-8"></script>
   <script src="/js/amap.js" charset="utf-8"></script>
-  <script src="/js/common.js?v=nav8" charset="utf-8"></script>
+  <script src="/js/common.js?v=loc2" charset="utf-8"></script>
   <script src="/js/regions.js?v=5" charset="utf-8"></script>
   <script>
     const user = requireLogin();
@@ -112,7 +112,7 @@
                   <span class="merchant-card__title">${m.title || "上门管家"}</span>
                 </div>
                 <strong class="merchant-card__name" data-act="works" title="查看作品">${m.name}</strong>
-                ${m.city || m.address ? `<p class="post-loc">${m.city ? `📍 ${m.city}` : "📍"}${m.address ? ` · ${m.address}` : ""}${m.distance_km != null ? ` · ${m.distance_km}km内` : ""}${m.service_radius_km ? ` · 半径${m.service_radius_km}km` : ""}</p>` : `<p class="muted">暂未填写服务位置</p>`}
+                ${m.city || m.address ? `<p class="post-loc">📍 ${formatRoughLocation(m.city, m.address, m.distance_km)}${m.service_radius_km ? ` · 半径${m.service_radius_km}km` : ""}</p>` : `<p class="muted">暂未填写服务位置</p>`}
                 <p>${m.info || ""}</p>
               </div>
               <button class="merchant-card__btn" data-act="consult">立刻预约了解</button>

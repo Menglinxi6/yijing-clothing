@@ -132,6 +132,44 @@ function getUser() {
   }
 }
 
+/** 对外只展示大概位置：城市 + 区/县，不露门牌路名 */
+function extractDistrict(address) {
+  const a = String(address || "");
+  const hits = [...a.matchAll(/([\u4e00-\u9fff]{1,12}(?:区|县|旗))/g)].map((m) => m[1]);
+  return hits.find((x) => /(区|县|旗)$/.test(x)) || "";
+}
+
+function formatRoughLocation(city, address, distanceKm) {
+  const c = String(city || "").trim();
+  const district = extractDistrict(address);
+  let text = c || "";
+  if (district && !text.includes(district.replace(/(区|县|旗)$/, ""))) {
+    text = text ? `${text} · ${district}` : district;
+  }
+  if (!text) {
+    const rough = String(address || "")
+      .replace(/[^\u4e00-\u9fff省市区县镇]/g, "")
+      .slice(0, 18);
+    text = rough || "附近";
+  }
+  if (distanceKm != null && distanceKm !== "" && Number.isFinite(Number(distanceKm))) {
+    text += ` · ${Number(distanceKm)}km`;
+  }
+  return text;
+}
+
+function renderPostLocHtml(city, address, distanceKm, className = "post-loc") {
+  if (!String(city || "").trim() && !String(address || "").trim()) return "";
+  const text = formatRoughLocation(city, address, distanceKm);
+  if (!text) return "";
+  const safe = String(text)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+  return `<div class="${className}">📍 ${safe}</div>`;
+}
+
 let presenceTimer = null;
 async function pingPresence() {
   const user = getUser();

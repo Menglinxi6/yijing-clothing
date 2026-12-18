@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
   <title>衣境 · 我的</title>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/app.css?v=polish1" />
+  <link rel="stylesheet" href="/css/app.css?v=loc2" />
 </head>
 <body>
   <div class="app-shell">
@@ -54,9 +54,9 @@
         <button class="menu-item" type="button" id="ai-toggle-entry" hidden>
           <div class="list-item__meta">
             <strong>离线 AI 代回</strong>
-            <span id="ai-toggle-desc">点击开启：我不在线时由 AI 回复客户</span>
+            <span id="ai-toggle-desc">离线时由 AI 自动回复客户</span>
           </div>
-          <span class="conv-badge" id="ai-toggle-badge">关</span>
+          <span class="menu-switch" id="ai-toggle-badge">关</span>
         </button>
       </div>
 
@@ -114,7 +114,7 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script src="/js/common.js?v=nav8"></script>
+  <script src="/js/common.js?v=loc2"></script>
   <script>
     const localUser = requireLogin();
     if (localUser) {
@@ -200,7 +200,7 @@
         const desc = document.getElementById("service-loc-desc");
         if (m.city || m.address) {
           const r = Number(m.service_radius_km || 80);
-          desc.textContent = `${m.city || ""}${m.address ? " · " + m.address : ""} · 半径 ${r}km`;
+          desc.textContent = `${formatRoughLocation(m.city, m.address)} · 半径 ${r}km`;
         } else {
           desc.textContent = "尚未设置，点击去配置";
         }
@@ -214,10 +214,12 @@
       try {
         const m = await api("/api/merchant/me");
         const enabled = Number(m.ai_reply_enabled) === 1;
-        document.getElementById("ai-toggle-badge").textContent = enabled ? "开" : "关";
+        const badge = document.getElementById("ai-toggle-badge");
+        badge.textContent = enabled ? "开" : "关";
+        badge.classList.toggle("is-on", enabled);
         document.getElementById("ai-toggle-desc").textContent = enabled
-          ? "已开启：我不在线时由 AI 回复客户"
-          : "点击开启：我不在线时由 AI 回复客户";
+          ? "已开启：离线时 AI 自动回复"
+          : "已关闭：离线时不自动回复";
       } catch (_) {}
     }
 
@@ -276,9 +278,10 @@
         body: { ai_reply_enabled: next ? 1 : 0 },
       });
       badge.textContent = data.ai_reply_enabled ? "开" : "关";
+      badge.classList.toggle("is-on", Boolean(data.ai_reply_enabled));
       document.getElementById("ai-toggle-desc").textContent = data.ai_reply_enabled
-        ? "已开启：我不在线时由 AI 回复客户"
-        : "点击开启：我不在线时由 AI 回复客户";
+        ? "已开启：离线时 AI 自动回复"
+        : "已关闭：离线时不自动回复";
       showToast(data.ai_reply_enabled ? "已开启离线 AI 代回" : "已关闭离线 AI 代回");
     });
 

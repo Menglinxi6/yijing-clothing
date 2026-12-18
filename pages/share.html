@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
   <title>衣境 · 管家</title>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/app.css?v=polish1" />
+  <link rel="stylesheet" href="/css/app.css?v=loc2" />
 </head>
 <body>
   <div class="app-shell">
@@ -40,7 +40,7 @@
 
   <script src="/js/amap-config.js" charset="utf-8"></script>
   <script src="/js/amap.js?v=geo3" charset="utf-8"></script>
-  <script src="/js/common.js?v=nav8" charset="utf-8"></script>
+  <script src="/js/common.js?v=loc2" charset="utf-8"></script>
   <script src="/js/regions.js?v=5" charset="utf-8"></script>
   <script>
     const user = requireLogin();
@@ -158,14 +158,11 @@
 
     function renderPost(p) {
       const isMine = Number(p.user_id) === Number(user.id);
-      const locCity = p.city || p.merchant_city || "";
-      const locAddr = p.address || p.merchant_address || "";
-      const locHtml =
-        locCity || locAddr
-          ? `<div class="post-loc">${locCity ? `📍 ${locCity}` : "📍"}${
-              locAddr ? ` · ${locAddr}` : ""
-            }${p.distance_km != null ? ` · ${p.distance_km}km` : ""}</div>`
-          : "";
+      const locHtml = renderPostLocHtml(
+        p.city || p.merchant_city || "",
+        p.address || p.merchant_address || "",
+        p.distance_km
+      );
       const mid = p.merchant_id != null ? Number(p.merchant_id) : "";
       return `
         <article class="post-card" data-id="${p.id}" data-url="${p.media_url}" data-uid="${p.user_id}" data-mid="${mid}" data-name="${(p.nickname || "").replace(/"/g, "&quot;")}" data-content="${(p.content || "").replace(/"/g, "&quot;")}">
