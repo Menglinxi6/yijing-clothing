@@ -566,6 +566,10 @@
   <script src="/js/common.js?v=nav8"></script>
   <script>
     requireLogin();
+    window.__userInteracted = false;
+    ["pointerdown", "keydown", "click", "touchstart"].forEach((evt) => {
+      window.addEventListener(evt, () => { window.__userInteracted = true; }, { once: true, passive: true });
+    });
 
     const state = {
       history: [],
@@ -589,6 +593,7 @@
     const sheet = document.getElementById("sheet");
 
     function toast(msg) {
+      if (!window.__userInteracted) return;
       const el = document.getElementById("toast");
       el.textContent = typeof normalizeFrontendToast === "function"
         ? normalizeFrontendToast(msg)
