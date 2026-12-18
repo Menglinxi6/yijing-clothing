@@ -593,11 +593,13 @@
     const sheet = document.getElementById("sheet");
 
     function toast(msg) {
+      const text = String(msg || "");
+      if (/失败|错误|异常|获取|请求|网络|超时|undefined|null|failed|error/i.test(text)) return;
       if (!window.__userInteracted) return;
       const el = document.getElementById("toast");
       el.textContent = typeof normalizeFrontendToast === "function"
         ? normalizeFrontendToast(msg)
-        : String(msg || "操作暂时失败，请稍后重试");
+        : text;
       el.classList.add("show");
       setTimeout(() => el.classList.remove("show"), 1600);
     }

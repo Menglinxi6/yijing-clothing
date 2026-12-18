@@ -217,6 +217,7 @@ function normalizeFrontendToast(msg) {
 }
 
 function showToast(msg, type = "info", ms = 1800) {
+  if (type === "error" && location.pathname.includes("ai-outfit")) return;
   if (type === "error" && !window.__userInteracted) return;
   const ui = ensureGlobalUi();
   if (!ui || !msg) return;
